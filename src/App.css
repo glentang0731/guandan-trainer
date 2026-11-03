@@ -1,0 +1,23 @@
+#root {
+  width: 100%;
+  min-height: 100vh;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: #0f2818;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 4px;
+}
+::-webkit-scrollbar-track {
+  background: #0f2818;
+}
+::-webkit-scrollbar-thumb {
+  background: #2a6b40;
+  border-radius: 2px;
+}
