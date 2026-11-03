@@ -1,9 +1,9 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { ArrowLeft, Play, SkipForward, RotateCcw, Trophy, Users } from 'lucide-react';
 import { CardView } from '@/components/CardView';
 import { CardTable } from '@/components/CardTable';
-import { createGame, aiPlay, applyAction, getGameResult } from '@/lib/simulationEngine';
-import type { GameState, PlayerPosition, SimPlayer } from '@/types/simulation';
+import { createGame, aiPlay, tryApplyAction, getGameResult } from '@/lib/simulationEngine';
+import type { GameState, SimPlayer } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 
 interface SimulationModeProps {
@@ -16,44 +16,46 @@ export function SimulationMode({ onBack }: SimulationModeProps) {
   const [message, setMessage] = useState<string>('游戏开始！你是头家，先出牌。');
   const [isThinking, setIsThinking] = useState(false);
 
-  const reset = useCallback(() => {
+  const reset = () => {
     setGame(createGame('5'));
     setSelectedIndices([]);
     setMessage('游戏开始！你是头家，先出牌。');
     setIsThinking(false);
-  }, []);
+  };
 
-  // AI turn handler
-  const runAiTurn = useCallback((currentState: GameState, pos: PlayerPosition) => {
-    setIsThinking(true);
-    setTimeout(() => {
-      const action = aiPlay(currentState, pos);
-      const newState = action.action === 'play'
-        ? applyAction(currentState, pos, 'play', action.cards)
-        : applyAction(currentState, pos, 'pass');
-
-      if (action.action === 'play') {
-        setMessage(`${POSITION_NAMES[pos]} 出了 ${action.cards.length}张牌`);
-      } else {
-        setMessage(`${POSITION_NAMES[pos]} pass`);
-      }
-
-      setGame(newState);
-      setIsThinking(false);
-    }, 800);
-  }, []);
-
-  // Auto-run AI turns when it's not player's turn
+  // AI actions are delayed so the user can see whose turn it is; invalid moves fail closed.
   useEffect(() => {
-    if (game.table.phase === 'gameOver') return;
-    if (game.table.currentPlayer !== 'self' && !isThinking) {
-      runAiTurn(game, game.table.currentPlayer);
-    }
-  }, [game.table.currentPlayer, game.table.phase, isThinking, runAiTurn]);
+    if (game.table.phase === 'gameOver' || game.table.currentPlayer === 'self') return;
+    const pos = game.table.currentPlayer;
+    let aiTimer: number | undefined;
+    const queued = window.setTimeout(() => {
+      setIsThinking(true);
+      aiTimer = window.setTimeout(() => {
+        const action = aiPlay(game, pos);
+        const result = action.action === 'play'
+          ? tryApplyAction(game, pos, 'play', action.cards)
+          : tryApplyAction(game, pos, 'pass');
+
+        if (result.valid) {
+          setGame(result.state);
+          setMessage(action.action === 'play'
+            ? `${POSITION_NAMES[pos]} 出了 ${action.cards.length} 张牌`
+            : `${POSITION_NAMES[pos]} 选择过牌`);
+        } else {
+          setMessage(`训练局已暂停：${POSITION_NAMES[pos]} 的无效动作已拦截（${result.reason}）。请重开训练局。`);
+        }
+        setIsThinking(false);
+      }, 800);
+    }, 0);
+    return () => {
+      window.clearTimeout(queued);
+      if (aiTimer !== undefined) window.clearTimeout(aiTimer);
+    };
+  }, [game]);
 
   const selfCards = game.players.self.cards;
   const isMyTurn = game.table.currentPlayer === 'self' && game.table.phase === 'playing';
-  const isLeading = !game.table.lastHand || game.table.lastHand.player === 'self' || game.table.passCount >= 3;
+  const isLeading = !game.table.lastHand;
 
   const toggleCard = (idx: number) => {
     if (!isMyTurn || isThinking) return;
@@ -65,8 +67,12 @@ export function SimulationMode({ onBack }: SimulationModeProps) {
   const handlePlay = () => {
     if (!isMyTurn || selectedIndices.length === 0) return;
     const cards = selectedIndices.map(i => selfCards[i]);
-    const newState = applyAction(game, 'self', 'play', cards);
-    setGame(newState);
+    const result = tryApplyAction(game, 'self', 'play', cards);
+    if (!result.valid) {
+      setMessage(result.reason);
+      return;
+    }
+    setGame(result.state);
     setSelectedIndices([]);
     setMessage(`你出了 ${cards.length}张牌`);
   };
@@ -78,8 +84,12 @@ export function SimulationMode({ onBack }: SimulationModeProps) {
       setMessage('你是领出者，必须出牌！');
       return;
     }
-    const newState = applyAction(game, 'self', 'pass');
-    setGame(newState);
+    const result = tryApplyAction(game, 'self', 'pass');
+    if (!result.valid) {
+      setMessage(result.reason);
+      return;
+    }
+    setGame(result.state);
     setSelectedIndices([]);
     setMessage('你选择 pass');
   };
@@ -96,6 +106,7 @@ export function SimulationMode({ onBack }: SimulationModeProps) {
           <h2 className="text-lg font-bold text-white">模拟对局</h2>
           <p className="text-xs text-gray-400">打 {game.table.level} · 红桃{game.table.level}为逢人配</p>
         </div>
+        <button type="button" onClick={reset} className="ml-auto min-h-11 rounded-lg bg-white/10 px-3 text-xs">重开</button>
       </div>
 
       {/* Game Table */}
@@ -197,10 +208,10 @@ export function SimulationMode({ onBack }: SimulationModeProps) {
           <span className="text-sm font-bold text-blue-400">模拟局说明</span>
         </div>
         <ul className="text-xs text-gray-400 space-y-1 list-disc list-inside">
-          <li>随机发牌，你和队友 vs 两个AI敌方</li>
-          <li>当前版本只支持单张出牌（MVP）</li>
-          <li>AI会自动出牌，轮到你有8秒思考</li>
-          <li>目标是尽快出完手牌</li>
+          <li>开发调试页面尚未向训练用户开放。</li>
+          <li>AI 暂仅处理单张；其他牌型的合法行动生成尚待完成。</li>
+          <li>AI 自动轮转，用户无倒计时；非法动作不改变局面。</li>
+          <li>故障局面会暂停；可点击“重开”重新发牌。</li>
         </ul>
       </div>
     </div>

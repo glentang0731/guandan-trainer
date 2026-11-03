@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Flame, Target, Zap, ArrowRight } from 'lucide-react';
-import { loadStats, getAccuracy } from '@/lib/storage';
+import { loadStats, getAccuracy, getLocalDateKey } from '@/lib/storage';
 
 interface HomePageProps {
   onStartTraining: () => void;
@@ -10,8 +10,8 @@ export function HomePage({ onStartTraining }: HomePageProps) {
   const [stats] = useState(loadStats);
 
   const accuracy = stats ? getAccuracy(stats) : 0;
-  const today = new Date().toISOString().slice(0, 10);
-  const todayCount = stats?.history.filter(h => new Date(h.timestamp).toISOString().slice(0, 10) === today).length ?? 0;
+  const today = getLocalDateKey(new Date());
+  const todayCount = stats?.history.filter(h => getLocalDateKey(new Date(h.timestamp)) === today).length ?? 0;
 
   return (
     <div className="space-y-5">

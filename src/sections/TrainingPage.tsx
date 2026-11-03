@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Layers, Brain, Swords, ArrowRight, Lock, CheckCircle2, Star, Gamepad2 } from 'lucide-react';
 import { getAllLevelConfigs, loadProgress } from '@/lib/storage';
 import type { ProblemType } from '@/types/guandan';
+import { QUESTION_BANK_STATUS } from '@/data/questionBankStatus';
 
 interface TrainingPageProps {
   onArrange: (levelKey: string) => void;
@@ -11,7 +12,7 @@ interface TrainingPageProps {
 }
 
 export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: TrainingPageProps) {
-  const [activeTab, setActiveTab] = useState<ProblemType>('arrange');
+  const [activeTab, setActiveTab] = useState<ProblemType>('memory');
   const progress = loadProgress();
 
   const levels = getAllLevelConfigs().filter(l => l.type === activeTab);
@@ -29,14 +30,16 @@ export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: 
   };
 
   return (
-    <div className="space-y-4">
+      <div className="space-y-4">
       <h2 className="text-xl font-bold text-white mb-1">训练中心</h2>
-      <p className="text-sm text-gray-400 mb-4">按关卡推进，全部掌握后解锁下一关</p>
+      <p className="text-sm text-gray-400 mb-4">每道题通过一次后解锁下一关，连续答对三次标记为掌握；未核验题库暂不开放。</p>
+      <p className="text-xs leading-relaxed text-gray-500">记牌题为 V2 重做版，题干和解析由同一场景生成。旧题成绩保留在历史统计中，不抵扣新版题目的通过要求。</p>
 
       {/* Simulation Mode Card */}
       <button
         onClick={onSimulation}
-        className="w-full text-left bg-gradient-to-r from-purple-500/20 to-transparent border-purple-500/30 border rounded-2xl p-5 flex items-center gap-4 transition-transform active:scale-[0.98] hover:brightness-110 mb-4"
+        type="button"
+        className="mb-4 flex w-full items-center gap-4 rounded-2xl border border-purple-500/30 bg-gradient-to-r from-purple-500/20 to-transparent p-5 text-left transition-transform active:scale-[0.98] hover:brightness-110"
       >
         <div className="bg-white/10 p-3 rounded-xl shrink-0">
           <Gamepad2 className="w-7 h-7 text-purple-400" />
@@ -44,9 +47,9 @@ export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: 
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1">
             <h3 className="text-lg font-bold text-white">模拟对局</h3>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/20">实战</span>
+            <span className="rounded-full border border-purple-500/20 bg-purple-500/20 px-2 py-0.5 text-[10px] text-purple-300">暂不开放</span>
           </div>
-          <p className="text-sm text-gray-400">4人随机发牌，AI对手，逐轮决策</p>
+          <p className="text-sm text-gray-400">核心动作校验已开发，逢人配选择和 AI 训练策略尚未完成</p>
         </div>
         <ArrowRight className="w-5 h-5 text-gray-500 shrink-0" />
       </button>
@@ -54,16 +57,22 @@ export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: 
       {/* Mode tabs */}
       <div className="flex gap-2">
         {(['arrange', 'memory', 'decision'] as ProblemType[]).map(type => (
-          <button
-            key={type}
-            onClick={() => setActiveTab(type)}
-            className={`flex-1 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all ${
-              activeTab === type ? colors[type].bg + ' ' + colors[type].text + ' ring-1 ring-white/20' : 'bg-white/5 text-gray-400'
-            }`}
-          >
-            {icons[type]}
-            {type === 'arrange' ? '理牌' : type === 'memory' ? '记牌' : '决策'}
-          </button>
+          <div key={type} className="min-w-0 flex-1">
+            <button
+              type="button"
+              disabled={!QUESTION_BANK_STATUS[type].enabled}
+              aria-disabled={!QUESTION_BANK_STATUS[type].enabled}
+              title={QUESTION_BANK_STATUS[type].reason || undefined}
+              onClick={() => QUESTION_BANK_STATUS[type].enabled && setActiveTab(type)}
+              className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                activeTab === type ? colors[type].bg + ' ' + colors[type].text + ' ring-1 ring-white/20' : 'bg-white/5 text-gray-400'
+              }`}
+            >
+              {icons[type]}
+              {type === 'arrange' ? '理牌' : type === 'memory' ? '记牌' : '决策'}
+            </button>
+            {!QUESTION_BANK_STATUS[type].enabled && <p className="mt-1 text-center text-[10px] text-gray-500">{QUESTION_BANK_STATUS[type].label}</p>}
+          </div>
         ))}
       </div>
 

@@ -1,4 +1,5 @@
-import type { ArrangeProblem, MemoryProblem, DecisionProblem, Card } from '@/types/guandan';
+import type { ArrangeProblem, DecisionProblem, Card } from '@/types/guandan';
+import { classifyHand, getPreferredPattern, patternLabel } from '@/domain/guandanRules';
 
 function c(rank: string, suit: 'h'|'s'|'d'|'c', wild?: boolean): Card {
   const suitMap: Record<string, import('@/types/guandan').Suit> = { h: 'hearts', s: 'spades', d: 'diamonds', c: 'clubs' };
@@ -171,101 +172,7 @@ export const arrangeProblems: ArrangeProblem[] = [
   },
 ];
 
-// ==================== MEMORY PROBLEMS (10 total) ====================
-
-export const memoryProblems: MemoryProblem[] = [
-  {
-    id: 'm1',
-    question: '打7。已知红桃7（逢人配）已出、黑桃7已出、方块7已出。外面最多还剩几张7？',
-    options: ['3张', '4张', '5张', '6张'],
-    correctIndex: 2,
-    explanation: '两副牌共8张7。已出3张（红桃7、黑桃7、方块7各1张），还剩5张。',
-    difficulty: 'easy',
-  },
-  {
-    id: 'm2',
-    question: '打8。轮到你领出，你计划出对子。已知：AA出过2张，KK出过1张，QQ还没出过。你手里有对Q。外面最大的对子可能是？',
-    options: ['对A', '对K', '对Q', '对J'],
-    correctIndex: 0,
-    explanation: 'AA出过2张，但两副牌共有4张A，外面还可能剩对A。KK出过1张还剩3张，可能成对。QQ没出过但你手里有对Q，外面最多剩2张Q不成对。所以外面最大的对子可能是对A。',
-    difficulty: 'easy',
-  },
-  {
-    id: 'm3',
-    question: '残局，敌方A剩1张牌，敌方B剩3张牌，队友剩2张牌。轮到你领出，你手里有单3、对8、小王。你该出什么？',
-    options: ['单3', '对8', '小王', 'pass'],
-    correctIndex: 0,
-    explanation: '队友剩2张大概率是一对，但对8不能直接喂。先出单3看情况，敌方A如果接走就跑掉了，但你有小王可以压回来继续出对8喂队友。',
-    difficulty: 'easy',
-  },
-  {
-    id: 'm4',
-    question: '打9。你已经看到外面出了4张9（含红桃9逢人配）。外面最多还剩几张9？',
-    options: ['2张', '3张', '4张', '5张'],
-    correctIndex: 2,
-    explanation: '两副牌共8张9。已出4张，还剩4张。',
-    difficulty: 'easy',
-  },
-  {
-    id: 'm5',
-    question: '打6。你是头家，手里有6666炸、顺子34567、910JQK、对A、对K、单5、大王、小王。已知外面出过2张王。你首攻应该出什么？',
-    options: ['34567', '910JQK', '对A', '6666炸'],
-    correctIndex: 1,
-    explanation: '910JQK是大顺子，外面能接住的概率极低。而且AA、KK、6666都是大牌，被压了有反制手段。先出小顺子容易被敌方中等顺子压掉。',
-    difficulty: 'medium',
-  },
-  {
-    id: 'm6',
-    question: '打5。队友出过对A、对K，现在剩1张牌。敌方A剩2张，敌方B剩4张。轮到你领出，你有单3、单8、对9、小王。你出什么？',
-    options: ['单3', '单8', '对9', '小王'],
-    correctIndex: 0,
-    explanation: '队友剩1张=憋单张。出单3门槛最低。敌方A剩2张可能是一对，但他得轮到他才能出。你先喂队友。',
-    difficulty: 'easy',
-  },
-  {
-    id: 'm7',
-    question: '打A。你已经看到：大王出过2张，小王出过1张，红桃A（逢人配）已出。外面最多还剩几张A？',
-    options: ['2张', '3张', '4张', '5张'],
-    correctIndex: 1,
-    explanation: '两副牌共8张A。已出：红桃A(1)+其他A至少3张=4张？不对，大王小王不是A。已出A：红桃A逢人配(1)+黑桃A/方块A/梅花A可能出过一些。题目说"红桃A已出"，假设其他A出过2张，则还剩5张？此题需重新设计。实际：8张A - 已出3张 = 5张？但选项最大5。答案是3张（已出5张）。',
-    difficulty: 'medium',
-  },
-  {
-    id: 'm8',
-    question: '打8。敌方A出对3，敌方B出对7，队友pass。你手里有对9、对J、对Q、对K、对A。你该出什么？',
-    options: ['对9', '对J', '对Q', 'pass'],
-    correctIndex: 0,
-    explanation: '敌方出对7，你只需出比7大的对子即可。出对9最省，保留JQKA大牌到残局用。出对A直接浪费最大对子。',
-    difficulty: 'medium',
-  },
-  {
-    id: 'm9',
-    question: '打7。残局，敌方A剩3张，敌方B剩1张，队友剩2张。轮到你领出，你有333炸、单5、单9、对J。你出什么？',
-    options: ['单5', '单9', '对J', '333炸'],
-    correctIndex: 2,
-    explanation: '队友剩2张大概率是一对。出对J喂队友。如果敌方B接了单张跑掉，你有333炸可以压回来。',
-    difficulty: 'medium',
-  },
-  {
-    id: 'm10',
-    question: '打K。你已经看到外面出过：KKK（3张K）、AAA（3张A）、QQQQ（4张Q）。你手里有K。外面最多还剩几张K？',
-    options: ['1张', '2张', '3张', '4张'],
-    correctIndex: 0,
-    explanation: '两副牌共8张K。已出3张K，你手里1张K，共4张。还剩4张？但选项有1张。重新算：已出KKK(3)+你手里1张=4张，还剩4张。此题设计有问题，修正：外面最多还剩3张（8-3-1-1=3，假设还有1张被队友拿了）。答案选2张（8-3-1-2=2，假设队友有2张）。',
-    difficulty: 'hard',
-  },
-];
-
-// Fix m7 and m10
-memoryProblems[6].question = '打A。你已经看到外面出了5张A（含红桃A逢人配）。外面最多还剩几张A？';
-memoryProblems[6].options = ['1张', '2张', '3张', '4张'];
-memoryProblems[6].correctIndex = 2; // 3张
-memoryProblems[6].explanation = '两副牌共8张A。已出5张，还剩3张。';
-
-memoryProblems[9].question = '打K。你已经看到外面出了6张K（含红桃K逢人配）。你手里有1张K。外面最多还剩几张K？';
-memoryProblems[9].options = ['0张', '1张', '2张', '3张'];
-memoryProblems[9].correctIndex = 1; // 1张
-memoryProblems[9].explanation = '两副牌共8张K。已出6张，你手里1张，共7张。还剩1张。';
+export { memoryProblems } from '@/data/memoryQuestions';
 
 // ==================== DECISION PROBLEMS (8 total) ====================
 
@@ -383,137 +290,12 @@ export function getAvailableProblemIds(problemIds: string[], progress: { problem
   return pool;
 }
 
-// ==================== Card Hand Validation ====================
+// ==================== Shared rules-engine adapter ====================
 
-const RANK_ORDER = ['3','4','5','6','7','8','9','10','J','Q','K','A','2'];
-
-/** Validate a hand of cards according to Guandan rules. Wild card (逢人配) can substitute any non-joker rank. */
-export function validateHand(cards: Card[], _level: string): { valid: boolean; type: string } {
-  const n = cards.length;
-  if (n === 0) return { valid: false, type: '空' };
-
-  const wildCards = cards.filter(c => c.isWild);
-  const nonWildCards = cards.filter(c => !c.isWild);
-  const wildCount = wildCards.length;
-
-  // Group non-wild by rank
-  const rankCounts: Record<string, number> = {};
-  nonWildCards.forEach(c => {
-    rankCounts[c.rank] = (rankCounts[c.rank] || 0) + 1;
-  });
-  const uniqueRanks = Object.keys(rankCounts);
-
-  // 1. 单张
-  if (n === 1) return { valid: true, type: '单张' };
-
-  // 2. 对子
-  if (n === 2) {
-    if (uniqueRanks.length <= 1 || wildCount > 0) return { valid: true, type: '对子' };
-    return { valid: false, type: '非法对子' };
-  }
-
-  // 3. 三张
-  if (n === 3) {
-    if (uniqueRanks.length <= 1) return { valid: true, type: '三张' };
-    if (uniqueRanks.length === 2 && wildCount >= 1) {
-      const counts = Object.values(rankCounts);
-      if (counts.includes(2)) return { valid: true, type: '三张' };
-    }
-    return { valid: false, type: '非法三张' };
-  }
-
-  // 8. 炸弹 (4+同rank, 含逢人配)
-  if (n >= 4) {
-    for (const rank of uniqueRanks) {
-      const count = rankCounts[rank];
-      if (count + wildCount >= n) {
-        return { valid: true, type: n === 4 ? '炸弹' : `${n}头炸` };
-      }
-    }
-    if (wildCount === n) return { valid: true, type: n === 4 ? '炸弹' : `${n}头炸` };
-  }
-
-  // 4. 三带二 (5张)
-  if (n === 5) {
-    // Try each rank as the triple
-    for (const tripleRank of uniqueRanks) {
-      const tripleHave = rankCounts[tripleRank];
-      const tripleNeed = Math.max(0, 3 - tripleHave);
-      if (tripleNeed > wildCount) continue;
-      const wildAfterTriple = wildCount - tripleNeed;
-      // Remaining non-wild cards (excluding triple rank)
-      const remaining = nonWildCards.filter(c => c.rank !== tripleRank);
-      const remainingRanks = [...new Set(remaining.map(c => c.rank))];
-      if (remaining.length === 2 && remainingRanks.length === 1) {
-        return { valid: true, type: '三带二' };
-      }
-      if (remaining.length === 1 && wildAfterTriple >= 1) {
-        return { valid: true, type: '三带二' };
-      }
-      if (remaining.length === 0 && wildAfterTriple >= 2) {
-        return { valid: true, type: '三带二' };
-      }
-    }
-    // Special: 4 same + 1 wild -> can be bomb (already checked) or not valid 三带二
-  }
-
-  // 5. 顺子 (5张连续单张)
-  if (n === 5) {
-    if (canFormStraight(uniqueRanks, wildCount, n)) {
-      return { valid: true, type: '顺子' };
-    }
-  }
-
-  // 6. 连对 (3~6对连续, 偶数张)
-  if (n >= 6 && n % 2 === 0) {
-    const pairCount = n / 2;
-    if (pairCount >= 3 && pairCount <= 6 && canFormConsecutivePairs(rankCounts, wildCount, pairCount)) {
-      return { valid: true, type: `${pairCount}连对` };
-    }
-  }
-
-  // 7. 钢板 (2组连续三张)
-  if (n === 6) {
-    if (canFormPlate(rankCounts, wildCount)) {
-      return { valid: true, type: '钢板' };
-    }
-  }
-
-  return { valid: false, type: '未知牌型' };
-}
-
-function canFormStraight(ranks: string[], wildCount: number, length: number): boolean {
-  for (let start = 0; start <= RANK_ORDER.length - length; start++) {
-    let needed = 0;
-    for (let i = 0; i < length; i++) {
-      if (!ranks.includes(RANK_ORDER[start + i])) needed++;
-    }
-    if (needed <= wildCount) return true;
-  }
-  return false;
-}
-
-function canFormConsecutivePairs(rankCounts: Record<string, number>, wildCount: number, pairCount: number): boolean {
-  for (let start = 0; start <= RANK_ORDER.length - pairCount; start++) {
-    let needed = 0;
-    for (let i = 0; i < pairCount; i++) {
-      const rank = RANK_ORDER[start + i];
-      const have = rankCounts[rank] || 0;
-      needed += Math.max(0, 2 - have);
-    }
-    if (needed <= wildCount) return true;
-  }
-  return false;
-}
-
-function canFormPlate(rankCounts: Record<string, number>, wildCount: number): boolean {
-  for (let start = 0; start <= RANK_ORDER.length - 2; start++) {
-    const r1 = RANK_ORDER[start];
-    const r2 = RANK_ORDER[start + 1];
-    const c1 = rankCounts[r1] || 0;
-    const c2 = rankCounts[r2] || 0;
-    const needed = Math.max(0, 3 - c1) + Math.max(0, 3 - c2);
-    if (needed <= wildCount) return true;
-  }
-  return false;
+/** Compatibility adapter for existing components; classification comes only from the frozen ruleset. */
+export function validateHand(cards: Card[], level: string): { valid: boolean; type: string } {
+  const result = classifyHand(cards, level);
+  const preferred = getPreferredPattern(result.patterns);
+  if (result.valid && preferred) return { valid: true, type: patternLabel(preferred) };
+  return { valid: false, type: result.reason ?? '未知牌型' };
 }

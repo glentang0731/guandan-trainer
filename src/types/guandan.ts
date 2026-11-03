@@ -1,6 +1,7 @@
 export type Suit = 'hearts' | 'spades' | 'diamonds' | 'clubs';
 
 export interface Card {
+  id?: string; // Stable physical-card identity when generated from both decks
   rank: string; // '3'-'10', 'J', 'Q', 'K', 'A', '2', 'jk', 'JK'
   suit: Suit | null; // null for jokers
   isWild?: boolean; // 逢人配
@@ -9,7 +10,7 @@ export interface Card {
 export type GameLevel = '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K' | 'A';
 
 export interface Hand {
-  type: 'single' | 'pair' | 'triple' | 'tripleWithPair' | 'straight' | 'consecutivePairs' | 'plate' | 'bomb' | 'jokerBomb';
+  type: 'single' | 'pair' | 'triple' | 'tripleWithPair' | 'straight' | 'consecutivePairs' | 'plate' | 'bomb' | 'straightFlush' | 'jokerBomb';
   cards: Card[];
   description: string;
 }
@@ -25,6 +26,13 @@ export interface ArrangeProblem {
 
 export interface MemoryProblem {
   id: string;
+  rulesetId: string;
+  countScenario: {
+    level: GameLevel;
+    targetRank: GameLevel | 'jk' | 'JK';
+    playedCount: number;
+    selfCount: number;
+  };
   question: string;
   options: string[];
   correctIndex: number;

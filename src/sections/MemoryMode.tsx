@@ -33,7 +33,7 @@ export function MemoryMode({ levelKey, onBack }: MemoryModeProps) {
   };
 
   const submit = () => {
-    if (selected === null) return;
+    if (selected === null || phase !== 'answering') return;
     const correct = selected === problem.correctIndex;
     recordAttempt({
       id: `${problem.id}-${Date.now()}`,
@@ -125,7 +125,9 @@ export function MemoryMode({ levelKey, onBack }: MemoryModeProps) {
                 <XCircle className="w-5 h-5 text-red-400" />
               )}
               <span className={`font-bold ${selected === problem.correctIndex ? 'text-green-400' : 'text-red-400'}`}>
-                {selected === problem.correctIndex ? '回答正确，掌握+1' : '回答错误'}
+                {selected === problem.correctIndex
+                  ? `回答正确 · 连续正确 ${Math.min(progress.problemMap[problem.id]?.correctStreak ?? 0, 3)}/3${progress.problemMap[problem.id]?.status === 'mastered' ? ' · 已掌握' : ' · 已通过'}`
+                  : '回答错误 · 连续正确已重置'}
               </span>
             </div>
             <p className="text-sm text-gray-300 leading-relaxed">{problem.explanation}</p>

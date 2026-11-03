@@ -2,6 +2,20 @@ import type { UserStats, AttemptRecord, UserProgress, ProblemType } from '@/type
 
 const STATS_KEY = 'guandan_stats_v1';
 const PROGRESS_KEY = 'guandan_progress_v1';
+const DRAFTS_KEY = 'guandan_drafts_v1';
+
+export function getLocalDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function clearTrainingData(): void {
+  localStorage.removeItem(STATS_KEY);
+  localStorage.removeItem(PROGRESS_KEY);
+  localStorage.removeItem(DRAFTS_KEY);
+}
 
 export function getDefaultStats(): UserStats {
   return {
@@ -45,7 +59,9 @@ export function loadProgress(): UserProgress {
     const parsed = JSON.parse(raw) as UserProgress;
     // Migrate old key format `${type}-stage-${n}` to new `id` format
     const migrated = migrateProgressKeys(parsed);
-    return { ...getDefaultProgress(), ...migrated };
+    const result = { ...getDefaultProgress(), ...migrated };
+    ensureEntryLevels(result);
+    return result;
   } catch {
     return initProgress();
   }
@@ -78,9 +94,16 @@ export function saveProgress(progress: UserProgress) {
 
 function initProgress(): UserProgress {
   const p = getDefaultProgress();
-  // Set first arrange level available
-  p.levels['arr-1'] = { status: 'available', passedCount: 0, masteredCount: 0 };
+  ensureEntryLevels(p);
   return p;
+}
+
+function ensureEntryLevels(progress: UserProgress): void {
+  for (const level of getAllLevelConfigs()) {
+    if (level.unlockCondition === 'none' && (!progress.levels[level.id] || progress.levels[level.id].status === 'locked')) {
+      progress.levels[level.id] = { status: 'available', passedCount: 0, masteredCount: 0 };
+    }
+  }
 }
 
 export function recordAttempt(record: AttemptRecord) {
@@ -102,8 +125,9 @@ export function recordAttempt(record: AttemptRecord) {
     if (record.correct) stats.decisionStats.correct += 1;
   }
 
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const now = new Date();
+  const today = getLocalDateKey(now);
+  const yesterday = getLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
   if (stats.lastActiveDate === today) {
     // already active
   } else if (stats.lastActiveDate === yesterday) {
@@ -178,8 +202,10 @@ export function updateProblemProgress(
 
     if (mastered >= levelConfig.problemIds.length) {
       progress.levels[levelKey].status = 'mastered';
-    } else if (passed + mastered > 0) {
+    } else if (passed + mastered >= levelConfig.problemIds.length) {
       progress.levels[levelKey].status = 'passed';
+    } else if (progress.levels[levelKey].status !== 'passed') {
+      progress.levels[levelKey].status = 'available';
     }
 
     // Unlock next levels (use lvl.id as key consistently)
@@ -219,9 +245,9 @@ export const LEVEL_CONFIGS = [
   { id: 'arr-3', type: 'arrange' as ProblemType, stage: 3, title: '进阶牌型', description: '打9~J，连对与钢板', problemIds: ['a7', 'a8', 'a9'], unlockCondition: { type: 'arrange' as ProblemType, stage: 2 } },
   { id: 'arr-4', type: 'arrange' as ProblemType, stage: 4, title: '高手挑战', description: '打Q~A，复杂组合', problemIds: ['a10', 'a11', 'a12'], unlockCondition: { type: 'arrange' as ProblemType, stage: 3 } },
   // Memory: 3 stages
-  { id: 'mem-1', type: 'memory' as ProblemType, stage: 1, title: '记牌基础', description: '级牌与数量计数', problemIds: ['m1', 'm2', 'm3', 'm4'], unlockCondition: { type: 'arrange' as ProblemType, stage: 2 } },
-  { id: 'mem-2', type: 'memory' as ProblemType, stage: 2, title: '出牌策略', description: '首攻与喂牌判断', problemIds: ['m5', 'm6', 'm7', 'm8'], unlockCondition: { type: 'memory' as ProblemType, stage: 1 } },
-  { id: 'mem-3', type: 'memory' as ProblemType, stage: 3, title: '残局算牌', description: '复杂残局推理', problemIds: ['m9', 'm10'], unlockCondition: { type: 'memory' as ProblemType, stage: 2 } },
+  { id: 'mem-1-v2', type: 'memory' as ProblemType, stage: 1, title: '记牌基础', description: '级牌与数量计数', problemIds: ['m1-v2', 'm2-v2', 'm3-v2', 'm4-v2'], unlockCondition: 'none' as const },
+  { id: 'mem-2-v2', type: 'memory' as ProblemType, stage: 2, title: '扣除手牌', description: '已出牌与自己持牌的数量核算', problemIds: ['m5-v2', 'm6-v2', 'm7-v2', 'm8-v2'], unlockCondition: { type: 'memory' as ProblemType, stage: 1 } },
+  { id: 'mem-3-v2', type: 'memory' as ProblemType, stage: 3, title: '残局算牌', description: '复杂残局推理', problemIds: ['m9-v2', 'm10-v2'], unlockCondition: { type: 'memory' as ProblemType, stage: 2 } },
   // Decision: 3 stages
   { id: 'dec-1', type: 'decision' as ProblemType, stage: 1, title: '喂牌入门', description: '基础喂牌与首攻', problemIds: ['d1', 'd2', 'd3'], unlockCondition: { type: 'arrange' as ProblemType, stage: 3 } },
   { id: 'dec-2', type: 'decision' as ProblemType, stage: 2, title: '炸弹管理', description: '什么时候该炸', problemIds: ['d4', 'd5', 'd6'], unlockCondition: { type: 'decision' as ProblemType, stage: 1 } },
@@ -237,12 +263,12 @@ export function getWeeklyHistory(stats: UserStats) {
   const days: Record<string, { total: number; correct: number }> = {};
   const now = new Date();
   for (let i = 6; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 86400000);
-    const key = d.toISOString().slice(0, 10);
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const key = getLocalDateKey(d);
     days[key] = { total: 0, correct: 0 };
   }
   for (const h of stats.history) {
-    const date = new Date(h.timestamp).toISOString().slice(0, 10);
+    const date = getLocalDateKey(new Date(h.timestamp));
     if (days[date]) {
       days[date].total += 1;
       if (h.correct) days[date].correct += 1;

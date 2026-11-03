@@ -33,7 +33,7 @@ export default function App() {
           return (
             <section className="space-y-4 rounded-xl bg-[#1a3d26] p-4">
               <h2 className="text-lg font-bold">牌桌训练准备中</h2>
-              <p className="text-sm leading-relaxed text-gray-300">旧模拟局尚不能保证合法出牌，已暂停开放。规则确认和共用引擎完成后，这里会提供策略有限、出牌合法的短时训练。</p>
+              <p className="text-sm leading-relaxed text-gray-300">桌面规则和核心状态机已完成首轮测试，但逢人配声明、牌型选择和 AI 合法行动尚未完整接入；牌桌暂不开放，避免把未完成的局面当作实战训练。</p>
               <button type="button" className="min-h-11 rounded-lg bg-white/10 px-4" onClick={() => setSubPage(null)}>返回训练中心</button>
             </section>
           );
@@ -67,7 +67,7 @@ export default function App() {
 
       <main className="flex-1 overflow-y-auto p-4 pb-24" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
         <p role="note" className="mb-4 rounded-lg border border-yellow-500/30 bg-yellow-900/20 p-3 text-xs leading-relaxed text-yellow-200">
-          当前是原型承接版：规则和题库正在重新校验，旧答案暂不能作为学习依据。训练进度仅保存在当前浏览器；旧站点进度不会自动跨站迁移。
+          当前是开发版，规则已按用户确认的竞技规则冻结；旧题库和答案尚未通过规则验证，暂不能作为正式学习依据。训练进度仅保存在当前浏览器；旧站点进度不会自动跨站迁移。
         </p>
         {renderContent()}
       </main>

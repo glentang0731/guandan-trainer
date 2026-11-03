@@ -1,14 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Trophy, TrendingUp, Calendar, Target, RotateCcw } from 'lucide-react';
-import { loadStats, getAccuracy, getWeeklyHistory } from '@/lib/storage';
+import { clearTrainingData, loadStats, getAccuracy, getWeeklyHistory } from '@/lib/storage';
 import type { UserStats } from '@/types/guandan';
 
 export function ProgressPage() {
-  const [stats, setStats] = useState<UserStats | null>(null);
-
-  useEffect(() => {
-    setStats(loadStats());
-  }, []);
+  const [stats, setStats] = useState<UserStats | null>(() => loadStats());
 
   if (!stats || stats.totalAttempts === 0) {
     return (
@@ -102,7 +98,7 @@ export function ProgressPage() {
       </div>
 
       <button
-        onClick={() => { if (confirm('确定清空所有训练数据？')) { localStorage.removeItem('guandan_stats_v1'); setStats(null); } }}
+        onClick={() => { if (confirm('确定清除本机所有训练数据、关卡进度和草稿吗？此操作不可恢复。')) { clearTrainingData(); setStats(null); } }}
         className="w-full py-3 rounded-xl bg-white/5 text-gray-400 text-sm flex items-center justify-center gap-2 hover:bg-white/10"
       >
         <RotateCcw className="w-4 h-4" />

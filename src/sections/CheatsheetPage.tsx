@@ -1,47 +1,47 @@
 import { useState } from 'react';
-import { BookOpen, ChevronDown, ChevronUp, Crown, Bomb, Heart, Eye } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronUp, Crown, Heart, Eye, Layers3 } from 'lucide-react';
+import { PATTERN_GUIDE, RULESET_CONFIG, RULESET_ID, RULES_OVERVIEW } from '@/domain/guandanRules';
+
+const decisionPrompts = [
+  { title: '先看局面', description: '确认谁领出、牌型、谁快出完，以及队友和对手的剩牌。' },
+  { title: '再看牌权', description: '判断自己能否稳定接手；不要只因手里有大牌就一定顶牌。' },
+  { title: '计算拆牌代价', description: '顶牌或喂牌可能拆散对子、顺子、钢板或炸弹，比较短期与后续影响。' },
+  { title: '区分规则与策略', description: '出牌是否合法由规则判定；策略建议要注明依据和不确定性。' },
+];
 
 export function CheatsheetPage() {
   const [openSection, setOpenSection] = useState<string | null>('ranks');
-
-  const toggle = (id: string) => setOpenSection(prev => prev === id ? null : id);
+  const toggle = (id: string) => setOpenSection((prev) => prev === id ? null : id);
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-bold text-white">理论速查</h2>
-      <p className="text-sm text-gray-400">随时查阅规则、口诀和牌型大小</p>
+      <div>
+        <h2 className="text-xl font-bold text-white">规则速查</h2>
+        <p className="mt-1 text-sm text-gray-400">当前使用已确认的掼蛋规则版本</p>
+        <p className="mt-1 text-[11px] text-gray-500">{RULESET_ID} · {RULES_OVERVIEW.deck}</p>
+      </div>
 
       <Section
-        title="牌型大小"
+        title="牌力与炸弹层级"
         icon={<Crown className="w-5 h-5 text-yellow-400" />}
         isOpen={openSection === 'ranks'}
         onToggle={() => toggle('ranks')}
       >
-        <div className="space-y-2 text-sm">
-          <div className="flex justify-between py-1 border-b border-white/10">
-            <span className="text-white">四大天王</span>
-            <span className="text-yellow-400 font-bold">最大</span>
+        <div className="space-y-3 text-sm">
+          <p className="text-gray-300">单张和同型普通组合：<span className="text-yellow-300">{RULES_OVERVIEW.rankOrder}</span></p>
+          <p className="text-xs leading-relaxed text-gray-400">{RULES_OVERVIEW.sequenceRule}</p>
+          <div className="space-y-1.5">
+            {RULES_OVERVIEW.bombLadder.map((item, index) => (
+              <div key={item.label} className="flex items-start gap-3 border-b border-white/10 py-1.5 last:border-0">
+                <span className="w-5 shrink-0 text-yellow-400">{index + 1}.</span>
+                <div className="flex-1">
+                  <div className="text-white">{item.label}</div>
+                  <div className="text-xs text-gray-400">{item.description}</div>
+                </div>
+              </div>
+            ))}
           </div>
-          <div className="flex justify-between py-1 border-b border-white/10">
-            <span className="text-white">8头炸 / 7头炸 / 6头炸 / 5头炸</span>
-            <span className="text-gray-400">依次递减</span>
-          </div>
-          <div className="flex justify-between py-1 border-b border-white/10">
-            <span className="text-white">同花顺</span>
-            <span className="text-gray-400">大于普通炸弹</span>
-          </div>
-          <div className="flex justify-between py-1 border-b border-white/10">
-            <span className="text-white">4头炸</span>
-            <span className="text-gray-400">最小炸弹</span>
-          </div>
-          <div className="flex justify-between py-1 border-b border-white/10">
-            <span className="text-white">级牌（当前打的数字）</span>
-            <span className="text-gray-400">除王外最大单张</span>
-          </div>
-          <div className="flex justify-between py-1">
-            <span className="text-white">普通牌</span>
-            <span className="text-gray-400">A &gt; K &gt; Q &gt; J &gt; 10 &gt; ... &gt; 2</span>
-          </div>
+          <p className="text-xs text-gray-500">普通牌型须同型且张数相同才能比较；炸弹按上面的层级压制。</p>
         </div>
       </Section>
 
@@ -51,68 +51,14 @@ export function CheatsheetPage() {
         isOpen={openSection === 'patterns'}
         onToggle={() => toggle('patterns')}
       >
-        <div className="grid grid-cols-2 gap-2 text-sm">
-          {[
-            { name: '单张', desc: '任意1张' },
-            { name: '对子', desc: '相同2张' },
-            { name: '三张', desc: '相同3张' },
-            { name: '三带二', desc: '三张+对子' },
-            { name: '顺子', desc: '连续5张' },
-            { name: '连对', desc: '连续3对+' },
-            { name: '钢板', desc: '连续2个三张' },
-            { name: '炸弹', desc: '相同4张+' },
-          ].map(p => (
-            <div key={p.name} className="bg-[#0f2818] rounded-lg p-2.5">
-              <div className="text-white font-medium">{p.name}</div>
-              <div className="text-xs text-gray-400">{p.desc}</div>
+        <div className="grid grid-cols-1 gap-2 text-sm">
+          {PATTERN_GUIDE.map((pattern) => (
+            <div key={pattern.type} className="rounded-lg bg-[#0f2818] p-2.5">
+              <div className="font-medium text-white">{pattern.name}</div>
+              <div className="text-xs leading-relaxed text-gray-400">{pattern.description}</div>
             </div>
           ))}
         </div>
-      </Section>
-
-      <Section
-        title="喂牌口诀"
-        icon={<Heart className="w-5 h-5 text-red-400" />}
-        isOpen={openSection === 'feeding'}
-        onToggle={() => toggle('feeding')}
-      >
-        <div className="space-y-3 text-sm">
-          <div className="bg-[#0f2818] rounded-lg p-3">
-            <div className="text-yellow-400 font-bold mb-1">队友剩1张</div>
-            <div className="text-gray-300">→ 喂单张，越小越好</div>
-          </div>
-          <div className="bg-[#0f2818] rounded-lg p-3">
-            <div className="text-yellow-400 font-bold mb-1">队友剩2张</div>
-            <div className="text-gray-300">→ 喂对子，越小越好</div>
-          </div>
-          <div className="bg-[#0f2818] rounded-lg p-3">
-            <div className="text-yellow-400 font-bold mb-1">队友剩3张</div>
-            <div className="text-gray-300">→ 不喂，等他自己出三带二</div>
-          </div>
-          <div className="bg-[#0f2818] rounded-lg p-3">
-            <div className="text-yellow-400 font-bold mb-1">队友剩4张</div>
-            <div className="text-gray-300">→ 大概率两对，喂对子</div>
-          </div>
-          <div className="bg-[#0f2818] rounded-lg p-3">
-            <div className="text-yellow-400 font-bold mb-1">队友剩5张</div>
-            <div className="text-gray-300">→ 喂三带二</div>
-          </div>
-        </div>
-      </Section>
-
-      <Section
-        title="炸弹铁律"
-        icon={<Bomb className="w-5 h-5 text-orange-400" />}
-        isOpen={openSection === 'bomb'}
-        onToggle={() => toggle('bomb')}
-      >
-        <ul className="text-sm text-gray-300 space-y-2 list-disc list-inside">
-          <li>队友领出时，不炸（除非他要被闷死了）</li>
-          <li>敌人要跑掉时，必炸（剩1-2张别犹豫）</li>
-          <li>自己牌好时留炸争头游；牌差时早炸帮队友</li>
-          <li>小炸换牌权，大炸保残局</li>
-          <li>逢人配优先配炸弹，价值最大</li>
-        </ul>
       </Section>
 
       <Section
@@ -121,26 +67,41 @@ export function CheatsheetPage() {
         isOpen={openSection === 'wild'}
         onToggle={() => toggle('wild')}
       >
+        <ul className="space-y-2 text-sm text-gray-300">
+          {RULES_OVERVIEW.wildRules.map((rule) => <li key={rule} className="flex gap-2"><span className="text-purple-300">•</span><span>{rule}</span></li>)}
+        </ul>
+        <div className="mt-3 rounded-lg border border-purple-400/20 bg-purple-900/10 p-3 text-xs leading-relaxed text-gray-400">
+          红桃级牌的牌型、点数和花色替代声明会由同一规则引擎校验；不接受题目数据自行标记“逢人配”。
+        </div>
+      </Section>
+
+      <Section
+        title="决策复盘提示（不是硬规则）"
+        icon={<Heart className="w-5 h-5 text-red-400" />}
+        isOpen={openSection === 'decisions'}
+        onToggle={() => toggle('decisions')}
+      >
         <div className="space-y-2 text-sm">
-          <div className="flex items-center gap-2 text-green-400">
-            <span className="text-lg">1</span>
-            <span>配炸弹（4头→5头，或补小炸）—— 价值最大</span>
-          </div>
-          <div className="flex items-center gap-2 text-blue-400">
-            <span className="text-lg">2</span>
-            <span>配同花顺</span>
-          </div>
-          <div className="flex items-center gap-2 text-yellow-400">
-            <span className="text-lg">3</span>
-            <span>配顺子 / 连对 / 钢板</span>
-          </div>
-          <div className="flex items-center gap-2 text-red-400">
-            <span className="text-lg">4</span>
-            <span>只配成对子或单张 —— 最差用法，浪费</span>
-          </div>
-          <div className="mt-2 text-gray-400 text-xs">
-            逢人配也可以当它自己（级牌）用。比如手里已有3张5，红桃5直接归队凑级牌炸弹。
-          </div>
+          {decisionPrompts.map((prompt) => (
+            <div key={prompt.title} className="rounded-lg bg-[#0f2818] p-3">
+              <div className="mb-1 font-bold text-yellow-300">{prompt.title}</div>
+              <div className="text-gray-300">{prompt.description}</div>
+            </div>
+          ))}
+          <p className="text-xs text-gray-500">是否跟牌、喂牌或炸牌依具体牌局而定；这些提示不代替对当前牌面的判断。</p>
+        </div>
+      </Section>
+
+      <Section
+        title="一副牌的基础信息"
+        icon={<Layers3 className="w-5 h-5 text-green-400" />}
+        isOpen={openSection === 'deck'}
+        onToggle={() => toggle('deck')}
+      >
+        <div className="space-y-2 text-sm text-gray-300">
+          <p>{RULES_OVERVIEW.deck}</p>
+          <p>普通牌每种点数/花色有 {RULESET_CONFIG.cardsPerPhysicalFace} 张实体副本；大王、小王各 {RULESET_CONFIG.jokersPerColor} 张。</p>
+          <p>红桃当前级牌共 {RULESET_CONFIG.deckCopies} 张逢人配。出牌记录按实体牌 ID 区分两副牌中的同面牌。</p>
         </div>
       </Section>
     </div>
@@ -155,18 +116,15 @@ function Section({ title, icon, isOpen, onToggle, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="bg-[#1a3d26] rounded-xl border border-[#2a6b40]/30 overflow-hidden">
-      <button
-        onClick={onToggle}
-        className="w-full flex items-center justify-between p-4 text-left"
-      >
+    <section className="overflow-hidden rounded-xl border border-[#2a6b40]/30 bg-[#1a3d26]">
+      <button type="button" aria-expanded={isOpen} onClick={onToggle} className="flex min-h-14 w-full items-center justify-between p-4 text-left">
         <div className="flex items-center gap-3">
-          <div className="bg-white/10 p-2 rounded-lg">{icon}</div>
+          <span className="rounded-lg bg-white/10 p-2">{icon}</span>
           <span className="font-bold text-white">{title}</span>
         </div>
-        {isOpen ? <ChevronUp className="w-5 h-5 text-gray-400" /> : <ChevronDown className="w-5 h-5 text-gray-400" />}
+        {isOpen ? <ChevronUp aria-hidden="true" className="h-5 w-5 text-gray-400" /> : <ChevronDown aria-hidden="true" className="h-5 w-5 text-gray-400" />}
       </button>
       {isOpen && <div className="px-4 pb-4">{children}</div>}
-    </div>
+    </section>
   );
 }
