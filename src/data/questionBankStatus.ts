@@ -2,9 +2,9 @@ import type { ProblemType } from '@/types/guandan';
 
 export const QUESTION_BANK_STATUS: Record<ProblemType, { enabled: boolean; label: string; reason: string }> = {
   arrange: {
-    enabled: false,
-    label: '校验中',
-    reason: '现有 12 道理牌题没有结构化参考分组，且最少手数尚无求解证明。',
+    enabled: true,
+    label: '可练习',
+    reason: '',
   },
   memory: {
     enabled: true,

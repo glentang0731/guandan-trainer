@@ -1,153 +1,195 @@
-import { useState, useCallback, useMemo } from 'react';
-import { ArrowLeft, RotateCcw, CheckCircle2, XCircle, Lightbulb, AlertCircle } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { ArrowLeft, CheckCircle2, Lightbulb, RotateCcw, Undo2, XCircle } from 'lucide-react';
 import { CardTable } from '@/components/CardTable';
 import { CardView } from '@/components/CardView';
-import { arrangeProblems, getAvailableProblemIds, getProblemById, validateHand } from '@/lib/pokerData';
+import { arrangeProblems, getAvailableProblemIds, getProblemById } from '@/lib/pokerData';
 import { recordAttempt, updateProblemProgress, loadProgress, getLevelConfig } from '@/lib/storage';
-import type { Card } from '@/types/guandan';
+import { classifyHand, getPreferredPattern, PATTERN_GUIDE, patternLabel, RULESET_ID } from '@/domain/guandanRules';
+import { SUIT_SYMBOLS } from '@/types/guandan';
+import type { HandPattern } from '@/domain/guandanRules';
+import type { Card, WildAssignment } from '@/types/guandan';
+
+type UserHand = { cards: Card[]; pattern: HandPattern };
 
 interface ArrangeModeProps {
   levelKey: string;
   onBack: () => void;
 }
 
+function patternKey(pattern: HandPattern): string {
+  const declarations = pattern.wildAssignments
+    .map((assignment) => `${assignment.cardId}:${assignment.asRank}:${assignment.asSuit}:${assignment.natural}`)
+    .sort()
+    .join(',');
+  return `${pattern.type}|${pattern.mainRank ?? ''}|${pattern.sequenceHigh ?? ''}|${declarations}`;
+}
+
+function describeWild(assignments: WildAssignment[], cardById: Map<string, Card>): string {
+  const substitutions = assignments
+    .filter((assignment) => !assignment.natural)
+    .map((assignment) => {
+      const physical = cardById.get(assignment.cardId);
+      const suit = SUIT_SYMBOLS[assignment.asSuit];
+      const source = physical ? `${physical.rank}${physical.suit ? SUIT_SYMBOLS[physical.suit] : ''}` : '逢人配';
+      return `${source}替代为 ${assignment.asRank}${suit}`;
+    });
+  return substitutions.length > 0 ? substitutions.join('、') : assignments.length > 0 ? '逢人配按本牌使用' : '';
+}
+
+function getInitialProblem(levelKey: string) {
+  const cfg = getLevelConfig(levelKey);
+  const pool = getAvailableProblemIds(cfg?.problemIds ?? [], loadProgress());
+  const ids = pool.length > 0 ? pool : (cfg?.problemIds ?? []);
+  const pid = ids[Math.floor(Math.random() * ids.length)];
+  return getProblemById(arrangeProblems, pid) ?? arrangeProblems[0];
+}
+
 export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
-  const [problem, setProblem] = useState(() => {
-    const cfg = getLevelConfig(levelKey);
-    const pool = getAvailableProblemIds(cfg?.problemIds || [], loadProgress());
-    const pid = pool[Math.floor(Math.random() * pool.length)];
-    return getProblemById(arrangeProblems, pid) || arrangeProblems[0];
-  });
+  const [problem, setProblem] = useState(() => getInitialProblem(levelKey));
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
-  const [userHands, setUserHands] = useState<{ cards: Card[]; label: string }[]>([]);
-  const [phase, setPhase] = useState<'arranging' | 'submitted' | 'next'>('arranging');
-  const [feedback, setFeedback] = useState<string>('');
+  const [candidateChoice, setCandidateChoice] = useState<{ selectionKey: string; patternKey: string } | null>(null);
+  const [userHands, setUserHands] = useState<UserHand[]>([]);
+  const [phase, setPhase] = useState<'arranging' | 'submitted'>('arranging');
+  const [feedback, setFeedback] = useState('');
   const [isCorrect, setIsCorrect] = useState(false);
+  const [showReference, setShowReference] = useState(false);
   const [progress, setProgress] = useState(loadProgress);
   const [startTime, setStartTime] = useState(() => Date.now());
-  const [handAnalyses, setHandAnalyses] = useState<{ idx: number; cards: Card[]; validation: { valid: boolean; type: string } }[]>([]);
-  const [showOptimal, setShowOptimal] = useState(false);
 
   const reset = useCallback(() => {
-    const cfg = getLevelConfig(levelKey);
-    const pool = getAvailableProblemIds(cfg?.problemIds || [], loadProgress());
-    const pid = pool[Math.floor(Math.random() * pool.length)];
-    const newProblem = getProblemById(arrangeProblems, pid) || arrangeProblems[0];
+    const newProblem = getInitialProblem(levelKey);
     setProblem(newProblem);
     setSelectedIndices([]);
+    setCandidateChoice(null);
     setUserHands([]);
     setPhase('arranging');
     setFeedback('');
     setIsCorrect(false);
-    setHandAnalyses([]);
-    setShowOptimal(false);
+    setShowReference(false);
     setProgress(loadProgress());
     setStartTime(Date.now());
   }, [levelKey]);
 
-  const toggleCard = (idx: number) => {
+  const usedIds = useMemo(() => new Set(userHands.flatMap((hand) => hand.cards.map((card) => card.id ?? ''))),
+    [userHands]);
+  const usedIndices = useMemo(() => problem.cards.flatMap((card, index) => card.id && usedIds.has(card.id) ? [index] : []),
+    [problem.cards, usedIds]);
+  const assignedCount = usedIds.size;
+  const allAssigned = assignedCount === problem.cards.length && selectedIndices.length === 0;
+  const selectionKey = selectedIndices.map((index) => problem.cards[index]?.id ?? String(index)).sort().join('|');
+  const selectedCards = useMemo(() => selectedIndices.map((index) => problem.cards[index]).filter((card): card is Card => Boolean(card)), [selectedIndices, problem.cards]);
+  const selectionResult = useMemo(() => classifyHand(selectedCards, problem.level), [selectedCards, problem.level]);
+  const candidatePatterns = useMemo(() => {
+    const unique = new Map<string, HandPattern>();
+    for (const pattern of selectionResult.patterns) unique.set(patternKey(pattern), pattern);
+    return [...unique.values()];
+  }, [selectionResult.patterns]);
+  const storedCandidateKey = candidateChoice?.selectionKey === selectionKey ? candidateChoice.patternKey : '';
+  const preferredPattern = getPreferredPattern(candidatePatterns);
+  const activePattern = candidatePatterns.find((pattern) => patternKey(pattern) === storedCandidateKey) ?? preferredPattern;
+  const cardById = useMemo(() => new Map(problem.cards.map((card) => [card.id ?? '', card])), [problem.cards]);
+
+  const handLabels = useMemo(() => {
+    const map: Record<number, string> = {};
+    const indexById = new Map(problem.cards.map((card, index) => [card.id, index]));
+    userHands.forEach((hand, handIndex) => {
+      hand.cards.forEach((card) => {
+        const index = card.id ? indexById.get(card.id) : undefined;
+        if (index !== undefined) map[index] = String(handIndex + 1);
+      });
+    });
+    return map;
+  }, [problem.cards, userHands]);
+
+  const toggleCard = (index: number) => {
     if (phase !== 'arranging') return;
-    if (usedIndices.has(idx)) return; // already assigned
-    setSelectedIndices(prev =>
-      prev.includes(idx) ? prev.filter(i => i !== idx) : [...prev, idx]
-    );
+    const card = problem.cards[index];
+    if (!card || (card.id && usedIds.has(card.id))) return;
+    setFeedback('');
+    setSelectedIndices((previous) => previous.includes(index)
+      ? previous.filter((item) => item !== index)
+      : [...previous, index]);
+  };
+
+  const chooseCandidate = (key: string) => {
+    setCandidateChoice({ selectionKey, patternKey: key });
+    setFeedback('');
   };
 
   const confirmHand = () => {
-    if (selectedIndices.length === 0) return;
-    const hand = selectedIndices.map(i => problem.cards[i]);
-    const labels = ['单张', '对子', '三张', '炸弹/三带二', '顺子', '连对/钢板', '7张+', '8张+'];
-    const handLabel = labels[Math.min(hand.length - 1, labels.length - 1)] || `${hand.length}张`;
-    setUserHands(prev => [...prev, { cards: hand, label: handLabel }]);
+    if (phase !== 'arranging') return;
+    if (selectedIndices.length === 0) {
+      setFeedback('先从手牌区选一张或多张牌。');
+      return;
+    }
+    if (!selectionResult.valid || !activePattern) {
+      setFeedback(selectionResult.reason ?? '当前组合不符合已确认规则，请调整选牌。');
+      return;
+    }
+    const current = classifyHand(selectedCards, problem.level, activePattern.wildAssignments);
+    const exactPattern = current.patterns.find((pattern) => patternKey(pattern) === patternKey(activePattern));
+    if (!current.valid || !exactPattern) {
+      setFeedback(current.reason ?? '所选牌型声明已失效，请重新选择。');
+      return;
+    }
+    setUserHands((previous) => [...previous, { cards: selectedCards, pattern: exactPattern }]);
     setSelectedIndices([]);
+    setCandidateChoice(null);
+    setFeedback('');
+  };
+
+  const restoreHand = (handIndex: number) => {
+    if (phase !== 'arranging') return;
+    const hand = userHands[handIndex];
+    if (!hand) return;
+    const indices = hand.cards.flatMap((card) => {
+      const index = problem.cards.findIndex((candidate) => candidate.id === card.id);
+      return index >= 0 ? [index] : [];
+    });
+    setUserHands((previous) => previous.filter((_, index) => index !== handIndex));
+    setSelectedIndices((previous) => [...previous, ...indices.filter((index) => !previous.includes(index))]);
+    setCandidateChoice(null);
+    setFeedback('已将这组牌退回选牌区，可重新分组。');
   };
 
   const undoLastHand = () => {
     if (userHands.length === 0) return;
-    setUserHands(prev => prev.slice(0, -1));
+    restoreHand(userHands.length - 1);
   };
 
-  const assignedCount = userHands.reduce((sum, h) => sum + h.cards.length, 0);
-  const allAssigned = assignedCount === 27;
-
-  const usedIndices = (() => {
-    const used = new Set<number>();
-    userHands.forEach((hand) => {
-      hand.cards.forEach(card => {
-        const idx = problem.cards.findIndex(
-          (c, ci) => !used.has(ci) && c.rank === card.rank && c.suit === card.suit && (c.isWild === card.isWild)
-        );
-        if (idx >= 0) used.add(idx);
-      });
-    });
-    return used;
-  })();
-
-  const handLabels = useMemo(() => {
-    const map: Record<number, string> = {};
-    const used = new Set<number>();
-    userHands.forEach((hand, hIdx) => {
-      hand.cards.forEach(card => {
-        const idx = problem.cards.findIndex(
-          (c, ci) => !used.has(ci) && c.rank === card.rank && c.suit === card.suit && (c.isWild === card.isWild)
-        );
-        if (idx >= 0) {
-          used.add(idx);
-          map[idx] = `${hIdx + 1}`;
-        }
-      });
-    });
-    return map;
-  }, [userHands, problem]);
-
   const submit = () => {
-    if (!allAssigned) return;
+    if (phase !== 'arranging') return;
+    if (selectedIndices.length > 0) {
+      setFeedback('当前还有牌未组成一手，请先确认这组牌型或清空选择。');
+      return;
+    }
+    if (!allAssigned) {
+      setFeedback(`还差 ${problem.cards.length - assignedCount} 张牌未分组，不能提交。`);
+      return;
+    }
 
-    // Validate each hand's card type
-    const invalidHands: { idx: number; type: string }[] = [];
-    userHands.forEach((hand, idx) => {
-      const result = validateHand(hand.cards, problem.level);
-      if (!result.valid) {
-        invalidHands.push({ idx: idx + 1, type: result.type });
-      }
+    const invalidHand = userHands.findIndex((hand) => {
+      if (hand.pattern.rulesetId !== problem.rulesetId) return true;
+      const result = classifyHand(hand.cards, problem.level, hand.pattern.wildAssignments);
+      return !result.valid || !result.patterns.some((pattern) => pattern.type === hand.pattern.type);
     });
-
-    // Build per-hand analysis
-    const analyses = userHands.map((hand, idx) => ({
-      idx: idx + 1,
-      cards: hand.cards,
-      validation: validateHand(hand.cards, problem.level),
-    }));
-    setHandAnalyses(analyses);
-
-    if (invalidHands.length > 0) {
-      const details = invalidHands.map(h => `第${h.idx}手(${h.type})`).join('、');
-      setFeedback(`以下手牌不合法，请重新分配：${details}`);
+    if (invalidHand >= 0) {
+      setFeedback(`第 ${invalidHand + 1} 手在当前规则下无法复核，请退回修改。`);
       setIsCorrect(false);
       setPhase('submitted');
       return;
     }
 
     const handCount = userHands.length;
-    const optimal = problem.optimalCount;
-
-    // Arrange: must be <= optimal to count as correct
-    const correct = handCount <= optimal;
-    let msg = '';
-
-    if (handCount <= optimal) {
-      msg = `优秀！你理成了 ${handCount} 手，达到了最优水平（最优 ${optimal} 手）。`;
-    } else if (handCount <= optimal + 1) {
-      msg = `不错！你理了 ${handCount} 手，接近最优（${optimal} 手）。再想想哪里还能合并？`;
-    } else if (handCount <= optimal + 3) {
-      msg = `还有优化空间。你理了 ${handCount} 手，最优约 ${optimal} 手。试试找更大的连对或钢板？`;
-    } else {
-      msg = `需要多练习。你理了 ${handCount} 手，最优约 ${optimal} 手。建议先找炸弹，再凑顺子/连对/钢板。`;
-    }
+    const correct = handCount <= problem.targetHands;
+    const message = correct
+      ? `完成：你分成 ${handCount} 手，不多于已复核参考分法的 ${problem.targetHands} 手。本题尚未证明全局最少手数，因此不称为“最优”。`
+      : `这是一种合法分法，但共 ${handCount} 手，超过参考上限 ${problem.targetHands} 手。你可以返回重组，或先查看一组可复核参考分法。`;
 
     setIsCorrect(correct);
-    setFeedback(msg);
+    setFeedback(message);
     setPhase('submitted');
+    setShowReference(!correct);
 
     recordAttempt({
       id: `${problem.id}-${Date.now()}`,
@@ -157,201 +199,194 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
       timestamp: Date.now(),
       timeSpent: Math.round((Date.now() - startTime) / 1000),
     });
-
     updateProblemProgress(problem.id, 'arrange', correct, levelKey);
     setProgress(loadProgress());
   };
 
+  const returnToEdit = () => {
+    setPhase('arranging');
+    setStartTime(Date.now());
+    setFeedback('可以退回任意一组重新分配；不需要重来。');
+  };
+
   const levelInfo = getLevelConfig(levelKey);
   const levelStatus = progress.levels[levelKey];
+  const progressTotal = levelInfo?.problemIds.length ?? 0;
+  const referenceHands = problem.referenceGroups.map((hand) => ({
+    hand,
+    cards: hand.cardIds.flatMap((id) => {
+      const card = cardById.get(id);
+      return card ? [card] : [];
+    }),
+  }));
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <div className="flex items-center gap-3">
-        <button onClick={onBack} className="p-2 rounded-lg bg-white/10 hover:bg-white/20 transition-colors shrink-0">
-          <ArrowLeft className="w-5 h-5" />
+        <button type="button" onClick={onBack} aria-label="返回训练中心" className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2 transition-colors hover:bg-white/20">
+          <ArrowLeft className="h-5 w-5" />
         </button>
         <div className="min-w-0">
-          <h2 className="text-lg font-bold text-white truncate">理牌工坊 · 第{levelInfo?.stage}关</h2>
+          <h2 className="truncate text-lg font-bold text-white">理牌工坊 · 第{levelInfo?.stage}关</h2>
           <p className="text-xs text-gray-400">{levelInfo?.title} · 打 {problem.level} · 红桃{problem.level}为逢人配</p>
         </div>
       </div>
 
-      {/* Level progress */}
       {levelStatus && (
-        <div className="bg-[#1a3d26] rounded-xl p-3 border border-[#2a6b40]/30">
-          <div className="flex justify-between text-xs text-gray-400 mb-1">
+        <div className="rounded-xl border border-[#2a6b40]/30 bg-[#1a3d26] p-3">
+          <div className="mb-1 flex justify-between text-xs text-gray-400">
             <span>关卡进度</span>
-            <span>{levelStatus.masteredCount}/{levelInfo?.problemIds.length} 掌握</span>
+            <span>{levelStatus.passedCount}/{progressTotal} 通过 · {levelStatus.masteredCount}/{progressTotal} 掌握</span>
           </div>
-          <div className="h-2 bg-[#0f2818] rounded-full overflow-hidden">
-            <div className="h-full bg-yellow-500 rounded-full transition-all" style={{ width: `${(levelStatus.masteredCount / (levelInfo?.problemIds.length || 1)) * 100}%` }} />
+          <div className="h-2 overflow-hidden rounded-full bg-[#0f2818]">
+            <div className="h-full rounded-full bg-yellow-500 transition-all" style={{ width: `${(levelStatus.passedCount / Math.max(progressTotal, 1)) * 100}%` }} />
           </div>
         </div>
       )}
 
-      {/* Counter */}
-      <div className="flex items-center justify-between bg-[#1a3d26] rounded-xl px-4 py-2 border border-[#2a6b40]/30">
-        <span className="text-sm text-gray-300">已分配</span>
-        <span className={`text-lg font-bold ${allAssigned ? 'text-green-400' : 'text-yellow-400'}`}>
-          {assignedCount}<span className="text-gray-500 text-sm">/27</span>
-        </span>
-        <span className="text-sm text-gray-300">已分{userHands.length}手</span>
+      <div className="space-y-1 rounded-xl border border-yellow-500/30 bg-yellow-900/20 p-3">
+        <p className="text-sm font-semibold text-yellow-100">挑战：把27张牌分成不超过 {problem.targetHands} 手的合法出牌。</p>
+        <p className="text-xs leading-relaxed text-yellow-100/80">{problem.explanation}</p>
       </div>
 
-      {/* Card Pool */}
+      <div className="flex items-center justify-between rounded-xl border border-[#2a6b40]/30 bg-[#1a3d26] px-4 py-2">
+        <span className="text-sm text-gray-300">已分组</span>
+        <span className={`text-lg font-bold ${allAssigned ? 'text-green-400' : 'text-yellow-400'}`}>
+          {assignedCount}<span className="text-sm text-gray-500">/{problem.cards.length}</span>
+        </span>
+        <span className="text-sm text-gray-300">已分 {userHands.length} 手</span>
+      </div>
+
       <CardTable
         cards={problem.cards}
-        subtitle={phase === 'arranging' ? '点击选牌，已分配的牌会变暗' : undefined}
+        subtitle={phase === 'arranging' ? '点选手牌；已分组的牌会变暗并标号' : '提交后可查看分组判定与参考方案'}
         onCardClick={toggleCard}
         selectedIndices={selectedIndices}
-        disabledIndices={Array.from(usedIndices)}
+        disabledIndices={phase === 'submitted' ? problem.cards.map((_, index) => index) : usedIndices}
         handLabels={handLabels}
         size="sm"
       />
 
-      {/* Selected hand preview */}
       {selectedIndices.length > 0 && phase === 'arranging' && (
-        <div className="bg-yellow-900/20 rounded-xl p-3 border border-yellow-500/30">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm text-yellow-300">当前选择 ({selectedIndices.length}张)</span>
-            <div className="flex gap-2">
-              <button onClick={() => setSelectedIndices([])} className="text-xs px-2 py-1 rounded bg-white/10 text-gray-300">清空</button>
-              <button onClick={confirmHand} className="text-xs px-3 py-1 rounded bg-yellow-500 text-black font-bold">确认组成一手</button>
-            </div>
+        <div className="space-y-3 rounded-xl border border-yellow-500/30 bg-yellow-900/20 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-semibold text-yellow-200">当前选牌 · {selectedIndices.length} 张</span>
+            <button type="button" onClick={() => { setSelectedIndices([]); setCandidateChoice(null); setFeedback(''); }} className="min-h-10 rounded-lg bg-white/10 px-3 text-xs text-gray-200">
+              清空选择
+            </button>
           </div>
-          <div className="flex flex-wrap gap-1">
-            {selectedIndices.map(i => (
-              <CardView key={i} card={problem.cards[i]} size="sm" />
-            ))}
+          <div className="flex flex-wrap gap-1.5">
+            {selectedCards.map((card) => <CardView key={card.id} card={card} size="sm" />)}
           </div>
+          {candidatePatterns.length > 0 ? (
+            <label className="block space-y-1 text-xs text-gray-300">
+              <span>牌型/逢人配声明</span>
+              <select
+                value={activePattern ? patternKey(activePattern) : ''}
+                onChange={(event) => chooseCandidate(event.target.value)}
+                className="min-h-11 w-full rounded-lg border border-white/15 bg-[#102b1b] px-3 text-sm text-white"
+              >
+                {candidatePatterns.map((pattern) => (
+                  <option key={patternKey(pattern)} value={patternKey(pattern)}>
+                    {patternLabel(pattern)}{pattern.wildAssignments.length > 0 ? ` · ${describeWild(pattern.wildAssignments, cardById)}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="rounded-lg border border-red-500/30 bg-red-900/20 p-2 text-xs text-red-200" role="status">
+              {selectionResult.reason ?? '当前选牌还不能组成已支持的合法牌型。可以增减牌后重试。'}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={confirmHand}
+            disabled={!activePattern}
+            className="min-h-11 w-full rounded-xl bg-yellow-500 px-4 py-2 font-bold text-black disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {activePattern ? `确认组成：${patternLabel(activePattern)}` : '当前组合不合法'}
+          </button>
         </div>
       )}
 
-      {/* User hands - CardView display */}
       {userHands.length > 0 && (
         <div className="space-y-2">
-          <h4 className="text-xs text-gray-400 font-bold uppercase tracking-wider">已分好的手牌</h4>
-          {userHands.map((hand, idx) => (
-            <div key={idx} className="bg-[#1a3d26] rounded-xl p-3 border border-[#2a6b40]/30">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs text-gray-400">第{idx + 1}手 · {hand.label}</span>
-                <span className="text-xs text-gray-500">{hand.cards.length}张</span>
+          <h3 className="text-sm font-bold text-gray-200">已分好的牌组</h3>
+          {userHands.map((hand, index) => (
+            <div key={`${problem.id}-${hand.pattern.cardIds.join('-')}`} className="rounded-xl border border-[#2a6b40]/30 bg-[#1a3d26] p-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-green-200">第 {index + 1} 手 · {patternLabel(hand.pattern)}</p>
+                  <p className="text-xs text-gray-400">{hand.cards.length} 张{hand.pattern.wildAssignments.length > 0 ? ` · ${describeWild(hand.pattern.wildAssignments, cardById)}` : ''}</p>
+                </div>
+                {phase === 'arranging' && (
+                  <button type="button" onClick={() => restoreHand(index)} className="flex min-h-10 items-center gap-1 rounded-lg bg-white/10 px-3 text-xs text-gray-200">
+                    <Undo2 className="h-4 w-4" />退回修改
+                  </button>
+                )}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {hand.cards.map((c, ci) => (
-                  <CardView key={ci} card={c} size="sm" />
-                ))}
+                {hand.cards.map((card) => <CardView key={card.id} card={card} size="sm" />)}
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {/* Actions */}
       {phase === 'arranging' && (
-        <div className="space-y-3">
+        <div className="space-y-2">
           <div className="flex gap-3">
-            <button onClick={undoLastHand} disabled={userHands.length === 0} className="flex-1 py-3 rounded-xl bg-white/10 text-white font-medium disabled:opacity-30">
-              撤销上一手
+            <button type="button" onClick={undoLastHand} disabled={userHands.length === 0} className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-white/10 font-medium text-white disabled:opacity-30">
+              <Undo2 className="h-4 w-4" />撤销上一手
             </button>
-            <button
-              onClick={submit}
-              disabled={!allAssigned}
-              className={`flex-1 py-3 rounded-xl font-bold transition-colors ${
-                allAssigned
-                  ? 'bg-yellow-500 text-black hover:bg-yellow-400'
-                  : 'bg-gray-600 text-gray-400 cursor-not-allowed'
-              }`}
-            >
-              {allAssigned ? '提交评分' : `还有 ${27 - assignedCount} 张牌未分配`}
+            <button type="button" onClick={submit} disabled={!allAssigned} className={`min-h-11 flex-1 rounded-xl font-bold transition-colors ${allAssigned ? 'bg-yellow-500 text-black hover:bg-yellow-400' : 'cursor-not-allowed bg-gray-600 text-gray-300'}`}>
+              {allAssigned ? '提交分组' : `还差 ${problem.cards.length - assignedCount} 张`}
             </button>
           </div>
-          {!allAssigned && (
-            <div className="flex items-center gap-2 text-xs text-yellow-500/80 justify-center">
-              <AlertCircle className="w-4 h-4" />
-              <span>牌没分完，无法提交</span>
-            </div>
-          )}
-          {feedback && phase === 'arranging' && (
-            <div className="flex items-start gap-2 text-xs text-red-400 bg-red-900/20 rounded-lg p-3 border border-red-500/30">
-              <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{feedback}</span>
-            </div>
-          )}
+          {feedback && <p role="status" className="rounded-lg border border-yellow-500/20 bg-yellow-900/10 p-3 text-sm text-yellow-100">{feedback}</p>}
         </div>
       )}
 
-      {/* Feedback - Per-hand Analysis */}
       {phase === 'submitted' && (
         <div className="space-y-3">
-          {/* Summary Banner */}
-          <div className={`rounded-xl p-4 border ${isCorrect ? 'bg-green-900/30 border-green-500/30' : 'bg-yellow-900/20 border-yellow-500/30'}`}>
-            <div className="flex items-center gap-2 mb-2">
-              {isCorrect ? <CheckCircle2 className="w-5 h-5 text-green-400" /> : <XCircle className="w-5 h-5 text-yellow-400" />}
-              <span className={`font-bold ${isCorrect ? 'text-green-400' : 'text-yellow-400'}`}>
-                {isCorrect ? '达到优秀，掌握+1' : '未达到优秀，继续练习'}
+          <div className={`rounded-xl border p-4 ${isCorrect ? 'border-green-500/30 bg-green-900/30' : 'border-yellow-500/30 bg-yellow-900/20'}`}>
+            <div className="mb-2 flex items-center gap-2">
+              {isCorrect ? <CheckCircle2 className="h-5 w-5 text-green-400" /> : <XCircle className="h-5 w-5 text-yellow-300" />}
+              <span className={`font-bold ${isCorrect ? 'text-green-300' : 'text-yellow-200'}`}>
+                {isCorrect ? '达到参考手数，题目通过' : '合法分组已识别，还可再合并'}
               </span>
             </div>
-            <p className="text-sm text-gray-300 leading-relaxed">{feedback}</p>
+            <p className="text-sm leading-relaxed text-gray-200">{feedback}</p>
           </div>
 
-          {/* Per-hand Analysis */}
-          <div className="space-y-2">
-            <h4 className="text-xs text-gray-400 font-bold uppercase tracking-wider">系统逐手判定</h4>
-            {handAnalyses.map((a) => (
-              <div key={a.idx} className={`bg-[#1a3d26] rounded-xl p-3 border ${a.validation.valid ? 'border-[#2a6b40]/30' : 'border-red-500/30 bg-red-900/10'}`}>
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className={`text-xs font-bold ${a.validation.valid ? 'text-green-400' : 'text-red-400'}`}>
-                      {a.validation.valid ? '✓' : '✗'} 第{a.idx}手 · {a.validation.type}
-                    </span>
-                  </div>
-                  <span className="text-xs text-gray-500">{a.cards.length}张</span>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {a.cards.map((c, ci) => (
-                    <CardView key={ci} card={c} size="sm" />
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Optimal Solution Toggle */}
-          <button
-            onClick={() => setShowOptimal(!showOptimal)}
-            className="w-full py-2 rounded-lg bg-white/5 text-sm text-gray-400 hover:bg-white/10 transition-colors flex items-center justify-center gap-2"
-          >
-            <Lightbulb className="w-4 h-4 text-yellow-400" />
-            {showOptimal ? '收起参考最优解' : '查看参考最优解'}
+          {!isCorrect && <button type="button" onClick={returnToEdit} className="min-h-11 w-full rounded-xl bg-yellow-500 py-2 font-bold text-black">返回修改分组</button>}
+          <button type="button" onClick={() => setShowReference((value) => !value)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-white/5 py-2 text-sm text-gray-200 hover:bg-white/10">
+            <Lightbulb className="h-4 w-4 text-yellow-400" />{showReference ? '收起参考分法' : '查看一组已验证参考分法'}
           </button>
-          {showOptimal && (
-            <div className="bg-[#1a3d26] rounded-xl p-4 border border-[#2a6b40]/30">
-              <p className="text-sm text-gray-300 leading-relaxed">{problem.explanation}</p>
+          {showReference && (
+            <div className="space-y-2 rounded-xl border border-[#2a6b40]/30 bg-[#1a3d26] p-3">
+              <p className="text-xs leading-relaxed text-gray-300">以下每手均已用同一规则引擎复核，仅证明这组分法合法且可达到参考上限，不表示全局最少。</p>
+              {referenceHands.map(({ hand, cards }, index) => (
+                <div key={`${problem.id}-reference-${index}`} className="rounded-lg bg-black/10 p-2">
+                  <p className="mb-1 text-xs font-semibold text-green-200">第 {index + 1} 手 · {PATTERN_GUIDE.find((guide) => guide.type === hand.type)?.name ?? hand.type} · {cards.length} 张</p>
+                  <div className="flex flex-wrap gap-1">{cards.map((card) => <CardView key={card.id} card={card} size="sm" />)}</div>
+                  {hand.wildAssignments.length > 0 && (
+                    <p className="mt-1 text-xs text-yellow-200">{describeWild(hand.wildAssignments, cardById)}</p>
+                  )}
+                </div>
+              ))}
             </div>
           )}
 
-          <button onClick={reset} className="w-full py-3 rounded-xl bg-white/10 text-white font-medium flex items-center justify-center gap-2">
-            <RotateCcw className="w-4 h-4" />
-            再来一题
+          <button type="button" onClick={reset} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-white/10 font-medium text-white">
+            <RotateCcw className="h-4 w-4" />再练一题
           </button>
         </div>
       )}
 
-      {/* Tips */}
-      <div className="bg-[#1a3d26] rounded-xl p-4 border border-[#2a6b40]/30">
-        <div className="flex items-center gap-2 mb-2">
-          <Lightbulb className="w-4 h-4 text-yellow-400" />
-          <span className="text-sm font-bold text-yellow-400">理牌口诀</span>
-        </div>
-        <ul className="text-xs text-gray-400 space-y-1 list-disc list-inside">
-          <li>先找炸弹，再凑顺子/连对/钢板</li>
-          <li>逢人配优先配炸弹，其次配顺子</li>
-          <li>小对子绑进三带二，大对子留着走公交</li>
-          <li>理完默数27张，零漏牌是底线</li>
-        </ul>
+      <div className="rounded-xl border border-[#2a6b40]/30 bg-[#1a3d26] p-3">
+        <p className="mb-1 text-sm font-bold text-yellow-300">练习提示</p>
+        <p className="text-xs leading-relaxed text-gray-300">先尝试把牌组合成合法牌型，再比较是否能减少手数。逐手判型遵循 {RULESET_ID}；自动求解器完成证明前，反馈只和可复核参考上限比较，不会把参考分法说成“最优”。</p>
       </div>
     </div>
   );

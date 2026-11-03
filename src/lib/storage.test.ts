@@ -18,12 +18,17 @@ afterEach(() => {
 });
 
 describe('confirmed unlock and mastery policy', () => {
-  it('opens memory entry for new users and older progress with that level locked', () => {
+  it('opens revised arrange and memory entries for new users and does not inherit a locked old arrange level', () => {
+    expect(loadProgress().levels['arr-1-v2'].status).toBe('available');
     expect(loadProgress().levels['mem-1-v2'].status).toBe('available');
     values.set('guandan_progress_v1', JSON.stringify({
-      levels: { 'mem-1': { status: 'locked', passedCount: 0, masteredCount: 0 } },
+      levels: {
+        'arr-1': { status: 'locked', passedCount: 0, masteredCount: 0 },
+        'mem-1': { status: 'locked', passedCount: 0, masteredCount: 0 },
+      },
       problemMap: {},
     }));
+    expect(loadProgress().levels['arr-1-v2'].status).toBe('available');
     expect(loadProgress().levels['mem-1-v2'].status).toBe('available');
   });
 
@@ -47,33 +52,33 @@ describe('confirmed unlock and mastery policy', () => {
   });
 
   it('keeps the next level locked until every problem in the current level has passed once', () => {
-    updateProblemProgress('a1', 'arrange', true, 'arr-1');
-    expect(loadProgress().levels['arr-1'].status).toBe('available');
-    expect(loadProgress().levels['arr-2']).toBeUndefined();
+    updateProblemProgress('a1-v2', 'arrange', true, 'arr-1-v2');
+    expect(loadProgress().levels['arr-1-v2'].status).toBe('available');
+    expect(loadProgress().levels['arr-2-v2']).toBeUndefined();
 
-    updateProblemProgress('a2', 'arrange', true, 'arr-1');
-    expect(loadProgress().levels['arr-2']).toBeUndefined();
+    updateProblemProgress('a2-v2', 'arrange', true, 'arr-1-v2');
+    expect(loadProgress().levels['arr-2-v2']).toBeUndefined();
 
-    updateProblemProgress('a3', 'arrange', true, 'arr-1');
-    expect(loadProgress().levels['arr-1'].status).toBe('passed');
-    expect(loadProgress().levels['arr-2'].status).toBe('available');
+    updateProblemProgress('a3-v2', 'arrange', true, 'arr-1-v2');
+    expect(loadProgress().levels['arr-1-v2'].status).toBe('passed');
+    expect(loadProgress().levels['arr-2-v2'].status).toBe('available');
   });
 
   it('marks an individual problem mastered only after three consecutive correct answers', () => {
-    updateProblemProgress('a1', 'arrange', true, 'arr-1');
-    expect(loadProgress().problemMap.a1.status).toBe('passed');
-    updateProblemProgress('a1', 'arrange', true, 'arr-1');
-    expect(loadProgress().problemMap.a1.status).toBe('passed');
-    updateProblemProgress('a1', 'arrange', true, 'arr-1');
-    expect(loadProgress().problemMap.a1.status).toBe('mastered');
-    expect(loadProgress().levels['arr-1'].status).toBe('available');
+    updateProblemProgress('a1-v2', 'arrange', true, 'arr-1-v2');
+    expect(loadProgress().problemMap['a1-v2'].status).toBe('passed');
+    updateProblemProgress('a1-v2', 'arrange', true, 'arr-1-v2');
+    expect(loadProgress().problemMap['a1-v2'].status).toBe('passed');
+    updateProblemProgress('a1-v2', 'arrange', true, 'arr-1-v2');
+    expect(loadProgress().problemMap['a1-v2'].status).toBe('mastered');
+    expect(loadProgress().levels['arr-1-v2'].status).toBe('available');
   });
 
   it('does not reset an earned level unlock after later review errors', () => {
-    for (const id of ['a1', 'a2', 'a3']) updateProblemProgress(id, 'arrange', true, 'arr-1');
-    expect(loadProgress().levels['arr-2'].status).toBe('available');
-    updateProblemProgress('a1', 'arrange', false, 'arr-1');
-    expect(loadProgress().levels['arr-2'].status).toBe('available');
+    for (const id of ['a1-v2', 'a2-v2', 'a3-v2']) updateProblemProgress(id, 'arrange', true, 'arr-1-v2');
+    expect(loadProgress().levels['arr-2-v2'].status).toBe('available');
+    updateProblemProgress('a1-v2', 'arrange', false, 'arr-1-v2');
+    expect(loadProgress().levels['arr-2-v2'].status).toBe('available');
   });
 
   it('counts consecutive activity by the local calendar day across midnight', () => {

@@ -15,9 +15,9 @@ interface CardTableProps {
 export function CardTable({ cards, title, subtitle, onCardClick, selectedIndices = [], disabledIndices = [], handLabels = {}, size = 'md' }: CardTableProps) {
   return (
     <div className="w-full">
-      {title && (
+      {(title || subtitle) && (
         <div className="text-center mb-3">
-          <h3 className="text-lg font-bold text-white">{title}</h3>
+          {title && <h3 className="text-lg font-bold text-white">{title}</h3>}
           {subtitle && <p className="text-sm text-yellow-300">{subtitle}</p>}
         </div>
       )}
@@ -25,7 +25,7 @@ export function CardTable({ cards, title, subtitle, onCardClick, selectedIndices
         <div className="flex flex-wrap justify-center gap-2">
           {cards.map((card, i) => (
             <CardView
-              key={`${card.rank}-${card.suit ?? 'j'}-${i}`}
+              key={card.id ?? `${card.rank}-${card.suit ?? 'j'}-${i}`}
               card={card}
               size={size}
               highlight={card.isWild}

@@ -26,9 +26,9 @@ describe('validated memory-question bank', () => {
     );
   });
 
-  it('keeps only the verified memory module available until other banks are reviewed', () => {
+  it('keeps only the verified arrange and memory modules available until decision content is reviewed', () => {
     const enabled = Object.entries(QUESTION_BANK_STATUS).filter(([, status]) => status.enabled).map(([type]) => type);
-    expect(enabled).toEqual(['memory']);
+    expect(enabled).toEqual(['arrange', 'memory']);
   });
 
   it('rejects question text drifting away from the single structured source', () => {

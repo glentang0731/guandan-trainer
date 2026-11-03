@@ -12,7 +12,7 @@ interface TrainingPageProps {
 }
 
 export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: TrainingPageProps) {
-  const [activeTab, setActiveTab] = useState<ProblemType>('memory');
+  const [activeTab, setActiveTab] = useState<ProblemType>('arrange');
   const progress = loadProgress();
 
   const levels = getAllLevelConfigs().filter(l => l.type === activeTab);
@@ -32,8 +32,8 @@ export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: 
   return (
       <div className="space-y-4">
       <h2 className="text-xl font-bold text-white mb-1">训练中心</h2>
-      <p className="text-sm text-gray-400 mb-4">每道题通过一次后解锁下一关，连续答对三次标记为掌握；未核验题库暂不开放。</p>
-      <p className="text-xs leading-relaxed text-gray-500">记牌题为 V2 重做版，题干和解析由同一场景生成。旧题成绩保留在历史统计中，不抵扣新版题目的通过要求。</p>
+      <p className="text-sm text-gray-400 mb-4">理牌：完成不多于参考上限的合法分组后通过；记牌：每题通过一次解锁下一关，连续答对三次标记为掌握。</p>
+      <p className="text-xs leading-relaxed text-gray-500">理牌和记牌均使用 V2 重做题，题面、参考分组/答案与解释经过规则或数据校验。旧题成绩保留在历史统计中，不抵扣新版题目的通过要求；理牌只按已复核参考手数上限评分，尚未由自动求解器证明为全局最少手数。</p>
 
       {/* Simulation Mode Card */}
       <button
@@ -81,6 +81,7 @@ export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: 
         {levels.map(level => {
           const key = level.id;
           const status = progress.levels[key]?.status || 'locked';
+          const passed = progress.levels[key]?.passedCount || 0;
           const mastered = progress.levels[key]?.masteredCount || 0;
           const total = level.problemIds.length;
           const isLocked = status === 'locked';
@@ -115,11 +116,11 @@ export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: 
               <div className="flex items-center gap-3 mt-3">
                 <div className="flex-1">
                   <div className="flex justify-between text-xs text-gray-400 mb-1">
-                    <span>{mastered}/{total} 掌握</span>
+                    <span>{passed}/{total} 通过 · {mastered}/{total} 掌握</span>
                     <span>{isMastered ? '已毕业' : isLocked ? '未解锁' : '进行中'}</span>
                   </div>
                   <div className="h-2 bg-[#0f2818] rounded-full overflow-hidden">
-                    <div className={`h-full ${isMastered ? 'bg-green-500' : colors[level.type].bar} rounded-full transition-all`} style={{ width: `${(mastered / total) * 100}%` }} />
+                    <div className={`h-full ${isMastered ? 'bg-green-500' : colors[level.type].bar} rounded-full transition-all`} style={{ width: `${(passed / Math.max(total, 1)) * 100}%` }} />
                   </div>
                 </div>
                 {!isLocked && (

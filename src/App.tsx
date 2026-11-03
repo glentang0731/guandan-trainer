@@ -67,7 +67,7 @@ export default function App() {
 
       <main className="flex-1 overflow-y-auto p-4 pb-24" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
         <p role="note" className="mb-4 rounded-lg border border-yellow-500/30 bg-yellow-900/20 p-3 text-xs leading-relaxed text-yellow-200">
-          当前是开发版，规则已按用户确认的竞技规则冻结；旧题库和答案尚未通过规则验证，暂不能作为正式学习依据。训练进度仅保存在当前浏览器；旧站点进度不会自动跨站迁移。
+          当前是开发版，理牌与记牌已开放规则/数据核验通过的新题；理牌参考手数尚未被自动求解器证明为全局最少。决策题和模拟牌桌仍在开发。训练进度仅保存在当前浏览器，旧题成绩不抵扣新版题目进度。
         </p>
         {renderContent()}
       </main>

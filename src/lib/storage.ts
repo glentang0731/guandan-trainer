@@ -239,11 +239,11 @@ export function getAllLevelConfigs() {
 }
 
 export const LEVEL_CONFIGS = [
-  // Arrange: 4 stages x 3 problems
-  { id: 'arr-1', type: 'arrange' as ProblemType, stage: 1, title: '初识牌型', description: '打3~5，基础理牌', problemIds: ['a1', 'a2', 'a3'], unlockCondition: 'none' as const },
-  { id: 'arr-2', type: 'arrange' as ProblemType, stage: 2, title: '逢人配入门', description: '打6~8，练习逢人配用法', problemIds: ['a4', 'a5', 'a6'], unlockCondition: { type: 'arrange' as ProblemType, stage: 1 } },
-  { id: 'arr-3', type: 'arrange' as ProblemType, stage: 3, title: '进阶牌型', description: '打9~J，连对与钢板', problemIds: ['a7', 'a8', 'a9'], unlockCondition: { type: 'arrange' as ProblemType, stage: 2 } },
-  { id: 'arr-4', type: 'arrange' as ProblemType, stage: 4, title: '高手挑战', description: '打Q~A，复杂组合', problemIds: ['a10', 'a11', 'a12'], unlockCondition: { type: 'arrange' as ProblemType, stage: 3 } },
+  // Arrange: 4 stages x 3 verified-reference challenges; V2 IDs isolate stale V1 scores.
+  { id: 'arr-1-v2', type: 'arrange' as ProblemType, stage: 1, title: '初识组合', description: '打3~5，基础牌型与合法分组', problemIds: ['a1-v2', 'a2-v2', 'a3-v2'], unlockCondition: 'none' as const },
+  { id: 'arr-2-v2', type: 'arrange' as ProblemType, stage: 2, title: '连牌与逢人配', description: '打6~8，组合连续牌型并练替代声明', problemIds: ['a4-v2', 'a5-v2', 'a6-v2'], unlockCondition: { type: 'arrange' as ProblemType, stage: 1 } },
+  { id: 'arr-3-v2', type: 'arrange' as ProblemType, stage: 3, title: '进阶组合', description: '打9~J，处理复杂牌型与逢人配', problemIds: ['a7-v2', 'a8-v2', 'a9-v2'], unlockCondition: { type: 'arrange' as ProblemType, stage: 2 } },
+  { id: 'arr-4-v2', type: 'arrange' as ProblemType, stage: 4, title: '综合挑战', description: '打Q~A，组合与炸弹层级', problemIds: ['a10-v2', 'a11-v2', 'a12-v2'], unlockCondition: { type: 'arrange' as ProblemType, stage: 3 } },
   // Memory: 3 stages
   { id: 'mem-1-v2', type: 'memory' as ProblemType, stage: 1, title: '记牌基础', description: '级牌与数量计数', problemIds: ['m1-v2', 'm2-v2', 'm3-v2', 'm4-v2'], unlockCondition: 'none' as const },
   { id: 'mem-2-v2', type: 'memory' as ProblemType, stage: 2, title: '扣除手牌', description: '已出牌与自己持牌的数量核算', problemIds: ['m5-v2', 'm6-v2', 'm7-v2', 'm8-v2'], unlockCondition: { type: 'memory' as ProblemType, stage: 1 } },

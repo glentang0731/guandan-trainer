@@ -8,20 +8,32 @@ export interface Card {
 }
 
 export type GameLevel = '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K' | 'A';
+export type CardRank = GameLevel | 'jk' | 'JK';
+
+export type PatternType = 'single' | 'pair' | 'triple' | 'tripleWithPair' | 'straight' | 'consecutivePairs' | 'plate' | 'bomb' | 'straightFlush' | 'fourJokers';
+
+export interface WildAssignment {
+  cardId: string;
+  asRank: GameLevel;
+  asSuit: Suit;
+  natural: boolean;
+}
 
 export interface Hand {
-  type: 'single' | 'pair' | 'triple' | 'tripleWithPair' | 'straight' | 'consecutivePairs' | 'plate' | 'bomb' | 'straightFlush' | 'jokerBomb';
-  cards: Card[];
-  description: string;
+  type: PatternType;
+  cardIds: string[];
+  wildAssignments: WildAssignment[];
 }
 
 export interface ArrangeProblem {
   id: string;
+  rulesetId: string;
   level: GameLevel;
   cards: Card[];
-  optimalHands: Hand[];
-  optimalCount: number;
+  targetHands: number;
+  referenceGroups: Hand[];
   explanation: string;
+  difficulty: 'easy' | 'medium' | 'hard';
 }
 
 export interface MemoryProblem {
