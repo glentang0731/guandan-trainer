@@ -1,8 +1,10 @@
-import type { Card } from '@/types/guandan';
+import type { Card, GameLevel } from '@/types/guandan';
 import { SUIT_SYMBOLS, SUIT_COLORS } from '@/types/guandan';
+import { getLevelBadge } from '@/lib/cardLevel';
 
 interface CardViewProps {
   card: Card;
+  level?: GameLevel; // 本题打几；传入后显示“级”/“配”徽标
   size?: 'sm' | 'md' | 'lg';
   highlight?: boolean;
   onClick?: () => void;
@@ -11,7 +13,7 @@ interface CardViewProps {
   handLabel?: string; // 已分配时显示第几手
 }
 
-export function CardView({ card, size = 'md', highlight, onClick, selected, disabled, handLabel }: CardViewProps) {
+export function CardView({ card, level, size = 'md', highlight, onClick, selected, disabled, handLabel }: CardViewProps) {
   const w = size === 'sm' ? (onClick ? 44 : 40) : size === 'md' ? 56 : 72;
   const h = size === 'sm' ? 56 : size === 'md' ? 80 : 102;
   const fontSize = size === 'sm' ? 14 : size === 'md' ? 18 : 22;
@@ -22,7 +24,9 @@ export function CardView({ card, size = 'md', highlight, onClick, selected, disa
 
   const Tag = onClick ? 'button' : 'div';
   const suitName = card.suit ? { hearts: '红桃', spades: '黑桃', diamonds: '方块', clubs: '梅花' }[card.suit] : '';
-  const accessibleName = `${suitName}${card.rank === 'JK' ? '大王' : card.rank === 'jk' ? '小王' : card.rank}${card.isWild ? '，配牌' : ''}${handLabel ? `，已分到第${handLabel}手` : ''}`;
+  const badge = getLevelBadge(card, level);
+  const badgeName = badge === 'wild' ? '，逢人配' : badge === 'level' ? '，级牌' : '';
+  const accessibleName = `${suitName}${card.rank === 'JK' ? '大王' : card.rank === 'jk' ? '小王' : card.rank}${badgeName}${handLabel ? `，已分到第${handLabel}手` : ''}`;
 
   return (
     <Tag
@@ -43,9 +47,15 @@ export function CardView({ card, size = 'md', highlight, onClick, selected, disa
         border: highlight && !selected ? '2px solid #fbbf24' : disabled ? '1px solid #9ca3af' : '1px solid #d1d5db',
       }}
     >
-      {card.isWild && !disabled && (
-        <span className="absolute -top-2 -right-2 bg-yellow-400 text-[10px] font-bold px-1.5 py-0.5 rounded-full text-yellow-900 z-10">
-          配
+      {badge && (
+        <span
+          data-badge={badge}
+          aria-hidden="true"
+          className={`absolute -top-2 -right-2 z-10 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+            badge === 'wild' ? 'bg-yellow-400 text-yellow-900' : 'bg-sky-500 text-white'
+          }`}
+        >
+          {badge === 'wild' ? '配' : '级'}
         </span>
       )}
       {handLabel && (

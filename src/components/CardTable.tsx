@@ -1,8 +1,10 @@
-import type { Card } from '@/types/guandan';
+import type { Card, GameLevel } from '@/types/guandan';
 import { CardView } from './CardView';
+import { getLevelBadge } from '@/lib/cardLevel';
 
 interface CardTableProps {
   cards: Card[];
+  level?: GameLevel;
   title?: string;
   subtitle?: string;
   onCardClick?: (idx: number) => void;
@@ -12,7 +14,7 @@ interface CardTableProps {
   size?: 'sm' | 'md' | 'lg';
 }
 
-export function CardTable({ cards, title, subtitle, onCardClick, selectedIndices = [], disabledIndices = [], handLabels = {}, size = 'md' }: CardTableProps) {
+export function CardTable({ cards, level, title, subtitle, onCardClick, selectedIndices = [], disabledIndices = [], handLabels = {}, size = 'md' }: CardTableProps) {
   return (
     <div className="w-full">
       {(title || subtitle) && (
@@ -27,8 +29,9 @@ export function CardTable({ cards, title, subtitle, onCardClick, selectedIndices
             <CardView
               key={card.id ?? `${card.rank}-${card.suit ?? 'j'}-${i}`}
               card={card}
+              level={level}
               size={size}
-              highlight={card.isWild}
+              highlight={getLevelBadge(card, level) === 'wild'}
               selected={selectedIndices.includes(i)}
               disabled={disabledIndices.includes(i)}
               handLabel={handLabels[i]}

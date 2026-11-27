@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Lightbulb, RotateCcw, Undo2, XCircle } from 'lucide-react';
 import { CardTable } from '@/components/CardTable';
+import { ArrangeRoundContext } from '@/components/ArrangeRoundContext';
 import { CardView } from '@/components/CardView';
 import { arrangeProblems, getAvailableProblemIds, getProblemById } from '@/lib/pokerData';
 import { recordAttempt, updateProblemProgress, loadProgress, getLevelConfig } from '@/lib/storage';
@@ -228,7 +229,7 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
         </button>
         <div className="min-w-0">
           <h2 className="truncate text-lg font-bold text-white">理牌工坊 · 第{levelInfo?.stage}关</h2>
-          <p className="text-xs text-gray-400">{levelInfo?.title} · 打 {problem.level} · 红桃{problem.level}为逢人配</p>
+          <p className="text-xs text-gray-400">{levelInfo?.title} · 打 {problem.level} · 红桃{problem.level}是逢人配</p>
         </div>
       </div>
 
@@ -244,6 +245,7 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
         </div>
       )}
 
+      <ArrangeRoundContext level={problem.level} cards={problem.cards} />
       <div className="space-y-1 rounded-xl border border-yellow-500/30 bg-yellow-900/20 p-3">
         <p className="text-sm font-semibold text-yellow-100">挑战：把27张牌分成不超过 {problem.targetHands} 手的合法出牌。</p>
         <p className="text-xs leading-relaxed text-yellow-100/80">{problem.explanation}</p>
@@ -259,6 +261,7 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
 
       <CardTable
         cards={problem.cards}
+        level={problem.level}
         subtitle={phase === 'arranging' ? '点选手牌；已分组的牌会变暗并标号' : '提交后可查看分组判定与参考方案'}
         onCardClick={toggleCard}
         selectedIndices={selectedIndices}
@@ -276,7 +279,7 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
             </button>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {selectedCards.map((card) => <CardView key={card.id} card={card} size="sm" />)}
+            {selectedCards.map((card) => <CardView key={card.id} card={card} level={problem.level} size="sm" />)}
           </div>
           {candidatePatterns.length > 0 ? (
             <label className="block space-y-1 text-xs text-gray-300">
@@ -326,7 +329,7 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {hand.cards.map((card) => <CardView key={card.id} card={card} size="sm" />)}
+                {hand.cards.map((card) => <CardView key={card.id} card={card} level={problem.level} size="sm" />)}
               </div>
             </div>
           ))}
@@ -369,7 +372,7 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
               {referenceHands.map(({ hand, cards }, index) => (
                 <div key={`${problem.id}-reference-${index}`} className="rounded-lg bg-black/10 p-2">
                   <p className="mb-1 text-xs font-semibold text-green-200">第 {index + 1} 手 · {PATTERN_GUIDE.find((guide) => guide.type === hand.type)?.name ?? hand.type} · {cards.length} 张</p>
-                  <div className="flex flex-wrap gap-1">{cards.map((card) => <CardView key={card.id} card={card} size="sm" />)}</div>
+                  <div className="flex flex-wrap gap-1">{cards.map((card) => <CardView key={card.id} card={card} level={problem.level} size="sm" />)}</div>
                   {hand.wildAssignments.length > 0 && (
                     <p className="mt-1 text-xs text-yellow-200">{describeWild(hand.wildAssignments, cardById)}</p>
                   )}
