@@ -1,0 +1,15 @@
+---
+description: 新增或修改题库时的约束与校验流程
+globs: src/data/**/*.ts, src/lib/storage.ts, src/lib/pokerData.ts
+alwaysApply: false
+---
+
+# 题库与进度（src/data、src/lib/storage.ts）
+
+- 题库开关在 `src/data/questionBankStatus.ts`：理牌/记牌开放，决策关闭。打开任何题库前，必须有对应的数据校验并通过。
+- 理牌题（`arrangeQuestions.ts`）：用结构化 `GroupSpec` 生成 27 张实体牌，每手参考分组都要被引擎识别且全覆盖；`targetHands` 必须等于参考分组数；`explanation` 必须含“不代表已证明的全局最少手数”（`arrangeValidation.ts` 会强制检查）。
+- 记牌题（`memoryQuestions.ts`）：题干和解析由 `renderCountQuestion` 从结构化场景生成，答案由数据复算，不允许手写与数据脱节的文字。
+- 新题或改题 → 新 ID（`xx-v3`），并更新 `storage.ts` 的 `LEVEL_CONFIGS`；旧 ID 的成绩不得“继承”到新题。
+- 关卡规则：每关所有题至少通过一次才解锁下一关；单题连续答对 3 次才为“掌握”，答错清零并降级；统计用本机自然日（`getLocalDateKey`）。
+- 修改 localStorage 数据形状时：必须加 `schemaVersion` 与迁移，补 `storage.test.ts` 的旧数据 fixture，保证旧数据不丢。
+- 改完运行：`pnpm run validate:data`，再 `pnpm run build`。

@@ -1,0 +1,16 @@
+---
+description: 修改页面与组件时的手机端、可访问性与组件约定
+globs: src/sections/**/*.tsx, src/components/**/*.tsx, src/App.tsx
+alwaysApply: false
+---
+
+# UI（src/sections、src/components）
+
+- 先设想 375×812 的手机竖屏；按钮/可点区域不小于 44px；底部有 Tab 栏，注意安全区。
+- 沿用现有深绿牌桌配色与 Tailwind 写法；不要引入新的 UI 库。`src/components/ui/*` 是 shadcn 生成物，非必要不改（它们就是现有 8 个 lint 错误的来源）。
+- 牌面一律用 `CardView` / `CardTable`，并传入 `level={题目级牌}`：红桃级牌显示金色“配”，其它花色级牌显示蓝色“级”。不要自己画牌或自己判断逢人配。
+- 文案：简体中文、短句、讲人话；不使用“最优”“保证提升”等无法证明的承诺。
+- 按钮语义用 `<button type="button">`；给牌和图标按钮提供中文 `aria-label`；状态变化用 `role="status"`。
+- 组件文件只导出组件；工具函数放 `src/lib/`（否则会触发 `react-refresh/only-export-components`）。
+- 组件测试用 `renderToStaticMarkup`（见 `src/components/CardView.test.tsx`），项目目前没有 jsdom / Testing Library；如需交互测试，先在 PR 中说明并引入依赖。
+- 路由：目前没有 react-router，`App.tsx` 用 `tab + subPage` 状态切换。若新增页面，请同步 `public/manus-routes.json`（仅在继续使用 Manus 托管时需要）。
