@@ -32,8 +32,7 @@ export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: 
   return (
       <div className="space-y-4">
       <h2 className="text-xl font-bold text-white mb-1">训练中心</h2>
-      <p className="text-sm text-gray-400 mb-4">理牌：完成不多于参考上限的合法分组后通过；记牌：每题通过一次解锁下一关，连续答对三次标记为掌握。</p>
-      <p className="text-xs leading-relaxed text-gray-500">理牌和记牌均使用 V2 重做题，题面、参考分组/答案与解释经过规则或数据校验。旧题成绩保留在历史统计中，不抵扣新版题目的通过要求；理牌只按已复核参考手数上限评分，尚未由自动求解器证明为全局最少手数。</p>
+      <p className="text-sm text-gray-400 mb-4">每关的题都通过一次就解锁下一关；同一题连续答对三次算掌握。</p>
 
       {/* Simulation Mode Card */}
       <button
@@ -46,10 +45,10 @@ export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: 
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1">
-            <h3 className="text-lg font-bold text-white">模拟对局</h3>
-            <span className="rounded-full border border-purple-500/20 bg-purple-500/20 px-2 py-0.5 text-[10px] text-purple-300">暂不开放</span>
+            <h3 className="text-lg font-bold text-white">教练牌桌</h3>
+            <span className="rounded-full border border-purple-500/20 bg-purple-500/20 px-2 py-0.5 text-[10px] text-purple-300">开发中</span>
           </div>
-          <p className="text-sm text-gray-400">核心动作校验已开发，逢人配选择和 AI 训练策略尚未完成</p>
+          <p className="text-sm text-gray-400">和电脑玩家打完整一副，可要提示</p>
         </div>
         <ArrowRight className="w-5 h-5 text-gray-500 shrink-0" />
       </button>

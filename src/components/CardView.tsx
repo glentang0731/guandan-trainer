@@ -18,9 +18,9 @@ export function CardView({ card, level, size = 'md', highlight, onClick, selecte
   const h = size === 'sm' ? 56 : size === 'md' ? 80 : 102;
   const fontSize = size === 'sm' ? 14 : size === 'md' ? 18 : 22;
   const suitSize = size === 'sm' ? 12 : size === 'md' ? 16 : 20;
-  const color = card.suit ? SUIT_COLORS[card.suit] : card.rank === 'jk' ? '#c41e3a' : '#1a1a1a';
+  const color = card.suit ? SUIT_COLORS[card.suit] : card.rank === 'JK' ? '#c41e3a' : '#1a1a1a';
   const suit = card.suit ? SUIT_SYMBOLS[card.suit] : '';
-  const label = card.rank === 'JK' ? 'JOKER' : card.rank === 'jk' ? 'joker' : card.rank;
+  const label = card.rank === 'JK' ? '大王' : card.rank === 'jk' ? '小王' : card.rank;
 
   const Tag = onClick ? 'button' : 'div';
   const suitName = card.suit ? { hearts: '红桃', spades: '黑桃', diamonds: '方块', clubs: '梅花' }[card.suit] : '';

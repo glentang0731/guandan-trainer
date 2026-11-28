@@ -122,8 +122,8 @@ export function createDeck(level?: GameLevel): CardInstance[] {
         deck.push(card);
       }
     }
-    deck.push({ id: `deck-${copy}:joker:black`, rank: 'JK', suit: null });
-    deck.push({ id: `deck-${copy}:joker:red`, rank: 'jk', suit: null });
+    deck.push({ id: `deck-${copy}:joker:big`, rank: 'JK', suit: null });
+    deck.push({ id: `deck-${copy}:joker:small`, rank: 'jk', suit: null });
   }
   return deck;
 }

@@ -1,8 +1,16 @@
 import type { UserStats, AttemptRecord, UserProgress, ProblemType } from '@/types/guandan';
 
-const STATS_KEY = 'guandan_stats_v1';
-const PROGRESS_KEY = 'guandan_progress_v1';
-const DRAFTS_KEY = 'guandan_drafts_v1';
+export const DATA_KEY = 'guandan_trainer_data';
+export const SCHEMA_VERSION = 1;
+const LEGACY_KEYS = ['guandan_stats_v1', 'guandan_progress_v1', 'guandan_drafts_v1'];
+
+export interface StoredData {
+  schemaVersion: number;
+  savedAt: number;
+  stats: UserStats;
+  progress: UserProgress;
+  drafts: Record<string, unknown>;
+}
 
 export function getLocalDateKey(date: Date): string {
   const year = date.getFullYear();
@@ -11,10 +19,32 @@ export function getLocalDateKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+function readData(): Partial<StoredData> {
+  try {
+    const raw = localStorage.getItem(DATA_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<StoredData>;
+    return parsed?.schemaVersion === SCHEMA_VERSION ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeData(patch: Partial<Pick<StoredData, 'stats' | 'progress' | 'drafts'>>): void {
+  const current = readData();
+  const next: StoredData = {
+    schemaVersion: SCHEMA_VERSION,
+    savedAt: Date.now(),
+    stats: patch.stats ?? current.stats ?? getDefaultStats(),
+    progress: patch.progress ?? current.progress ?? getDefaultProgress(),
+    drafts: patch.drafts ?? current.drafts ?? {},
+  };
+  localStorage.setItem(DATA_KEY, JSON.stringify(next));
+}
+
 export function clearTrainingData(): void {
-  localStorage.removeItem(STATS_KEY);
-  localStorage.removeItem(PROGRESS_KEY);
-  localStorage.removeItem(DRAFTS_KEY);
+  localStorage.removeItem(DATA_KEY);
+  for (const key of LEGACY_KEYS) localStorage.removeItem(key);
 }
 
 export function getDefaultStats(): UserStats {
@@ -38,64 +68,25 @@ export function getDefaultProgress(): UserProgress {
 }
 
 export function loadStats(): UserStats {
-  try {
-    const raw = localStorage.getItem(STATS_KEY);
-    if (!raw) return getDefaultStats();
-    const parsed = JSON.parse(raw) as UserStats;
-    return { ...getDefaultStats(), ...parsed };
-  } catch {
-    return getDefaultStats();
-  }
+  return { ...getDefaultStats(), ...readData().stats };
 }
 
 export function saveStats(stats: UserStats) {
-  localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+  writeData({ stats });
 }
 
 export function loadProgress(): UserProgress {
-  try {
-    const raw = localStorage.getItem(PROGRESS_KEY);
-    if (!raw) return initProgress();
-    const parsed = JSON.parse(raw) as UserProgress;
-    // Migrate old key format `${type}-stage-${n}` to new `id` format
-    const migrated = migrateProgressKeys(parsed);
-    const result = { ...getDefaultProgress(), ...migrated };
-    ensureEntryLevels(result);
-    return result;
-  } catch {
-    return initProgress();
-  }
-}
-
-function migrateProgressKeys(progress: UserProgress): UserProgress {
-  const oldKeys = Object.keys(progress.levels).filter(k => k.includes('-stage-'));
-  if (oldKeys.length === 0) return progress;
-  for (const oldKey of oldKeys) {
-    const match = oldKey.match(/^(\w+)-stage-(\d+)$/);
-    if (!match) continue;
-    const [, type, stageStr] = match;
-    const stage = parseInt(stageStr, 10);
-    const cfg = getAllLevelConfigs().find(l => l.type === type && l.stage === stage);
-    if (cfg && cfg.id !== oldKey) {
-      // Only copy if new key doesn't exist yet; never overwrite newer data with old data
-      if (!progress.levels[cfg.id]) {
-        progress.levels[cfg.id] = progress.levels[oldKey];
-      }
-      delete progress.levels[oldKey];
-    }
-  }
-  saveProgress(progress);
-  return progress;
+  const stored = readData().progress;
+  const result: UserProgress = {
+    levels: { ...stored?.levels },
+    problemMap: { ...stored?.problemMap },
+  };
+  ensureEntryLevels(result);
+  return result;
 }
 
 export function saveProgress(progress: UserProgress) {
-  localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
-}
-
-function initProgress(): UserProgress {
-  const p = getDefaultProgress();
-  ensureEntryLevels(p);
-  return p;
+  writeData({ progress });
 }
 
 function ensureEntryLevels(progress: UserProgress): void {

@@ -5,7 +5,8 @@ import { ArrangeRoundContext } from '@/components/ArrangeRoundContext';
 import { CardView } from '@/components/CardView';
 import { arrangeProblems, getAvailableProblemIds, getProblemById } from '@/lib/pokerData';
 import { recordAttempt, updateProblemProgress, loadProgress, getLevelConfig } from '@/lib/storage';
-import { classifyHand, getPreferredPattern, PATTERN_GUIDE, patternLabel, RULESET_ID } from '@/domain/guandanRules';
+import { sortByPower } from '@/lib/cardSort';
+import { classifyHand, getPreferredPattern, PATTERN_GUIDE, patternLabel } from '@/domain/guandanRules';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { HandPattern } from '@/domain/guandanRules';
 import type { Card, WildAssignment } from '@/types/guandan';
@@ -42,7 +43,8 @@ function getInitialProblem(levelKey: string) {
   const pool = getAvailableProblemIds(cfg?.problemIds ?? [], loadProgress());
   const ids = pool.length > 0 ? pool : (cfg?.problemIds ?? []);
   const pid = ids[Math.floor(Math.random() * ids.length)];
-  return getProblemById(arrangeProblems, pid) ?? arrangeProblems[0];
+  const problem = getProblemById(arrangeProblems, pid) ?? arrangeProblems[0];
+  return { ...problem, cards: sortByPower(problem.cards, problem.level) };
 }
 
 export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
@@ -184,8 +186,8 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
     const handCount = userHands.length;
     const correct = handCount <= problem.targetHands;
     const message = correct
-      ? `完成：你分成 ${handCount} 手，不多于已复核参考分法的 ${problem.targetHands} 手。本题尚未证明全局最少手数，因此不称为“最优”。`
-      : `这是一种合法分法，但共 ${handCount} 手，超过参考上限 ${problem.targetHands} 手。你可以返回重组，或先查看一组可复核参考分法。`;
+      ? `完成：你分成 ${handCount} 手，不多于参考分法的 ${problem.targetHands} 手。`
+      : `每手都合法，但共 ${handCount} 手，比参考分法多。可以返回重组，或先看一种参考分法。`;
 
     setIsCorrect(correct);
     setFeedback(message);
@@ -246,17 +248,11 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
       )}
 
       <ArrangeRoundContext level={problem.level} cards={problem.cards} />
-      <div className="space-y-1 rounded-xl border border-yellow-500/30 bg-yellow-900/20 p-3">
-        <p className="text-sm font-semibold text-yellow-100">挑战：把27张牌分成不超过 {problem.targetHands} 手的合法出牌。</p>
-        <p className="text-xs leading-relaxed text-yellow-100/80">{problem.explanation}</p>
-      </div>
-
-      <div className="flex items-center justify-between rounded-xl border border-[#2a6b40]/30 bg-[#1a3d26] px-4 py-2">
-        <span className="text-sm text-gray-300">已分组</span>
-        <span className={`text-lg font-bold ${allAssigned ? 'text-green-400' : 'text-yellow-400'}`}>
-          {assignedCount}<span className="text-sm text-gray-500">/{problem.cards.length}</span>
-        </span>
-        <span className="text-sm text-gray-300">已分 {userHands.length} 手</span>
+      <div className="flex items-center justify-between gap-2 rounded-xl border border-yellow-500/30 bg-yellow-900/20 px-3 py-2">
+        <p className="text-sm font-semibold text-yellow-100">目标：不超过 {problem.targetHands} 手</p>
+        <p className="text-sm text-gray-300">
+          已分 <span className={`font-bold ${allAssigned ? 'text-green-400' : 'text-yellow-400'}`}>{assignedCount}</span>/{problem.cards.length} 张 · {userHands.length} 手
+        </p>
       </div>
 
       <CardTable
@@ -368,7 +364,7 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
           </button>
           {showReference && (
             <div className="space-y-2 rounded-xl border border-[#2a6b40]/30 bg-[#1a3d26] p-3">
-              <p className="text-xs leading-relaxed text-gray-300">以下每手均已用同一规则引擎复核，仅证明这组分法合法且可达到参考上限，不表示全局最少。</p>
+              <p className="text-xs leading-relaxed text-gray-300">这是一种合法的参考分法，不一定是手数最少的分法。</p>
               {referenceHands.map(({ hand, cards }, index) => (
                 <div key={`${problem.id}-reference-${index}`} className="rounded-lg bg-black/10 p-2">
                   <p className="mb-1 text-xs font-semibold text-green-200">第 {index + 1} 手 · {PATTERN_GUIDE.find((guide) => guide.type === hand.type)?.name ?? hand.type} · {cards.length} 张</p>
@@ -386,11 +382,6 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
           </button>
         </div>
       )}
-
-      <div className="rounded-xl border border-[#2a6b40]/30 bg-[#1a3d26] p-3">
-        <p className="mb-1 text-sm font-bold text-yellow-300">练习提示</p>
-        <p className="text-xs leading-relaxed text-gray-300">先尝试把牌组合成合法牌型，再比较是否能减少手数。逐手判型遵循 {RULESET_ID}；自动求解器完成证明前，反馈只和可复核参考上限比较，不会把参考分法说成“最优”。</p>
-      </div>
     </div>
   );
 }

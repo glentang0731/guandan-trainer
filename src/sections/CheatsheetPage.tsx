@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BookOpen, ChevronDown, ChevronUp, Crown, Heart, Eye, Layers3 } from 'lucide-react';
-import { PATTERN_GUIDE, RULESET_CONFIG, RULESET_ID, RULES_OVERVIEW } from '@/domain/guandanRules';
+import { PATTERN_GUIDE, RULESET_CONFIG, RULES_OVERVIEW } from '@/domain/guandanRules';
 
 const decisionPrompts = [
   { title: '先看局面', description: '确认谁领出、牌型、谁快出完，以及队友和对手的剩牌。' },
@@ -17,8 +17,7 @@ export function CheatsheetPage() {
     <div className="space-y-4">
       <div>
         <h2 className="text-xl font-bold text-white">规则速查</h2>
-        <p className="mt-1 text-sm text-gray-400">当前使用已确认的掼蛋规则版本</p>
-        <p className="mt-1 text-[11px] text-gray-500">{RULESET_ID} · {RULES_OVERVIEW.deck}</p>
+        <p className="mt-1 text-sm text-gray-400">按竞技掼蛋规则（2022 版）· {RULES_OVERVIEW.deck}</p>
       </div>
 
       <Section
@@ -70,9 +69,6 @@ export function CheatsheetPage() {
         <ul className="space-y-2 text-sm text-gray-300">
           {RULES_OVERVIEW.wildRules.map((rule) => <li key={rule} className="flex gap-2"><span className="text-purple-300">•</span><span>{rule}</span></li>)}
         </ul>
-        <div className="mt-3 rounded-lg border border-purple-400/20 bg-purple-900/10 p-3 text-xs leading-relaxed text-gray-400">
-          红桃级牌的牌型、点数和花色替代声明会由同一规则引擎校验；不接受题目数据自行标记“逢人配”。
-        </div>
       </Section>
 
       <Section
@@ -101,7 +97,7 @@ export function CheatsheetPage() {
         <div className="space-y-2 text-sm text-gray-300">
           <p>{RULES_OVERVIEW.deck}</p>
           <p>普通牌每种点数/花色有 {RULESET_CONFIG.cardsPerPhysicalFace} 张实体副本；大王、小王各 {RULESET_CONFIG.jokersPerColor} 张。</p>
-          <p>红桃当前级牌共 {RULESET_CONFIG.deckCopies} 张逢人配。出牌记录按实体牌 ID 区分两副牌中的同面牌。</p>
+          <p>红桃当前级牌共 {RULESET_CONFIG.deckCopies} 张，都是逢人配。</p>
         </div>
       </Section>
     </div>

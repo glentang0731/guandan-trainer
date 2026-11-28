@@ -44,6 +44,18 @@ describe('CardView 徽标渲染', () => {
   });
 });
 
+describe('CardView 大小王', () => {
+  it('大王为红色，小王为黑色，牌面写中文', () => {
+    const big = renderToStaticMarkup(<CardView card={joker} />);
+    const small = renderToStaticMarkup(<CardView card={{ id: 'jk-b', rank: 'jk', suit: null }} />);
+    expect(big).toContain('大王');
+    expect(big).toContain('#c41e3a');
+    expect(small).toContain('小王');
+    expect(small).toContain('#1a1a1a');
+    expect(small).not.toContain('#c41e3a');
+  });
+});
+
 describe('ArrangeRoundContext', () => {
   it('说明打几与逢人配，并区分红桃配与其它级牌', () => {
     const html = renderToStaticMarkup(<ArrangeRoundContext level="4" cards={[heart4, spade4, heart5]} />);
