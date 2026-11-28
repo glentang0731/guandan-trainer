@@ -13,4 +13,4 @@ alwaysApply: false
 - 按钮语义用 `<button type="button">`；给牌和图标按钮提供中文 `aria-label`；状态变化用 `role="status"`。
 - 组件文件只导出组件；工具函数放 `src/lib/`（否则会触发 `react-refresh/only-export-components`）。
 - 组件测试用 `renderToStaticMarkup`（见 `src/components/CardView.test.tsx`），项目目前没有 jsdom / Testing Library；如需交互测试，先在 PR 中说明并引入依赖。
-- 路由：目前没有 react-router，`App.tsx` 用 `tab + subPage` 状态切换。若新增页面，请同步 `public/manus-routes.json`（仅在继续使用 Manus 托管时需要）。
+- 路由：目前没有 react-router，`App.tsx` 用 `tab + subPage` 状态切换。应用以 PWA 形式离线运行，新增静态资源放 `public/` 并确认被 Service Worker 预缓存。
