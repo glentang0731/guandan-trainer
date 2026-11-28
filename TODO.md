@@ -10,7 +10,7 @@
 - [x] PWA：manifest、PNG 图标（由 `public/icon.svg` 生成）、Service Worker 预缓存。证据：`vite preview` 下关闭服务器后刷新，页面仍可打开；375×812 下理牌题 27 张牌都在首屏。
 - [x] CI：`.github/workflows/ci.yml` 跑 `build` + `lint:core`。
 - [x] `AGENTS.md`、`.cursor/rules/*` 按 v3.0 更新。
-- [ ] 推送到 Glen 的 GitHub 仓库，接入静态托管自动部署（待 Glen 提供账号授权）。
+- [x] 推送到 [glentang0731/guandan-trainer](https://github.com/glentang0731/guandan-trainer)，GitHub Pages 自动部署（`.github/workflows/deploy.yml`）。证据：首次部署因 Pages 尚未开启失败，开启后重跑成功；线上 https://glentang0731.github.io/guandan-trainer/ 可打开，Service Worker 已生效。
 - [ ] Glen 在手机上打开线上地址并添加到主屏幕。
 
 ## 阶段 1 · 每日训练 + 生成式快测 + 课程
