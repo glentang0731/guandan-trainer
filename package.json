@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "pnpm test && tsc -b && vite build",
     "lint": "eslint .",
+    "lint:core": "eslint src vite.config.ts --ignore-pattern 'src/components/ui/**'",
     "preview": "vite preview",
     "test": "vitest run",
     "validate:data": "vitest run src/data"
@@ -77,6 +78,7 @@
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
     "vite": "^7.2.4",
+    "vite-plugin-pwa": "^2.0.0",
     "vitest": "3.2.4"
   },
   "packageManager": "pnpm@11.25.0",

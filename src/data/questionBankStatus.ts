@@ -13,7 +13,7 @@ export const QUESTION_BANK_STATUS: Record<ProblemType, { enabled: boolean; label
   },
   decision: {
     enabled: false,
-    label: '重做中',
+    label: '开发中',
     reason: '现有策略题的牌局状态和唯一正确答案尚未通过规则核验。',
   },
 };
