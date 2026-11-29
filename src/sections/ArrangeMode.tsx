@@ -6,6 +6,7 @@ import { CardView } from '@/components/CardView';
 import { arrangeProblems, getAvailableProblemIds, getProblemById } from '@/lib/pokerData';
 import { recordAttempt, updateProblemProgress, loadProgress, getLevelConfig } from '@/lib/storage';
 import { sortByPower } from '@/lib/cardSort';
+import { pickNextProblemId } from '@/lib/problemRotation';
 import { classifyHand, getPreferredPattern, PATTERN_GUIDE, patternLabel } from '@/domain/guandanRules';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { HandPattern } from '@/domain/guandanRules';
@@ -42,8 +43,8 @@ function getInitialProblem(levelKey: string) {
   const cfg = getLevelConfig(levelKey);
   const pool = getAvailableProblemIds(cfg?.problemIds ?? [], loadProgress());
   const ids = pool.length > 0 ? pool : (cfg?.problemIds ?? []);
-  const pid = ids[Math.floor(Math.random() * ids.length)];
-  const problem = getProblemById(arrangeProblems, pid) ?? arrangeProblems[0];
+  const pid = pickNextProblemId(levelKey, ids);
+  const problem = (pid && getProblemById(arrangeProblems, pid)) || arrangeProblems[0];
   return { ...problem, cards: sortByPower(problem.cards, problem.level) };
 }
 

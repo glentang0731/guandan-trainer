@@ -2,30 +2,30 @@ import { useState } from 'react';
 import { ArrowLeft, CheckCircle2, XCircle, RotateCcw } from 'lucide-react';
 import { memoryProblems, getAvailableProblemIds, getProblemById } from '@/lib/pokerData';
 import { recordAttempt, updateProblemProgress, loadProgress, getLevelConfig } from '@/lib/storage';
+import { pickNextProblemId } from '@/lib/problemRotation';
 
 interface MemoryModeProps {
   levelKey: string;
   onBack: () => void;
 }
 
+function getNextProblem(levelKey: string) {
+  const cfg = getLevelConfig(levelKey);
+  const pool = getAvailableProblemIds(cfg?.problemIds || [], loadProgress());
+  const pid = pickNextProblemId(levelKey, pool);
+  return (pid && getProblemById(memoryProblems, pid)) || memoryProblems[0];
+}
+
 export function MemoryMode({ levelKey, onBack }: MemoryModeProps) {
   const levelConfig = getLevelConfig(levelKey);
-  const [problem, setProblem] = useState(() => {
-    const cfg = getLevelConfig(levelKey);
-    const pool = getAvailableProblemIds(cfg?.problemIds || [], loadProgress());
-    const pid = pool[Math.floor(Math.random() * pool.length)];
-    return getProblemById(memoryProblems, pid) || memoryProblems[0];
-  });
+  const [problem, setProblem] = useState(() => getNextProblem(levelKey));
   const [selected, setSelected] = useState<number | null>(null);
   const [phase, setPhase] = useState<'answering' | 'submitted'>('answering');
   const [progress, setProgress] = useState(loadProgress);
   const [startTime, setStartTime] = useState(() => Date.now());
 
   const reset = () => {
-    const cfg = getLevelConfig(levelKey);
-    const pool = getAvailableProblemIds(cfg?.problemIds || [], loadProgress());
-    const pid = pool[Math.floor(Math.random() * pool.length)];
-    setProblem(getProblemById(memoryProblems, pid) || memoryProblems[0]);
+    setProblem(getNextProblem(levelKey));
     setSelected(null);
     setPhase('answering');
     setProgress(loadProgress());

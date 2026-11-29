@@ -11,7 +11,8 @@
 - [x] CI：`.github/workflows/ci.yml` 跑 `build` + `lint:core`。
 - [x] `AGENTS.md`、`.cursor/rules/*` 按 v3.0 更新。
 - [x] 推送到 [glentang0731/guandan-trainer](https://github.com/glentang0731/guandan-trainer)，GitHub Pages 自动部署（`.github/workflows/deploy.yml`）。证据：首次部署因 Pages 尚未开启失败，开启后重跑成功；线上 https://glentang0731.github.io/guandan-trainer/ 可打开，Service Worker 已生效。
-- [ ] Glen 在手机上打开线上地址并添加到主屏幕。
+- [x] Glen 在手机上打开线上地址并添加到主屏幕（2026-11-30：试玩基本正常）。
+- [x] 修复 Glen 反馈的“第一、二关出题重复”：原来每次从 3–4 道题里独立随机抽，刚做完的题有约 1/3 概率马上再出。改为 `src/lib/problemRotation.ts` 轮换出题，同一关每道题出过一遍才重复，新一轮开头不接上一题；理牌、记牌共用。证据：新增 4 项测试（每轮全覆盖、连续两题不重复各 200 次随机、题池缩小、关卡互不影响），共 68 项通过。
 
 ## 阶段 1 · 每日训练 + 生成式快测 + 课程
 
