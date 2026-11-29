@@ -17,6 +17,9 @@ type UserHand = { cards: Card[]; pattern: HandPattern };
 interface ArrangeModeProps {
   levelKey: string;
   onBack: () => void;
+  /** 每日训练指定的题目；做完后显示“继续”并回调 onFinish。 */
+  problemId?: string;
+  onFinish?: (correct: boolean) => void;
 }
 
 function patternKey(pattern: HandPattern): string {
@@ -39,17 +42,17 @@ function describeWild(assignments: WildAssignment[], cardById: Map<string, Card>
   return substitutions.length > 0 ? substitutions.join('、') : assignments.length > 0 ? '逢人配按本牌使用' : '';
 }
 
-function getInitialProblem(levelKey: string) {
+function getInitialProblem(levelKey: string, fixedId?: string) {
   const cfg = getLevelConfig(levelKey);
   const pool = getAvailableProblemIds(cfg?.problemIds ?? [], loadProgress());
   const ids = pool.length > 0 ? pool : (cfg?.problemIds ?? []);
-  const pid = pickNextProblemId(levelKey, ids);
+  const pid = fixedId ?? pickNextProblemId(levelKey, ids);
   const problem = (pid && getProblemById(arrangeProblems, pid)) || arrangeProblems[0];
   return { ...problem, cards: sortByPower(problem.cards, problem.level) };
 }
 
-export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
-  const [problem, setProblem] = useState(() => getInitialProblem(levelKey));
+export function ArrangeMode({ levelKey, onBack, problemId, onFinish }: ArrangeModeProps) {
+  const [problem, setProblem] = useState(() => getInitialProblem(levelKey, problemId));
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
   const [candidateChoice, setCandidateChoice] = useState<{ selectionKey: string; patternKey: string } | null>(null);
   const [userHands, setUserHands] = useState<UserHand[]>([]);
@@ -227,7 +230,7 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
-        <button type="button" onClick={onBack} aria-label="返回训练中心" className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2 transition-colors hover:bg-white/20">
+        <button type="button" onClick={onBack} aria-label={onFinish ? '暂停，回到首页' : '返回训练中心'} className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2 transition-colors hover:bg-white/20">
           <ArrowLeft className="h-5 w-5" />
         </button>
         <div className="min-w-0">
@@ -378,9 +381,15 @@ export function ArrangeMode({ levelKey, onBack }: ArrangeModeProps) {
             </div>
           )}
 
-          <button type="button" onClick={reset} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-white/10 font-medium text-white">
-            <RotateCcw className="h-4 w-4" />再练一题
-          </button>
+          {onFinish ? (
+            <button type="button" onClick={() => onFinish(isCorrect)} className="min-h-11 w-full rounded-xl bg-white/10 font-medium text-white">
+              继续今天的训练
+            </button>
+          ) : (
+            <button type="button" onClick={reset} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-white/10 font-medium text-white">
+              <RotateCcw className="h-4 w-4" />再练一题
+            </button>
+          )}
         </div>
       )}
     </div>

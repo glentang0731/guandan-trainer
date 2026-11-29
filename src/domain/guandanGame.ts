@@ -23,6 +23,16 @@ export type GameActionResult =
   | { valid: true; state: GameState; pattern?: HandPattern }
   | { valid: false; state: GameState; reason: string };
 
+/** 与下方 validateGameAction / applyGameAction 的行为逐条对应，供课程和速查展示。 */
+export const PLAY_FLOW_RULES = [
+  '四人按座位轮流出牌，你和对面的队友是一队。',
+  '一圈的第一手叫“领出”：可以出任何合法牌型，但不能不出。',
+  '轮到跟牌时，要么出能压过上一手的牌，要么“过”（不要）。',
+  '跟牌必须同牌型、同张数且更大；一样大不算压过。炸弹可以压任何普通牌型。',
+  '其余还在打的人都“过”了，最后出牌的人重新领出。',
+  '如果最后出牌的人已经出完，由他的队友接着领出，这叫“接风”。',
+] as const;
+
 const TURN_ORDER: PlayerPosition[] = ['self', 'enemy1', 'teammate', 'enemy2'];
 const PARTNER: Record<PlayerPosition, PlayerPosition> = {
   self: 'teammate',

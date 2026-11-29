@@ -1,104 +1,85 @@
 import { useState } from 'react';
-import { Flame, Target, Zap, ArrowRight } from 'lucide-react';
-import { loadStats, getAccuracy, getLocalDateKey } from '@/lib/storage';
+import { ArrowRight, CheckCircle2, Clock, Zap } from 'lucide-react';
+import { LESSON_ORDER } from '@/data/lessons';
+import { abilityAccuracy, ABILITY_NAMES, isSessionActive, startNewSession } from '@/lib/dailyTraining';
+import { getLocalDateKey, loadStats, loadTraining } from '@/lib/storage';
+import type { AbilityKey } from '@/types/training';
 
 interface HomePageProps {
-  onStartTraining: () => void;
+  onOpenTraining: () => void;
 }
 
-export function HomePage({ onStartTraining }: HomePageProps) {
+export function HomePage({ onOpenTraining }: HomePageProps) {
   const [stats] = useState(loadStats);
+  const [training] = useState(loadTraining);
+  const session = training.session;
+  const active = isSessionActive(session);
+  const doneToday = !!session && !active && session.date === getLocalDateKey(new Date());
 
-  const accuracy = stats ? getAccuracy(stats) : 0;
-  const today = getLocalDateKey(new Date());
-  const todayCount = stats?.history.filter(h => getLocalDateKey(new Date(h.timestamp)) === today).length ?? 0;
+  const start = (short: boolean) => {
+    startNewSession(short);
+    onOpenTraining();
+  };
+
+  const abilities = (Object.keys(ABILITY_NAMES) as AbilityKey[])
+    .map((key) => ({ key, stats: training.abilities[key] }))
+    .filter((entry) => entry.stats && entry.stats.attempts > 0);
 
   return (
     <div className="space-y-5">
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-[#1a5c33] to-[#0f2818] rounded-2xl p-5 border border-[#2a6b40]">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h2 className="text-xl font-bold text-white">今日训练</h2>
-            <p className="text-sm text-gray-300 mt-1">每天练一点，先把基础打扎实</p>
-          </div>
-          <div className="bg-yellow-500/20 p-3 rounded-full">
-            <Flame className="w-8 h-8 text-yellow-400" />
-          </div>
-        </div>
-        <div className="flex gap-4 mt-4">
-          <div className="bg-[#0f2818]/60 rounded-xl px-4 py-2 flex-1 text-center">
-            <div className="text-2xl font-bold text-yellow-400">{stats?.streakDays ?? 0}</div>
-            <div className="text-xs text-gray-400">连续天数</div>
-          </div>
-          <div className="bg-[#0f2818]/60 rounded-xl px-4 py-2 flex-1 text-center">
-            <div className="text-2xl font-bold text-white">{todayCount}</div>
-            <div className="text-xs text-gray-400">今日做题</div>
-          </div>
-          <div className="bg-[#0f2818]/60 rounded-xl px-4 py-2 flex-1 text-center">
-            <div className="text-2xl font-bold text-green-400">{accuracy}%</div>
-            <div className="text-xs text-gray-400">总正确率</div>
-          </div>
-        </div>
-        <button
-          onClick={onStartTraining}
-          className="w-full mt-4 bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition-colors"
-        >
-          <Zap className="w-5 h-5" />
-          开始训练
-          <ArrowRight className="w-5 h-5" />
+      <div className="rounded-2xl border border-[#2a6b40] bg-gradient-to-br from-[#1a5c33] to-[#0f2818] p-5">
+        {doneToday && (
+          <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-green-300"><CheckCircle2 className="h-5 w-5" />今天已经练完了</p>
+        )}
+        <h2 className="text-xl font-bold text-white">{active ? '接着上次练' : '今天的训练'}</h2>
+        <p className="mt-1 text-sm text-gray-300">
+          {active && session ? `已完成 ${session.index}/${session.items.length} 项，从断开的地方继续。` : '约 25 分钟：短课、热身判断题、理牌或记牌、找能压的牌。'}
+        </p>
+        <button type="button" onClick={active ? onOpenTraining : () => start(false)}
+          className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-yellow-500 font-bold text-black">
+          <Zap className="h-5 w-5" />
+          {active ? '继续训练' : doneToday ? '再练一节' : '开始今天的训练'}
+          <ArrowRight className="h-5 w-5" />
         </button>
-      </div>
-
-      {/* Quick Tips */}
-      <div className="space-y-3">
-        <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider">今日口诀</h3>
-        <div className="bg-[#1a3d26] rounded-xl p-4 border border-[#2a6b40]/50">
-          <div className="flex items-start gap-3">
-            <Target className="w-5 h-5 text-yellow-400 mt-0.5 shrink-0" />
-            <div>
-              <p className="text-white font-medium">先看出牌权，再看各家剩牌</p>
-              <p className="text-sm text-gray-400 mt-1">剩牌张数只是线索，不能直接证明队友手里一定是对子。</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-[#1a3d26] rounded-xl p-4 border border-[#2a6b40]/50">
-          <div className="flex items-start gap-3">
-            <Target className="w-5 h-5 text-yellow-400 mt-0.5 shrink-0" />
-            <div>
-              <p className="text-white font-medium">配牌怎么用，要看整手牌</p>
-              <p className="text-sm text-gray-400 mt-1">比较拆分后的单张、对子和可衔接组合，不机械地追求炸弹。</p>
-            </div>
-          </div>
+        <button type="button" onClick={() => start(true)} className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-white/10 text-sm text-gray-100">
+          <Clock className="h-4 w-4" />{active ? '放弃这节，改练 10 分钟' : '只练 10 分钟'}
+        </button>
+        <div className="mt-4 flex gap-3">
+          <Stat value={stats.streakDays} label="连续天数" />
+          <Stat value={`${training.lessonsDone.length}/${LESSON_ORDER.length}`} label="已学短课" />
+          <Stat value={training.sessionCount} label="累计课数" />
         </div>
       </div>
 
-      {/* Progress preview */}
-      {stats && stats.totalAttempts > 0 && (
-        <div className="bg-[#1a3d26] rounded-xl p-4 border border-[#2a6b40]/50">
-          <h3 className="text-sm font-bold text-gray-400 mb-3">各模块表现</h3>
-          <div className="space-y-3">
-            <SkillBar label="理牌工坊" total={stats.arrangeStats.total} correct={stats.arrangeStats.correct} color="bg-yellow-500" />
-            <SkillBar label="记牌特训" total={stats.memoryStats.total} correct={stats.memoryStats.correct} color="bg-blue-500" />
-            <SkillBar label="残局决策" total={stats.decisionStats.total} correct={stats.decisionStats.correct} color="bg-red-500" />
-          </div>
+      {abilities.length > 0 && (
+        <div className="space-y-3 rounded-xl border border-[#2a6b40]/50 bg-[#1a3d26] p-4">
+          <h3 className="text-sm font-bold text-gray-300">各项能力（最近 20 题）</h3>
+          {abilities.map(({ key, stats: ability }) => {
+            const accuracy = Math.round((abilityAccuracy(ability) ?? 0) * 100);
+            const seconds = Math.round(ability!.totalMs / ability!.attempts / 1000);
+            return (
+              <div key={key}>
+                <div className="mb-1 flex justify-between text-sm">
+                  <span className="text-gray-200">{ABILITY_NAMES[key]}</span>
+                  <span className="text-gray-400">正确率 {accuracy}% · 平均 {seconds} 秒</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-[#0f2818]">
+                  <div className="h-full rounded-full bg-yellow-500" style={{ width: `${accuracy}%` }} />
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
   );
 }
 
-function SkillBar({ label, total, correct, color }: { label: string; total: number; correct: number; color: string }) {
-  const pct = total > 0 ? Math.round((correct / total) * 100) : 0;
+function Stat({ value, label }: { value: number | string; label: string }) {
   return (
-    <div>
-      <div className="flex justify-between text-sm mb-1">
-        <span className="text-gray-300">{label}</span>
-        <span className="text-gray-400">{correct}/{total} ({pct}%)</span>
-      </div>
-      <div className="h-2 bg-[#0f2818] rounded-full overflow-hidden">
-        <div className={`h-full ${color} rounded-full transition-all`} style={{ width: `${pct}%` }} />
-      </div>
+    <div className="flex-1 rounded-xl bg-[#0f2818]/60 px-2 py-2 text-center">
+      <div className="text-xl font-bold text-yellow-400">{value}</div>
+      <div className="text-xs text-gray-400">{label}</div>
     </div>
   );
 }

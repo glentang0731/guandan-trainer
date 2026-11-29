@@ -1,5 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearTrainingData, DATA_KEY, loadProgress, loadStats, recordAttempt, SCHEMA_VERSION, updateProblemProgress } from './storage';
+import {
+  clearTrainingData,
+  DATA_KEY,
+  defaultTrainingData,
+  loadProgress,
+  loadStats,
+  loadTraining,
+  recordAttempt,
+  saveTraining,
+  SCHEMA_VERSION,
+  updateProblemProgress,
+} from './storage';
 
 const values = new Map<string, string>();
 
@@ -44,6 +55,24 @@ describe('versioned local data', () => {
     expect(loadStats().totalAttempts).toBe(0);
     values.set(DATA_KEY, '{not json');
     expect(loadStats().totalAttempts).toBe(0);
+  });
+
+  it('upgrades a schema-1 envelope to schema 2 without losing stats or progress', () => {
+    values.set(DATA_KEY, JSON.stringify({
+      schemaVersion: 1,
+      savedAt: 1,
+      stats: { totalAttempts: 7, streakDays: 3 },
+      progress: { levels: {}, problemMap: { 'a1-v2': { problemId: 'a1-v2', type: 'arrange', status: 'passed', attempts: 1, correctStreak: 1, lastCorrectAt: 1, lastAttemptAt: 1 } } },
+      drafts: {},
+    }));
+    expect(loadStats().totalAttempts).toBe(7);
+    expect(loadProgress().problemMap['a1-v2'].status).toBe('passed');
+    expect(loadTraining()).toEqual(defaultTrainingData());
+    saveTraining({ ...loadTraining(), lessonsDone: ['power'] });
+    const stored = JSON.parse(values.get(DATA_KEY)!);
+    expect(stored.schemaVersion).toBe(2);
+    expect(stored.stats.totalAttempts).toBe(7);
+    expect(stored.training.lessonsDone).toEqual(['power']);
   });
 
   it('clears the current envelope and any Manus-era keys together', () => {

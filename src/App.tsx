@@ -7,9 +7,11 @@ import { CheatsheetPage } from '@/sections/CheatsheetPage';
 import { ArrangeMode } from '@/sections/ArrangeMode';
 import { MemoryMode } from '@/sections/MemoryMode';
 import { DecisionMode } from '@/sections/DecisionMode';
+import { DailyTraining } from '@/sections/DailyTraining';
 
 type Tab = 'home' | 'training' | 'progress' | 'cheatsheet';
 type SubPage =
+  | { type: 'daily' }
   | { type: 'arrange'; levelKey: string }
   | { type: 'memory'; levelKey: string }
   | { type: 'decision'; levelKey: string }
@@ -23,6 +25,8 @@ export default function App() {
   const renderContent = () => {
     if (subPage) {
       switch (subPage.type) {
+        case 'daily':
+          return <DailyTraining onExit={() => { setSubPage(null); setTab('home'); }} />;
         case 'arrange':
           return <ArrangeMode levelKey={subPage.levelKey} onBack={() => setSubPage(null)} />;
         case 'memory':
@@ -41,7 +45,7 @@ export default function App() {
     }
     switch (tab) {
       case 'home':
-        return <HomePage onStartTraining={() => setTab('training')} />;
+        return <HomePage onOpenTraining={() => setSubPage({ type: 'daily' })} />;
       case 'training':
         return (
           <TrainingPage

@@ -1,0 +1,449 @@
+import {
+  canBeat,
+  classifyHand,
+  comparePatterns,
+  createDeck,
+  getPreferredPattern,
+  isWildCard,
+  PATTERN_GUIDE,
+  STANDARD_RANKS,
+  SUITS,
+} from './guandanRules';
+import type { HandPattern, PatternType, StandardRank } from './guandanRules';
+import { generatePlays } from './moveGenerator';
+import type { Play } from './moveGenerator';
+import { createRng, pickOne, randomLevel, shuffle } from './random';
+import type { Rng } from './random';
+import { SUIT_SYMBOLS } from '@/types/guandan';
+import type { Card, GameLevel, Suit, WildAssignment } from '@/types/guandan';
+
+export type QuizKind = 'identify' | 'compare' | 'beat' | 'find' | 'wild';
+
+export const QUIZ_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'find', 'wild'];
+
+export const QUIZ_KIND_NAMES: Record<QuizKind, string> = {
+  identify: '认牌型',
+  compare: '比大小',
+  beat: '能不能压',
+  find: '找出能压的牌',
+  wild: '逢人配怎么用',
+};
+
+export interface CardGroup {
+  label: string;
+  cards: Card[];
+  pattern?: HandPattern;
+}
+
+interface QuizBase {
+  seed: number;
+  level: StandardRank;
+  prompt: string;
+  explanation: string;
+}
+
+export interface ChoiceQuiz extends QuizBase {
+  kind: Exclude<QuizKind, 'find'>;
+  mode: 'choice';
+  groups: CardGroup[];
+  options: string[];
+  correctIndex: number;
+}
+
+export interface FindQuiz extends QuizBase {
+  kind: 'find';
+  mode: 'find';
+  table: CardGroup & { pattern: HandPattern };
+  hand: Card[];
+  answers: Play[];
+}
+
+export type Quiz = ChoiceQuiz | FindQuiz;
+
+export const NOT_A_PATTERN = '不成牌型';
+
+const TYPE_LABEL: Record<PatternType, string> = {
+  single: '单张',
+  pair: '对子',
+  triple: '三张',
+  tripleWithPair: '三带二',
+  straight: '顺子',
+  consecutivePairs: '三连对',
+  plate: '钢板',
+  straightFlush: '同花顺',
+  bomb: '炸弹',
+  fourJokers: '四大天王',
+};
+
+const LABELS_BY_COUNT: Record<number, string[]> = {
+  1: ['单张'],
+  2: ['对子', '单张'],
+  3: ['三张', '对子'],
+  4: ['炸弹', '三张'],
+  5: ['三带二', '顺子', '同花顺', '炸弹'],
+  6: ['三连对', '钢板', '炸弹'],
+};
+
+const SEQUENCE_LENGTH: Partial<Record<PatternType, number>> = { straight: 5, straightFlush: 5, consecutivePairs: 3, plate: 2 };
+
+const BOMB_TYPES: PatternType[] = ['bomb', 'straightFlush', 'fourJokers'];
+
+export function typeLabel(type: PatternType): string {
+  return TYPE_LABEL[type];
+}
+
+export function rankName(rank: string | undefined): string {
+  if (rank === 'JK') return '大王';
+  if (rank === 'jk') return '小王';
+  return rank ?? '';
+}
+
+export function sequenceRanks(pattern: HandPattern): StandardRank[] {
+  const length = SEQUENCE_LENGTH[pattern.type];
+  if (!length || !pattern.sequenceHigh) return [];
+  const high = STANDARD_RANKS.indexOf(pattern.sequenceHigh);
+  const start = high - length + 1;
+  return start < 0 ? ['A', ...STANDARD_RANKS.slice(0, high + 1)] : STANDARD_RANKS.slice(start, high + 1);
+}
+
+export function describePattern(pattern: HandPattern): string {
+  if (pattern.type === 'fourJokers') return '四大天王';
+  const ranks = sequenceRanks(pattern);
+  if (ranks.length > 0) return `${TYPE_LABEL[pattern.type]} ${ranks[0]}–${ranks.at(-1)}`;
+  if (pattern.type === 'tripleWithPair') return `三带二（三张 ${pattern.mainRank}）`;
+  const name = pattern.type === 'bomb' ? `${pattern.cardCount}张炸弹` : TYPE_LABEL[pattern.type];
+  return `${name} ${rankName(pattern.mainRank)}`;
+}
+
+function describeWild(pattern: HandPattern): string {
+  const substitutions = pattern.wildAssignments.filter((item) => !item.natural);
+  if (substitutions.length === 0) return '';
+  return `（逢人配当作 ${substitutions.map((item) => `${SUIT_SYMBOLS[item.asSuit]}${item.asRank}`).join('、')}）`;
+}
+
+function isBombTier(pattern: HandPattern): boolean {
+  return BOMB_TYPES.includes(pattern.type);
+}
+
+function powerOrder(level: string): string {
+  const rest = [...STANDARD_RANKS].reverse().filter((rank) => rank !== level);
+  return ['大王', '小王', `级牌 ${level}`, rest[0], rest[1], '…', rest.at(-2), rest.at(-1)].join(' > ');
+}
+
+/** 用一句话说明两手牌为什么这样比较（a 是“我的/左边”，b 是“桌上的/右边”）。 */
+export function explainComparison(a: HandPattern, b: HandPattern, level: string): string {
+  const result = comparePatterns(a, b, level);
+  if (result === null) return `${describePattern(a)} 和 ${describePattern(b)} 牌型不同，又都不是炸弹，不能互相压。`;
+  if (isBombTier(a) !== isBombTier(b)) return '炸弹（包括同花顺、四大天王）能压任何普通牌型。';
+  if (isBombTier(a)) {
+    if (a.type !== b.type || a.cardCount !== b.cardCount) {
+      return '炸弹从小到大：4张炸弹 < 5张炸弹 < 同花顺 < 6张及以上炸弹（张数多的大）< 四大天王。';
+    }
+    if (a.type === 'straightFlush') return `都是同花顺，比最大的那张：${a.sequenceHigh} 对 ${b.sequenceHigh}（按自然点数，级牌在顺子里不算大）。`;
+    return `张数相同的炸弹比点数：${rankName(a.mainRank)} 对 ${rankName(b.mainRank)}。牌力：${powerOrder(level)}。`;
+  }
+  if (a.sequenceHigh) {
+    return `都是${TYPE_LABEL[a.type]}，比最大的那张：${a.sequenceHigh} 对 ${b.sequenceHigh}（按自然点数，级牌在连续牌型里不算大）。`;
+  }
+  const what = a.type === 'tripleWithPair' ? '三张的点数' : '点数';
+  return `都是${TYPE_LABEL[a.type]}，比${what}：${rankName(a.mainRank)} 对 ${rankName(b.mainRank)}。牌力：${powerOrder(level)}。`;
+}
+
+const MAX_ATTEMPTS = 200;
+
+function attempt<T>(build: () => T | null): T {
+  for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
+    const result = build();
+    if (result) return result;
+  }
+  throw new Error('出题失败：多次尝试仍未得到合格题目');
+}
+
+function deal(rng: Rng, count: number, exclude: Set<string> = new Set()): Card[] {
+  return shuffle(rng, createDeck().filter((card) => !exclude.has(card.id))).slice(0, count);
+}
+
+function group(label: string, play: Play): CardGroup {
+  return { label, cards: play.cards, pattern: play.pattern };
+}
+
+function generateIdentify(seed: number): ChoiceQuiz {
+  const rng = kindRng('identify', seed);
+  const level = randomLevel(rng);
+  return attempt(() => {
+    const hand = deal(rng, 27);
+    const plays = generatePlays(hand, level).filter((play) => play.pattern.type !== 'single');
+    const type = pickOne(rng, [...new Set(plays.map((play) => play.pattern.type))]);
+    const base = pickOne(rng, plays.filter((play) => play.pattern.type === type));
+    let cards = base.cards;
+    if (cards.length >= 4 && rng() < 0.45) {
+      const others = hand.filter((card) => !cards.includes(card));
+      const mutated = [...cards];
+      mutated[Math.floor(rng() * mutated.length)] = pickOne(rng, others);
+      if (classifyHand(mutated, level).valid) return null;
+      cards = mutated;
+    }
+    const result = classifyHand(cards, level);
+    const valid = new Set(result.patterns.map((pattern) => TYPE_LABEL[pattern.type]));
+    const preferred = getPreferredPattern(result.patterns);
+    const correct = preferred ? TYPE_LABEL[preferred.type] : NOT_A_PATTERN;
+    const pool = [...(LABELS_BY_COUNT[cards.length] ?? ['炸弹']), ...shuffle(rng, Object.values(TYPE_LABEL))];
+    const distractors = [...new Set(pool)].filter((label) => label !== correct && !valid.has(label)).slice(0, 2);
+    if (correct !== NOT_A_PATTERN) distractors.push(NOT_A_PATTERN);
+    else distractors.push([...new Set(pool)].find((label) => !distractors.includes(label))!);
+    const options = shuffle(rng, [correct, ...distractors]);
+    let explanation: string;
+    if (preferred) {
+      const guide = PATTERN_GUIDE.find((item) => item.type === preferred.type)?.description ?? '';
+      const others = [...valid].filter((label) => label !== correct);
+      explanation = `这是${describePattern(preferred)}${describeWild(preferred)}。${guide}`
+        + (others.length > 0 ? ` 这几张也能当作${others.join('、')}出，题目问的是最大的牌型。` : '');
+    } else {
+      const guide = PATTERN_GUIDE.find((item) => item.type === base.pattern.type)?.description ?? '';
+      explanation = `这几张凑不成任何牌型。看起来像${TYPE_LABEL[base.pattern.type]}，但${TYPE_LABEL[base.pattern.type]}要求：${guide}`;
+    }
+    return {
+      kind: 'identify',
+      mode: 'choice',
+      seed,
+      level,
+      prompt: '这几张牌是什么牌型？能组成多种时选最大的。',
+      groups: [{ label: '', cards }],
+      options,
+      correctIndex: options.indexOf(correct),
+      explanation,
+    };
+  });
+}
+
+type PairMode = 'same' | 'bomb' | 'different';
+
+function pickPair(rng: Rng, level: string, mode: PairMode): [Play, Play] | null {
+  const plays1 = generatePlays(deal(rng, 27), level);
+  const plays2 = generatePlays(deal(rng, 27), level);
+  const ordinary = (plays: Play[]) => plays.filter((play) => !isBombTier(play.pattern));
+  const bombs = (plays: Play[]) => plays.filter((play) => isBombTier(play.pattern));
+  if (mode === 'same') {
+    const pool = ordinary(plays1);
+    if (pool.length === 0) return null;
+    const a = pickOne(rng, pool);
+    const matches = plays2.filter((play) => play.pattern.type === a.pattern.type && play.pattern.cardCount === a.pattern.cardCount);
+    return matches.length > 0 ? [a, pickOne(rng, matches)] : null;
+  }
+  if (mode === 'bomb') {
+    const pool = bombs(plays1);
+    if (pool.length === 0) return null;
+    const second = rng() < 0.5 ? bombs(plays2) : plays2;
+    return second.length > 0 ? [pickOne(rng, pool), pickOne(rng, second)] : null;
+  }
+  const a = pickOne(rng, ordinary(plays1));
+  const others = ordinary(plays2).filter((play) => play.pattern.type !== a.pattern.type);
+  return others.length > 0 ? [a, pickOne(rng, others)] : null;
+}
+
+function pickMode(rng: Rng, sameWeight: number): PairMode {
+  const roll = rng();
+  if (roll < sameWeight) return 'same';
+  return roll < sameWeight + (1 - sameWeight) / 2 ? 'bomb' : 'different';
+}
+
+const COMPARE_OPTIONS = ['左边大', '右边大', '一样大', '不能比（牌型不同）'];
+
+function generateCompare(seed: number): ChoiceQuiz {
+  const rng = kindRng('compare', seed);
+  const level = randomLevel(rng);
+  const mode = pickMode(rng, 0.55);
+  const [left, right] = attempt(() => pickPair(rng, level, mode));
+  const result = comparePatterns(left.pattern, right.pattern, level);
+  const correctIndex = result === 1 ? 0 : result === -1 ? 1 : result === 0 ? 2 : 3;
+  return {
+    kind: 'compare',
+    mode: 'choice',
+    seed,
+    level,
+    prompt: '这两手牌谁大？',
+    groups: [group('左边', left), group('右边', right)],
+    options: COMPARE_OPTIONS,
+    correctIndex,
+    explanation: `${COMPARE_OPTIONS[correctIndex].replace('（牌型不同）', '')}。${explainComparison(left.pattern, right.pattern, level)}`,
+  };
+}
+
+const BEAT_OPTIONS = ['能压', '压不住'];
+
+function generateBeat(seed: number): ChoiceQuiz {
+  const rng = kindRng('beat', seed);
+  const level = randomLevel(rng);
+  const mode = pickMode(rng, 0.6);
+  const [table, mine] = attempt(() => pickPair(rng, level, mode));
+  const beats = canBeat(mine.pattern, table.pattern, level);
+  const sameButNotHigher = comparePatterns(mine.pattern, table.pattern, level) === 0 ? '一样大也压不住，必须比桌上的大。' : '';
+  return {
+    kind: 'beat',
+    mode: 'choice',
+    seed,
+    level,
+    prompt: '桌上是上家出的牌。我这手能压住吗？',
+    groups: [group('桌上', table), group('我的', mine)],
+    options: BEAT_OPTIONS,
+    correctIndex: beats ? 0 : 1,
+    explanation: `${beats ? '能压' : '压不住'}。${explainComparison(mine.pattern, table.pattern, level)}${sameButNotHigher}`,
+  };
+}
+
+const FIND_TABLE_TYPES: PatternType[] = [
+  'single', 'single', 'single', 'pair', 'pair', 'pair', 'triple', 'triple', 'tripleWithPair', 'straight', 'consecutivePairs', 'plate',
+];
+export const FIND_HAND_SIZE = 12;
+
+function generateFind(seed: number): FindQuiz {
+  const rng = kindRng('find', seed);
+  const level = randomLevel(rng);
+  return attempt(() => {
+    const tablePlays = generatePlays(deal(rng, 27), level);
+    const type = pickOne(rng, FIND_TABLE_TYPES);
+    const candidates = tablePlays.filter((play) => play.pattern.type === type);
+    if (candidates.length === 0) return null;
+    const table = candidates[Math.floor(rng() ** 3 * candidates.length)];
+    const hand = deal(rng, FIND_HAND_SIZE, new Set(table.cards.map((card) => card.id ?? '')));
+    const answers = generatePlays(hand, level, table.pattern);
+    return {
+      kind: 'find',
+      mode: 'find',
+      seed,
+      level,
+      prompt: '桌上是上家出的牌。从手牌里选出能压住它的牌；压不住就点“要不起”。',
+      table: { label: '桌上', cards: table.cards, pattern: table.pattern },
+      hand,
+      answers,
+      explanation: explainFind(table.pattern, answers),
+    };
+  });
+}
+
+function explainFind(table: HandPattern, answers: Play[]): string {
+  if (answers.length === 0) return `这手牌压不住 ${describePattern(table)}，应该点“要不起”。`;
+  const ordinary = answers.filter((play) => !isBombTier(play.pattern));
+  const bombs = answers.filter((play) => isBombTier(play.pattern));
+  const examples = (ordinary.length > 0 ? ordinary : bombs).slice(0, 3).map((play) => describePattern(play.pattern) + describeWild(play.pattern));
+  return `能压住的出法有 ${answers.length} 种，例如：${examples.join('；')}。`
+    + (ordinary.length > 0 && bombs.length > 0 ? ' 用炸弹也能压，但一般先用同牌型的牌。' : '');
+}
+
+export interface FindCheck {
+  correct: boolean;
+  message: string;
+}
+
+/** 判定“找出能压的牌”：selectedIds 为空表示点了“要不起”。 */
+export function checkFind(quiz: FindQuiz, selectedIds: string[]): FindCheck {
+  if (selectedIds.length === 0) {
+    return quiz.answers.length === 0
+      ? { correct: true, message: '对，这手牌压不住。' }
+      : { correct: false, message: `其实压得住。${quiz.explanation}` };
+  }
+  const ids = new Set(selectedIds);
+  const cards = quiz.hand.filter((card) => card.id && ids.has(card.id));
+  const result = classifyHand(cards, quiz.level);
+  if (!result.valid) return { correct: false, message: `选的牌不成牌型。${quiz.explanation}` };
+  const beating = result.patterns.find((pattern) => canBeat(pattern, quiz.table.pattern, quiz.level));
+  if (beating) return { correct: true, message: `对，${describePattern(beating)}${describeWild(beating)} 能压住 ${describePattern(quiz.table.pattern)}。` };
+  const preferred = getPreferredPattern(result.patterns)!;
+  const tie = comparePatterns(preferred, quiz.table.pattern, quiz.level) === 0 ? '一样大也压不住，必须比桌上的大。' : '';
+  return {
+    correct: false,
+    message: `${describePattern(preferred)} 压不住。${explainComparison(preferred, quiz.table.pattern, quiz.level)}${tie} ${quiz.explanation}`,
+  };
+}
+
+const WILD_TARGET_TYPES: PatternType[] = ['tripleWithPair', 'straight', 'consecutivePairs', 'plate', 'straightFlush', 'bomb'];
+
+function generateWild(seed: number): ChoiceQuiz {
+  const rng = kindRng('wild', seed);
+  const level = randomLevel(rng);
+  const deck = createDeck();
+  const wildCards = deck.filter((card) => isWildCard(card, level));
+  return attempt(() => {
+    const wild = pickOne(rng, wildCards);
+    const hand = [wild, ...deal(rng, 15, new Set(wildCards.map((card) => card.id)))];
+    const plays = generatePlays(hand, level).filter((play) =>
+      WILD_TARGET_TYPES.includes(play.pattern.type)
+      && play.pattern.wildAssignments.length === 1
+      && !play.pattern.wildAssignments[0].natural);
+    if (plays.length === 0) return null;
+    const type = pickOne(rng, [...new Set(plays.map((play) => play.pattern.type))]);
+    const play = pickOne(rng, plays.filter((item) => item.pattern.type === type));
+    const answer = play.pattern.wildAssignments[0];
+    const flush = type === 'straightFlush';
+    const works = (asRank: StandardRank, asSuit: Suit) => {
+      const declaration: WildAssignment = {
+        cardId: wild.id,
+        asRank: asRank as GameLevel,
+        asSuit,
+        natural: asRank === level && asSuit === 'hearts',
+      };
+      return classifyHand(play.cards, level, [declaration]).patterns.some((pattern) => pattern.type === type);
+    };
+    const label = (asRank: StandardRank, asSuit: Suit) => (flush ? `${SUIT_SYMBOLS[asSuit]}${asRank}` : asRank);
+    const naturalRanks = play.cards.filter((card) => card.id !== wild.id).map((card) => STANDARD_RANKS.indexOf(card.rank as StandardRank));
+    const distance = (rank: StandardRank) => Math.min(...naturalRanks.map((index) => Math.abs(index - STANDARD_RANKS.indexOf(rank))));
+    const candidates = shuffle(rng, STANDARD_RANKS.flatMap((rank) =>
+      (flush ? SUITS : ['hearts' as Suit]).map((suit) => ({ rank, suit }))));
+    const wrong = candidates
+      .filter(({ rank, suit }) => !works(rank, suit))
+      .sort((x, y) => distance(x.rank) - distance(y.rank));
+    const distractors: string[] = [];
+    for (const item of wrong) {
+      const text = label(item.rank, item.suit);
+      if (!distractors.includes(text)) distractors.push(text);
+      if (distractors.length === 3) break;
+    }
+    const correct = label(answer.asRank, answer.asSuit);
+    const alternatives = candidates
+      .filter(({ rank, suit }) => works(rank, suit))
+      .map(({ rank, suit }) => label(rank, suit))
+      .filter((text, index, all) => text !== correct && all.indexOf(text) === index);
+    const options = shuffle(rng, [correct, ...distractors]);
+    return {
+      kind: 'wild',
+      mode: 'choice',
+      seed,
+      level,
+      prompt: `这手牌里有一张逢人配（带“配”）。配当作哪张牌，才能组成${TYPE_LABEL[type]}？`,
+      groups: [{ label: '', cards: play.cards }],
+      options,
+      correctIndex: options.indexOf(correct),
+      explanation: `配当作 ${correct}，组成 ${describePattern(play.pattern)}。`
+        + (alternatives.length > 0 ? `当作 ${alternatives.join('、')} 也可以，但选项里只有 ${correct}。` : '')
+        + '逢人配可以替代任何一张非王的牌（包括 2），不能当大小王。',
+    };
+  });
+}
+
+const GENERATORS: Record<QuizKind, (seed: number) => Quiz> = {
+  identify: generateIdentify,
+  compare: generateCompare,
+  beat: generateBeat,
+  find: generateFind,
+  wild: generateWild,
+};
+
+export function generateQuiz(kind: QuizKind, seed: number): Quiz {
+  return GENERATORS[kind](seed);
+}
+
+function kindRng(kind: QuizKind, seed: number): Rng {
+  return createRng(Math.imul(seed, 0x9e3779b1) + QUIZ_KINDS.indexOf(kind) * 0x85ebca6b);
+}
+
+function faces(cards: Card[]): string {
+  return cards.map((card) => `${card.rank}${card.suit ?? ''}`).sort().join(',');
+}
+
+/** 内容相同的题目签名相同，用于跨课去重。 */
+export function quizSignature(quiz: Quiz): string {
+  const parts = quiz.mode === 'find'
+    ? [faces(quiz.table.cards), faces(quiz.hand)]
+    : quiz.groups.map((item) => faces(item.cards));
+  return `${quiz.kind}|${quiz.level}|${parts.join('/')}`;
+}

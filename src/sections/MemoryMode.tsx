@@ -7,18 +7,21 @@ import { pickNextProblemId } from '@/lib/problemRotation';
 interface MemoryModeProps {
   levelKey: string;
   onBack: () => void;
+  /** 每日训练指定的题目；答完后显示“继续”并回调 onFinish。 */
+  problemId?: string;
+  onFinish?: (correct: boolean) => void;
 }
 
-function getNextProblem(levelKey: string) {
+function getNextProblem(levelKey: string, fixedId?: string) {
   const cfg = getLevelConfig(levelKey);
   const pool = getAvailableProblemIds(cfg?.problemIds || [], loadProgress());
-  const pid = pickNextProblemId(levelKey, pool);
+  const pid = fixedId ?? pickNextProblemId(levelKey, pool);
   return (pid && getProblemById(memoryProblems, pid)) || memoryProblems[0];
 }
 
-export function MemoryMode({ levelKey, onBack }: MemoryModeProps) {
+export function MemoryMode({ levelKey, onBack, problemId, onFinish }: MemoryModeProps) {
   const levelConfig = getLevelConfig(levelKey);
-  const [problem, setProblem] = useState(() => getNextProblem(levelKey));
+  const [problem, setProblem] = useState(() => getNextProblem(levelKey, problemId));
   const [selected, setSelected] = useState<number | null>(null);
   const [phase, setPhase] = useState<'answering' | 'submitted'>('answering');
   const [progress, setProgress] = useState(loadProgress);
@@ -53,7 +56,7 @@ export function MemoryMode({ levelKey, onBack }: MemoryModeProps) {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
-        <button onClick={onBack} className="p-2 rounded-lg bg-white/10 hover:bg-white/20 transition-colors shrink-0">
+        <button type="button" onClick={onBack} aria-label={onFinish ? '暂停，回到首页' : '返回训练中心'} className="min-h-11 min-w-11 p-2 rounded-lg bg-white/10 hover:bg-white/20 transition-colors shrink-0">
           <ArrowLeft className="w-5 h-5" />
         </button>
         <div className="min-w-0">
@@ -132,10 +135,16 @@ export function MemoryMode({ levelKey, onBack }: MemoryModeProps) {
             </div>
             <p className="text-sm text-gray-300 leading-relaxed">{problem.explanation}</p>
           </div>
-          <button onClick={reset} className="w-full py-3 rounded-xl bg-white/10 text-white font-medium flex items-center justify-center gap-2">
-            <RotateCcw className="w-4 h-4" />
-            再来一题
-          </button>
+          {onFinish ? (
+            <button type="button" onClick={() => onFinish(selected === problem.correctIndex)} className="min-h-11 w-full rounded-xl bg-white/10 py-3 font-medium text-white">
+              继续今天的训练
+            </button>
+          ) : (
+            <button onClick={reset} className="w-full py-3 rounded-xl bg-white/10 text-white font-medium flex items-center justify-center gap-2">
+              <RotateCcw className="w-4 h-4" />
+              再来一题
+            </button>
+          )}
         </div>
       )}
     </div>

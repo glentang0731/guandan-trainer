@@ -1,7 +1,8 @@
 import type { UserStats, AttemptRecord, UserProgress, ProblemType } from '@/types/guandan';
+import type { TrainingData } from '@/types/training';
 
 export const DATA_KEY = 'guandan_trainer_data';
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 const LEGACY_KEYS = ['guandan_stats_v1', 'guandan_progress_v1', 'guandan_drafts_v1'];
 
 export interface StoredData {
@@ -10,6 +11,13 @@ export interface StoredData {
   stats: UserStats;
   progress: UserProgress;
   drafts: Record<string, unknown>;
+  training: TrainingData;
+}
+
+type StoredPatch = Partial<Pick<StoredData, 'stats' | 'progress' | 'drafts' | 'training'>>;
+
+export function defaultTrainingData(): TrainingData {
+  return { lessonsDone: [], abilities: {}, reviewQueue: [], recentSignatures: [], sessionCount: 0, session: null };
 }
 
 export function getLocalDateKey(date: Date): string {
@@ -24,13 +32,14 @@ function readData(): Partial<StoredData> {
     const raw = localStorage.getItem(DATA_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Partial<StoredData>;
+    if (parsed?.schemaVersion === 1) return { ...parsed, schemaVersion: SCHEMA_VERSION, training: defaultTrainingData() };
     return parsed?.schemaVersion === SCHEMA_VERSION ? parsed : {};
   } catch {
     return {};
   }
 }
 
-function writeData(patch: Partial<Pick<StoredData, 'stats' | 'progress' | 'drafts'>>): void {
+function writeData(patch: StoredPatch): void {
   const current = readData();
   const next: StoredData = {
     schemaVersion: SCHEMA_VERSION,
@@ -38,8 +47,17 @@ function writeData(patch: Partial<Pick<StoredData, 'stats' | 'progress' | 'draft
     stats: patch.stats ?? current.stats ?? getDefaultStats(),
     progress: patch.progress ?? current.progress ?? getDefaultProgress(),
     drafts: patch.drafts ?? current.drafts ?? {},
+    training: patch.training ?? current.training ?? defaultTrainingData(),
   };
   localStorage.setItem(DATA_KEY, JSON.stringify(next));
+}
+
+export function loadTraining(): TrainingData {
+  return { ...defaultTrainingData(), ...readData().training };
+}
+
+export function saveTraining(training: TrainingData): void {
+  writeData({ training });
 }
 
 export function clearTrainingData(): void {
@@ -116,6 +134,21 @@ export function recordAttempt(record: AttemptRecord) {
     if (record.correct) stats.decisionStats.correct += 1;
   }
 
+  markActiveToday(stats);
+  saveStats(stats);
+  return stats;
+}
+
+/** 快速判断题只计入总数和连续天数，不写入理牌/记牌的答题历史。 */
+export function recordQuizAnswer(correct: boolean) {
+  const stats = loadStats();
+  stats.totalAttempts += 1;
+  if (correct) stats.correctAttempts += 1;
+  markActiveToday(stats);
+  saveStats(stats);
+}
+
+function markActiveToday(stats: UserStats): void {
   const now = new Date();
   const today = getLocalDateKey(now);
   const yesterday = getLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
@@ -128,9 +161,6 @@ export function recordAttempt(record: AttemptRecord) {
     stats.streakDays = 1;
     stats.lastActiveDate = today;
   }
-
-  saveStats(stats);
-  return stats;
 }
 
 export function updateProblemProgress(

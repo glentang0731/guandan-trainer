@@ -1,0 +1,276 @@
+import { generateQuiz, QUIZ_KIND_NAMES, quizSignature } from '@/domain/quiz';
+import type { QuizKind } from '@/domain/quiz';
+import { createRng, shuffle } from '@/domain/random';
+import { getLesson, LESSON_ORDER } from '@/data/lessons';
+import type { LessonId } from '@/data/lessons';
+import { getLocalDateKey, LEVEL_CONFIGS, loadProgress, loadTraining, saveTraining } from '@/lib/storage';
+import type { ProblemType, UserProgress } from '@/types/guandan';
+import type {
+  AbilityKey,
+  AbilityStats,
+  ItemResult,
+  PlannedItem,
+  QuizRef,
+  SegmentKey,
+  SessionState,
+  TrainingData,
+} from '@/types/training';
+
+/** 某类题第一次出现前必须先学完的短课。 */
+export const KIND_PREREQUISITES: Record<QuizKind, LessonId[]> = {
+  identify: ['basic', 'sequence', 'bombs'],
+  compare: ['power', 'basic', 'sequence', 'bombs', 'follow'],
+  beat: ['power', 'basic', 'sequence', 'bombs', 'follow'],
+  find: ['power', 'basic', 'sequence', 'bombs', 'follow'],
+  wild: ['wild'],
+};
+
+export const ABILITY_NAMES: Record<AbilityKey, string> = { ...QUIZ_KIND_NAMES, arrange: '理牌', memory: '记牌' };
+
+export const SEGMENT_NAMES: Record<SegmentKey, string> = {
+  lesson: '短课',
+  warmup: '热身',
+  special: '专项',
+  practice: '实战练习',
+};
+
+const WARMUP_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wild'];
+export const SESSION_SIZES = {
+  full: { warmup: 16, practice: 6 },
+  short: { warmup: 10, practice: 0 },
+} as const;
+const FIRST_SESSION_LESSONS = 5;
+const LATER_SESSION_LESSONS = 1;
+const REVIEW_LIMIT = 5;
+const REVIEW_QUEUE_LIMIT = 30;
+const RECENT_LIMIT = 600;
+const MAX_COUNTED_MS = 120_000;
+
+export function unlockedKinds(lessonsDone: readonly LessonId[]): QuizKind[] {
+  return (Object.keys(KIND_PREREQUISITES) as QuizKind[])
+    .filter((kind) => KIND_PREREQUISITES[kind].every((lesson) => lessonsDone.includes(lesson)));
+}
+
+export function abilityAccuracy(stats: AbilityStats | undefined): number | null {
+  if (!stats || stats.recent.length === 0) return null;
+  return stats.recent.reduce((sum, value) => sum + value, 0) / stats.recent.length;
+}
+
+function isWeak(stats: AbilityStats | undefined): boolean {
+  const accuracy = abilityAccuracy(stats);
+  return accuracy !== null && (stats?.recent.length ?? 0) >= 5 && accuracy < 0.7;
+}
+
+/** 入门固定题：先出没通过的，都通过了就出最久没练的。 */
+function pickIntroProblems(type: ProblemType, progress: UserProgress, count: number): string[] {
+  const ids = LEVEL_CONFIGS.filter((level) => level.type === type).flatMap((level) => level.problemIds);
+  const passed = (id: string) => ['passed', 'mastered'].includes(progress.problemMap[id]?.status ?? '');
+  const lastAttempt = (id: string) => progress.problemMap[id]?.lastAttemptAt ?? 0;
+  const ordered = [...ids.filter((id) => !passed(id)), ...ids.filter(passed).sort((a, b) => lastAttempt(a) - lastAttempt(b))];
+  return ordered.slice(0, count);
+}
+
+export function levelKeyForProblem(problemId: string): string {
+  return LEVEL_CONFIGS.find((level) => level.problemIds.includes(problemId))?.id ?? '';
+}
+
+export interface PlanOptions {
+  date: string;
+  short: boolean;
+  seedBase: number;
+  now: number;
+  progress: UserProgress;
+}
+
+export function planSession(data: TrainingData, options: PlanOptions): TrainingData {
+  const rng = createRng(options.seedBase);
+  const sizes = options.short ? SESSION_SIZES.short : SESSION_SIZES.full;
+  const pendingLessons = LESSON_ORDER.filter((id) => !data.lessonsDone.includes(id));
+  const newLessons = pendingLessons.slice(0, data.sessionCount === 0 ? FIRST_SESSION_LESSONS : LATER_SESSION_LESSONS);
+  const kinds = unlockedKinds([...data.lessonsDone, ...newLessons]);
+  const items: PlannedItem[] = newLessons.map((lessonId) => ({ segment: 'lesson', item: { type: 'lesson', lessonId } }));
+
+  const used = new Set(data.recentSignatures);
+  const newSignatures: string[] = [];
+  let counter = 0;
+  const freshSeed = (kind: QuizKind): number => {
+    let seed = 0;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      seed = (options.seedBase + Math.imul(counter += 1, 0x9e3779b1)) >>> 0;
+      const signature = quizSignature(generateQuiz(kind, seed));
+      if (!used.has(signature)) {
+        used.add(signature);
+        newSignatures.push(signature);
+        break;
+      }
+    }
+    return seed;
+  };
+
+  const reviews = data.reviewQueue.filter((ref) => kinds.includes(ref.kind)).slice(0, REVIEW_LIMIT);
+  for (const ref of reviews) items.push({ segment: 'warmup', item: { type: 'quiz', kind: ref.kind, seed: ref.seed, review: true } });
+  const warmupKinds = WARMUP_KINDS.filter((kind) => kinds.includes(kind));
+  const weighted = warmupKinds.flatMap((kind) => (isWeak(data.abilities[kind]) ? [kind, kind] : [kind]));
+  let cycle: QuizKind[] = [];
+  for (let i = reviews.length; i < sizes.warmup && weighted.length > 0; i += 1) {
+    if (cycle.length === 0) cycle = shuffle(rng, weighted);
+    const kind = cycle.pop()!;
+    items.push({ segment: 'warmup', item: { type: 'quiz', kind, seed: freshSeed(kind) } });
+  }
+
+  if (data.sessionCount % 2 === 0) {
+    for (const problemId of pickIntroProblems('arrange', options.progress, 1)) {
+      items.push({ segment: 'special', item: { type: 'arrange', problemId } });
+    }
+  } else {
+    for (const problemId of pickIntroProblems('memory', options.progress, 2)) {
+      items.push({ segment: 'special', item: { type: 'memory', problemId } });
+    }
+  }
+
+  if (kinds.includes('find')) {
+    for (let i = 0; i < sizes.practice; i += 1) items.push({ segment: 'practice', item: { type: 'quiz', kind: 'find', seed: freshSeed('find') } });
+  }
+
+  const session: SessionState = {
+    id: `${options.date}-${options.seedBase}`,
+    date: options.date,
+    short: options.short,
+    items,
+    index: 0,
+    results: [],
+    startedAt: options.now,
+  };
+  return {
+    ...data,
+    sessionCount: data.sessionCount + 1,
+    session,
+    recentSignatures: [...data.recentSignatures, ...newSignatures].slice(-RECENT_LIMIT),
+  };
+}
+
+/** 排一节新课并存到本机（未完成的旧课被替换，错题复习队列保留）。 */
+export function startNewSession(short: boolean): void {
+  const now = Date.now();
+  const seedBase = (now ^ Math.floor(Math.random() * 2 ** 32)) >>> 0;
+  saveTraining(planSession(loadTraining(), { date: getLocalDateKey(new Date(now)), short, seedBase, now, progress: loadProgress() }));
+}
+
+export function isSessionActive(session: SessionState | null): boolean {
+  return !!session && session.index < session.items.length;
+}
+
+function updateAbility(stats: AbilityStats | undefined, correct: boolean, ms: number): AbilityStats {
+  const base = stats ?? { attempts: 0, correct: 0, totalMs: 0, recent: [] };
+  return {
+    attempts: base.attempts + 1,
+    correct: base.correct + (correct ? 1 : 0),
+    totalMs: base.totalMs + Math.min(ms, MAX_COUNTED_MS),
+    recent: [...base.recent, correct ? 1 : 0].slice(-20),
+  };
+}
+
+function sameRef(a: QuizRef, b: QuizRef): boolean {
+  return a.kind === b.kind && a.seed === b.seed;
+}
+
+/** 记录当前这一项的结果并前进到下一项。 */
+export function recordItemResult(data: TrainingData, result: ItemResult, now: number): TrainingData {
+  const session = data.session;
+  if (!session || session.index >= session.items.length) return data;
+  const { item } = session.items[session.index];
+  const index = session.index + 1;
+  const next: TrainingData = {
+    ...data,
+    session: {
+      ...session,
+      index,
+      results: [...session.results, result],
+      finishedAt: index >= session.items.length ? now : undefined,
+    },
+  };
+  if (item.type === 'lesson') {
+    if (!next.lessonsDone.includes(item.lessonId)) next.lessonsDone = [...next.lessonsDone, item.lessonId];
+    return next;
+  }
+  const correct = result.correct === true;
+  const ability: AbilityKey = item.type === 'quiz' ? item.kind : item.type;
+  next.abilities = { ...next.abilities, [ability]: updateAbility(next.abilities[ability], correct, result.ms) };
+  if (item.type === 'quiz') {
+    const ref = { kind: item.kind, seed: item.seed };
+    const queued = next.reviewQueue.some((entry) => sameRef(entry, ref));
+    if (!correct && !queued) next.reviewQueue = [...next.reviewQueue, ref].slice(-REVIEW_QUEUE_LIMIT);
+    if (correct && queued) next.reviewQueue = next.reviewQueue.filter((entry) => !sameRef(entry, ref));
+  }
+  return next;
+}
+
+export interface SegmentProgress {
+  segment: SegmentKey;
+  done: number;
+  total: number;
+}
+
+export function segmentProgress(session: SessionState): SegmentProgress[] {
+  const result: SegmentProgress[] = [];
+  session.items.forEach((planned, index) => {
+    let entry = result.find((item) => item.segment === planned.segment);
+    if (!entry) result.push(entry = { segment: planned.segment, done: 0, total: 0 });
+    entry.total += 1;
+    if (index < session.index) entry.done += 1;
+  });
+  return result;
+}
+
+export interface AbilityLine {
+  key: AbilityKey;
+  name: string;
+  answered: number;
+  correct: number;
+}
+
+export interface SessionSummary {
+  answered: number;
+  correct: number;
+  totalMs: number;
+  lessons: string[];
+  byAbility: AbilityLine[];
+  weakest: AbilityLine | null;
+  tomorrow: string;
+}
+
+export function summarizeSession(session: SessionState, lessonsDone: readonly LessonId[]): SessionSummary {
+  const byAbility = new Map<AbilityKey, AbilityLine>();
+  const lessons: string[] = [];
+  let totalMs = 0;
+  session.results.forEach((result, index) => {
+    const { item } = session.items[index];
+    totalMs += Math.min(result.ms, MAX_COUNTED_MS);
+    if (item.type === 'lesson') {
+      lessons.push(getLesson(item.lessonId).title);
+      return;
+    }
+    const key: AbilityKey = item.type === 'quiz' ? item.kind : item.type;
+    const line = byAbility.get(key) ?? { key, name: ABILITY_NAMES[key], answered: 0, correct: 0 };
+    line.answered += 1;
+    if (result.correct) line.correct += 1;
+    byAbility.set(key, line);
+  });
+  const lines = [...byAbility.values()];
+  const candidates = lines.filter((line) => line.answered >= 2 && line.correct / line.answered < 0.9);
+  const weakest = candidates.sort((a, b) => a.correct / a.answered - b.correct / b.answered)[0] ?? null;
+  const nextLesson = LESSON_ORDER.find((id) => !lessonsDone.includes(id));
+  const tomorrow = [
+    weakest ? `明天先多练「${weakest.name}」，今天答错的题会再出现。` : '今天答得都挺稳，明天继续保持。',
+    nextLesson ? `下一节新课：${getLesson(nextLesson).title}。` : '',
+  ].join('');
+  return {
+    answered: lines.reduce((sum, line) => sum + line.answered, 0),
+    correct: lines.reduce((sum, line) => sum + line.correct, 0),
+    totalMs,
+    lessons,
+    byAbility: lines,
+    weakest,
+    tomorrow,
+  };
+}

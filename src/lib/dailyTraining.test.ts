@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { generateQuiz, quizSignature } from '@/domain/quiz';
+import type { TrainingData } from '@/types/training';
+import { planSession, recordItemResult, segmentProgress, summarizeSession, unlockedKinds } from './dailyTraining';
+import { defaultTrainingData, getDefaultProgress, loadTraining, saveTraining } from './storage';
+
+const progress = getDefaultProgress();
+const plan = (data: TrainingData, seedBase: number, short = false) =>
+  planSession(data, { date: '2026-11-30', short, seedBase, now: 1000, progress });
+
+function finish(data: TrainingData, answer: (index: number) => boolean = () => true): TrainingData {
+  let next = data;
+  while (next.session && next.session.index < next.session.items.length) {
+    const { item } = next.session.items[next.session.index];
+    next = recordItemResult(next, { correct: item.type === 'lesson' ? null : answer(next.session.index), ms: 4000 }, 2000);
+  }
+  return next;
+}
+
+const values = new Map<string, string>();
+beforeEach(() => {
+  values.clear();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('每日训练排课', () => {
+  it('第一节课：先上 5 节短课，再热身 16 题、理牌 1 题、找能压的牌 6 题', () => {
+    const session = plan(defaultTrainingData(), 1).session!;
+    expect(segmentProgress(session)).toEqual([
+      { segment: 'lesson', done: 0, total: 5 },
+      { segment: 'warmup', done: 0, total: 16 },
+      { segment: 'special', done: 0, total: 1 },
+      { segment: 'practice', done: 0, total: 6 },
+    ]);
+    const kinds = new Set(session.items.flatMap(({ item }) => (item.type === 'quiz' ? [item.kind] : [])));
+    expect([...kinds].sort()).toEqual(['beat', 'compare', 'find', 'identify']);
+    expect(session.items.some(({ item }) => item.type === 'arrange')).toBe(true);
+  });
+
+  it('每类题在对应短课学完之后才出现', () => {
+    expect(unlockedKinds([])).toEqual([]);
+    expect(unlockedKinds(['basic', 'sequence', 'bombs'])).toEqual(['identify']);
+    const second = plan(finish(plan(defaultTrainingData(), 1)), 2);
+    const lessons = second.session!.items.filter(({ item }) => item.type === 'lesson');
+    expect(lessons).toEqual([{ segment: 'lesson', item: { type: 'lesson', lessonId: 'wild' } }]);
+    expect(second.session!.items.some(({ item }) => item.type === 'quiz' && item.kind === 'wild')).toBe(true);
+    expect(second.session!.items.filter(({ item }) => item.type === 'memory')).toHaveLength(2);
+  });
+
+  it('连续开三节课，题目不重复', () => {
+    let data = defaultTrainingData();
+    const signatures: string[] = [];
+    for (let day = 0; day < 3; day += 1) {
+      data = plan(data, 100 + day);
+      for (const { item } of data.session!.items) {
+        if (item.type === 'quiz') signatures.push(quizSignature(generateQuiz(item.kind, item.seed)));
+      }
+      data = finish(data);
+    }
+    expect(signatures.length).toBeGreaterThan(60);
+    expect(new Set(signatures).size).toBe(signatures.length);
+  });
+
+  it('只练 10 分钟：热身 10 题加一个专项，没有实战练习', () => {
+    const data = finish(plan(defaultTrainingData(), 1));
+    const segments = segmentProgress(plan(data, 2, true).session!).map((item) => [item.segment, item.total]);
+    expect(segments).toEqual([['lesson', 1], ['warmup', 10], ['special', 2]]);
+  });
+
+  it('答错的题下一节课优先复习；复习答对后移出复习队列', () => {
+    let data = plan(defaultTrainingData(), 1);
+    const firstQuiz = data.session!.items.findIndex(({ item }) => item.type === 'quiz');
+    data = finish(data, (index) => index !== firstQuiz);
+    const wrong = data.session!.items[firstQuiz].item;
+    expect(data.reviewQueue).toEqual([{ kind: (wrong as { kind: string }).kind, seed: (wrong as { seed: number }).seed }]);
+    data = plan(data, 2);
+    const firstWarmup = data.session!.items.find(({ segment }) => segment === 'warmup')!.item;
+    expect(firstWarmup).toEqual({ ...wrong, review: true });
+    data = finish(data);
+    expect(data.reviewQueue).toEqual([]);
+  });
+
+  it('中途关掉再打开，从断开的那一题继续，题目一模一样', () => {
+    let data = plan(defaultTrainingData(), 7);
+    for (let i = 0; i < 8; i += 1) data = recordItemResult(data, { correct: i < 5 ? null : true, ms: 3000 }, 5000);
+    saveTraining(data);
+    const reopened = loadTraining();
+    expect(reopened.session!.index).toBe(8);
+    const before = data.session!.items[8].item;
+    const after = reopened.session!.items[8].item;
+    expect(after).toEqual(before);
+    if (after.type === 'quiz' && before.type === 'quiz') {
+      expect(generateQuiz(after.kind, after.seed)).toEqual(generateQuiz(before.kind, before.seed));
+    }
+    expect(reopened.lessonsDone).toHaveLength(5);
+  });
+
+  it('薄弱的题型在下一节热身里加量，小结指出最弱项', () => {
+    let data = plan(defaultTrainingData(), 3);
+    data = finish(data, (index) => {
+      const { item } = data.session!.items[index];
+      return !(item.type === 'quiz' && item.kind === 'compare');
+    });
+    const summary = summarizeSession(data.session!, data.lessonsDone);
+    expect(summary.weakest?.key).toBe('compare');
+    expect(summary.tomorrow).toContain('比大小');
+    expect(summary.lessons).toHaveLength(5);
+    const next = plan({ ...data, reviewQueue: [] }, 4).session!;
+    const warmup = next.items.filter(({ segment }) => segment === 'warmup').map(({ item }) => (item.type === 'quiz' ? item.kind : ''));
+    const compareCount = warmup.filter((kind) => kind === 'compare').length;
+    expect(compareCount).toBeGreaterThan(warmup.filter((kind) => kind === 'identify').length);
+  });
+});

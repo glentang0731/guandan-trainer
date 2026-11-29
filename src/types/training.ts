@@ -1,0 +1,56 @@
+import type { QuizKind } from '@/domain/quiz';
+import type { LessonId } from '@/data/lessons';
+
+export type AbilityKey = QuizKind | 'arrange' | 'memory';
+
+export interface AbilityStats {
+  attempts: number;
+  correct: number;
+  totalMs: number;
+  /** 最近 20 次，1 为答对。 */
+  recent: number[];
+}
+
+export interface QuizRef {
+  kind: QuizKind;
+  seed: number;
+}
+
+export type SessionItem =
+  | { type: 'lesson'; lessonId: LessonId }
+  | { type: 'quiz'; kind: QuizKind; seed: number; review?: boolean }
+  | { type: 'arrange'; problemId: string }
+  | { type: 'memory'; problemId: string };
+
+export type SegmentKey = 'lesson' | 'warmup' | 'special' | 'practice';
+
+export interface PlannedItem {
+  segment: SegmentKey;
+  item: SessionItem;
+}
+
+export interface ItemResult {
+  /** 课程没有对错，记为 null。 */
+  correct: boolean | null;
+  ms: number;
+}
+
+export interface SessionState {
+  id: string;
+  date: string;
+  short: boolean;
+  items: PlannedItem[];
+  index: number;
+  results: ItemResult[];
+  startedAt: number;
+  finishedAt?: number;
+}
+
+export interface TrainingData {
+  lessonsDone: LessonId[];
+  abilities: Partial<Record<AbilityKey, AbilityStats>>;
+  reviewQueue: QuizRef[];
+  recentSignatures: string[];
+  sessionCount: number;
+  session: SessionState | null;
+}
