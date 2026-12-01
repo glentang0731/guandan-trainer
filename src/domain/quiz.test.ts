@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { canBeat, classifyHand, comparePatterns, getPreferredPattern, isWildCard } from './guandanRules';
 import type { HandPattern } from './guandanRules';
-import { checkFind, generateQuiz, NOT_A_PATTERN, quizSignature, typeLabel } from './quiz';
-import type { ChoiceQuiz, FindQuiz, QuizKind } from './quiz';
+import { checkFind, FIND_HAND_SIZE, generateQuiz, NOT_A_PATTERN, QUIZ_TIERS, quizSignature, trickiness, typeLabel } from './quiz';
+import type { ChoiceQuiz, FindQuiz, QuizKind, QuizTier } from './quiz';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { Card, Suit } from '@/types/guandan';
 
 const COUNT = 1000;
 
-function each<T>(kind: QuizKind, check: (quiz: T) => void) {
+function each<T>(kind: QuizKind, tier: QuizTier, check: (quiz: T) => void, count = COUNT) {
   const signatures = new Set<string>();
-  for (let seed = 1; seed <= COUNT; seed += 1) {
-    const quiz = generateQuiz(kind, seed);
+  for (let seed = 1; seed <= count; seed += 1) {
+    const quiz = generateQuiz(kind, seed, tier);
+    expect(quiz.tier).toBe(tier);
     check(quiz as T);
     signatures.add(quizSignature(quiz));
   }
@@ -33,22 +34,35 @@ function expectWellFormed(quiz: ChoiceQuiz) {
   expect(quiz.explanation.length).toBeGreaterThan(5);
 }
 
-describe('快速判断题（每种 1000 道，逐道由规则引擎复核）', () => {
-  it('同一个种子总是出同一道题', () => {
-    for (const kind of ['identify', 'compare', 'beat', 'find', 'wild'] as QuizKind[]) {
-      for (const seed of [1, 42, 999]) {
-        expect(JSON.stringify(generateQuiz(kind, seed))).toBe(JSON.stringify(generateQuiz(kind, seed)));
+const WILD_TARGETS: Record<string, string> = {
+  三带二: 'tripleWithPair', 顺子: 'straight', 三连对: 'consecutivePairs', 钢板: 'plate', 同花顺: 'straightFlush', 炸弹: 'bomb',
+};
+
+/** 穷举子集太慢，张数多的难度只抽查前几道。 */
+const EXHAUSTIVE_FIND: Record<QuizTier, number> = { 1: 150, 2: 30, 3: 8 };
+
+describe('快速判断题：同种子同题', () => {
+  it('同一个种子、同一难度总是出同一道题；不同题型、不同难度互不相同', () => {
+    for (const tier of QUIZ_TIERS) {
+      for (const kind of ['identify', 'compare', 'beat', 'find', 'wild'] as QuizKind[]) {
+        for (const seed of [1, 42, 999]) {
+          expect(JSON.stringify(generateQuiz(kind, seed, tier))).toBe(JSON.stringify(generateQuiz(kind, seed, tier)));
+        }
       }
     }
     const strip = (signature: string) => signature.slice(signature.indexOf('|'));
     for (let seed = 1; seed <= 50; seed += 1) {
       expect(strip(quizSignature(generateQuiz('compare', seed)))).not.toBe(strip(quizSignature(generateQuiz('beat', seed))));
+      expect(quizSignature(generateQuiz('identify', seed, 1))).not.toBe(quizSignature(generateQuiz('identify', seed, 3)));
     }
+    expect(generateQuiz('wild', 7)).toEqual(generateQuiz('wild', 7, 1));
   });
+});
 
+describe.each(QUIZ_TIERS)('快速判断题（难度 %i，每种 1000 道，逐道由规则引擎复核）', (tier) => {
   it('认牌型：正确选项就是引擎判出的最大牌型，其余选项都不成立', () => {
     let illegal = 0;
-    const signatures = each<ChoiceQuiz>('identify', (quiz) => {
+    const signatures = each<ChoiceQuiz>('identify', tier, (quiz) => {
       expectWellFormed(quiz);
       const result = classifyHand(quiz.groups[0].cards, quiz.level);
       const valid = new Set(result.patterns.map((pattern) => typeLabel(pattern.type)));
@@ -61,13 +75,13 @@ describe('快速判断题（每种 1000 道，逐道由规则引擎复核）', (
       });
     });
     expect(illegal).toBeGreaterThan(COUNT * 0.2);
-    expect(illegal).toBeLessThan(COUNT * 0.5);
+    expect(illegal).toBeLessThan(COUNT * 0.6);
     expect(signatures.size).toBeGreaterThan(COUNT * 0.95);
   }, 60_000);
 
   it('比大小：答案与 comparePatterns 一致，四种结论都出现', () => {
     const answers = new Set<number>();
-    each<ChoiceQuiz>('compare', (quiz) => {
+    each<ChoiceQuiz>('compare', tier, (quiz) => {
       expectWellFormed(quiz);
       const [left, right] = quiz.groups.map((group) => recheck(group.cards, group.pattern!, quiz.level));
       const result = comparePatterns(left, right, quiz.level);
@@ -79,7 +93,7 @@ describe('快速判断题（每种 1000 道，逐道由规则引擎复核）', (
 
   it('能不能压：答案与 canBeat 一致，两种结论都常见', () => {
     let yes = 0;
-    each<ChoiceQuiz>('beat', (quiz) => {
+    each<ChoiceQuiz>('beat', tier, (quiz) => {
       expectWellFormed(quiz);
       const [table, mine] = quiz.groups.map((group) => recheck(group.cards, group.pattern!, quiz.level));
       const beats = canBeat(mine, table, quiz.level);
@@ -92,8 +106,10 @@ describe('快速判断题（每种 1000 道，逐道由规则引擎复核）', (
 
   it('找出能压的牌：每个参考答案都能压，判定函数接受它们，“要不起”只在确实压不住时算对', () => {
     let passes = 0;
-    each<FindQuiz>('find', (quiz) => {
+    each<FindQuiz>('find', tier, (quiz) => {
+      expect(quiz.hand).toHaveLength(FIND_HAND_SIZE[tier]);
       const handIds = new Set(quiz.hand.map((card) => card.id));
+      expect(handIds.size).toBe(quiz.hand.length);
       expect(quiz.table.cards.some((card) => handIds.has(card.id))).toBe(false);
       recheck(quiz.table.cards, quiz.table.pattern, quiz.level);
       for (const answer of quiz.answers) {
@@ -104,13 +120,13 @@ describe('快速判断题（每种 1000 道，逐道由规则引擎复核）', (
       expect(checkFind(quiz, []).correct).toBe(quiz.answers.length === 0);
       if (quiz.answers.length === 0) passes += 1;
     });
-    expect(passes).toBeGreaterThan(COUNT * 0.1);
-    expect(passes).toBeLessThan(COUNT * 0.4);
+    expect(passes).toBeGreaterThan(COUNT * 0.08);
+    expect(passes).toBeLessThan(COUNT * 0.45);
   }, 60_000);
 
-  it('找出能压的牌：前 150 道与“穷举全部子集”核对“要不起”是否正确', () => {
-    for (let seed = 1; seed <= 150; seed += 1) {
-      const quiz = generateQuiz('find', seed) as FindQuiz;
+  it('找出能压的牌：与“穷举全部子集”核对“要不起”是否正确', () => {
+    for (let seed = 1; seed <= EXHAUSTIVE_FIND[tier]; seed += 1) {
+      const quiz = generateQuiz('find', seed, tier) as FindQuiz;
       let anyBeats = false;
       for (let mask = 1; mask < 1 << quiz.hand.length && !anyBeats; mask += 1) {
         const subset = quiz.hand.filter((_, index) => mask & (1 << index));
@@ -118,17 +134,15 @@ describe('快速判断题（每种 1000 道，逐道由规则引擎复核）', (
       }
       expect(quiz.answers.length > 0, `seed ${seed}`).toBe(anyBeats);
     }
-  }, 60_000);
+  }, 120_000);
 
   it('逢人配怎么用：只有正确选项能组成题目要求的牌型', () => {
-    each<ChoiceQuiz>('wild', (quiz) => {
+    each<ChoiceQuiz>('wild', tier, (quiz) => {
       expectWellFormed(quiz);
       const cards = quiz.groups[0].cards;
       const wild = cards.filter((card) => isWildCard(card, quiz.level));
       expect(wild).toHaveLength(1);
-      const target = Object.entries({
-        三带二: 'tripleWithPair', 顺子: 'straight', 三连对: 'consecutivePairs', 钢板: 'plate', 同花顺: 'straightFlush', 炸弹: 'bomb',
-      }).find(([label]) => quiz.prompt.includes(`组成${label}`))![1];
+      const target = Object.entries(WILD_TARGETS).find(([label]) => quiz.prompt.includes(`组成${label}`))![1];
       quiz.options.forEach((option, index) => {
         const suitSymbol = Object.entries(SUIT_SYMBOLS).find(([, symbol]) => option.startsWith(symbol));
         const asSuit = (suitSymbol?.[0] ?? 'hearts') as Suit;
@@ -139,5 +153,45 @@ describe('快速判断题（每种 1000 道，逐道由规则引擎复核）', (
         expect(works, `${quiz.seed} ${option}`).toBe(index === quiz.correctIndex);
       });
     });
+  }, 60_000);
+});
+
+describe('难度越高，题目越不容易一眼看出', () => {
+  const SAMPLE = 300;
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+  it('认牌型：进阶至少 4 张，挑战至少 5 张，挑战里易错牌更多', () => {
+    const score: Record<QuizTier, number[]> = { 1: [], 2: [], 3: [] };
+    for (const tier of QUIZ_TIERS) {
+      each<ChoiceQuiz>('identify', tier, (quiz) => {
+        const cards = quiz.groups[0].cards;
+        if (tier === 2) expect(cards.length).toBeGreaterThanOrEqual(4);
+        if (tier === 3) expect(cards.length).toBeGreaterThanOrEqual(5);
+        const preferred = getPreferredPattern(classifyHand(cards, quiz.level).patterns);
+        if (preferred) score[tier].push(trickiness(preferred, quiz.level));
+      }, SAMPLE);
+    }
+    expect(mean(score[2])).toBeGreaterThan(mean(score[1]));
+    expect(mean(score[3])).toBeGreaterThan(mean(score[2]));
+  }, 60_000);
+
+  it('比大小、能不能压：进阶起不出单张；牌型不同时张数一样', () => {
+    for (const kind of ['compare', 'beat'] as QuizKind[]) {
+      for (const tier of [2, 3] as QuizTier[]) {
+        each<ChoiceQuiz>(kind, tier, (quiz) => {
+          const [a, b] = quiz.groups.map((group) => group.pattern!);
+          expect(a.type === 'single' && b.type === 'single').toBe(false);
+          const bombA = ['bomb', 'straightFlush', 'fourJokers'].includes(a.type);
+          const bombB = ['bomb', 'straightFlush', 'fourJokers'].includes(b.type);
+          if (!bombA && !bombB && a.type !== b.type) expect(a.cardCount).toBe(b.cardCount);
+        }, SAMPLE);
+      }
+    }
+  }, 60_000);
+
+  it('逢人配怎么用：挑战只考连对、钢板、同花顺', () => {
+    each<ChoiceQuiz>('wild', 3, (quiz) => {
+      expect(['三连对', '钢板', '同花顺'].some((label) => quiz.prompt.includes(`组成${label}`))).toBe(true);
+    }, SAMPLE);
   }, 60_000);
 });

@@ -1,5 +1,5 @@
 import { generateQuiz, QUIZ_KIND_NAMES, quizSignature } from '@/domain/quiz';
-import type { QuizKind } from '@/domain/quiz';
+import type { QuizKind, QuizTier } from '@/domain/quiz';
 import { createRng, shuffle } from '@/domain/random';
 import { getLesson, LESSON_ORDER } from '@/data/lessons';
 import type { LessonId } from '@/data/lessons';
@@ -12,6 +12,7 @@ import type {
   PlannedItem,
   QuizRef,
   SegmentKey,
+  SessionItem,
   SessionState,
   TrainingData,
 } from '@/types/training';
@@ -61,6 +62,15 @@ function isWeak(stats: AbilityStats | undefined): boolean {
   return accuracy !== null && (stats?.recent.length ?? 0) >= 5 && accuracy < 0.7;
 }
 
+/** 按最近的正确率定难度：答得稳就升档，掉下来就降档。 */
+export function tierFor(stats: AbilityStats | undefined): QuizTier {
+  const accuracy = abilityAccuracy(stats) ?? 0;
+  const answered = stats?.recent.length ?? 0;
+  if (answered >= 15 && accuracy >= 0.9) return 3;
+  if (answered >= 8 && accuracy >= 0.75) return 2;
+  return 1;
+}
+
 /** 入门固定题：先出没通过的，都通过了就出最久没练的。 */
 function pickIntroProblems(type: ProblemType, progress: UserProgress, count: number): string[] {
   const ids = LEVEL_CONFIGS.filter((level) => level.type === type).flatMap((level) => level.problemIds);
@@ -93,29 +103,30 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
   const used = new Set(data.recentSignatures);
   const newSignatures: string[] = [];
   let counter = 0;
-  const freshSeed = (kind: QuizKind): number => {
+  const freshQuiz = (kind: QuizKind): SessionItem => {
+    const tier = tierFor(data.abilities[kind]);
     let seed = 0;
     for (let attempt = 0; attempt < 50; attempt += 1) {
       seed = (options.seedBase + Math.imul(counter += 1, 0x9e3779b1)) >>> 0;
-      const signature = quizSignature(generateQuiz(kind, seed));
+      const signature = quizSignature(generateQuiz(kind, seed, tier));
       if (!used.has(signature)) {
         used.add(signature);
         newSignatures.push(signature);
         break;
       }
     }
-    return seed;
+    return { type: 'quiz', kind, seed, tier };
   };
 
   const reviews = data.reviewQueue.filter((ref) => kinds.includes(ref.kind)).slice(0, REVIEW_LIMIT);
-  for (const ref of reviews) items.push({ segment: 'warmup', item: { type: 'quiz', kind: ref.kind, seed: ref.seed, review: true } });
+  for (const ref of reviews) items.push({ segment: 'warmup', item: { type: 'quiz', kind: ref.kind, seed: ref.seed, tier: ref.tier, review: true } });
   const warmupKinds = WARMUP_KINDS.filter((kind) => kinds.includes(kind));
   const weighted = warmupKinds.flatMap((kind) => (isWeak(data.abilities[kind]) ? [kind, kind] : [kind]));
   let cycle: QuizKind[] = [];
   for (let i = reviews.length; i < sizes.warmup && weighted.length > 0; i += 1) {
     if (cycle.length === 0) cycle = shuffle(rng, weighted);
     const kind = cycle.pop()!;
-    items.push({ segment: 'warmup', item: { type: 'quiz', kind, seed: freshSeed(kind) } });
+    items.push({ segment: 'warmup', item: freshQuiz(kind) });
   }
 
   if (data.sessionCount % 2 === 0) {
@@ -129,7 +140,7 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
   }
 
   if (kinds.includes('find')) {
-    for (let i = 0; i < sizes.practice; i += 1) items.push({ segment: 'practice', item: { type: 'quiz', kind: 'find', seed: freshSeed('find') } });
+    for (let i = 0; i < sizes.practice; i += 1) items.push({ segment: 'practice', item: freshQuiz('find') });
   }
 
   const session: SessionState = {
@@ -171,7 +182,7 @@ function updateAbility(stats: AbilityStats | undefined, correct: boolean, ms: nu
 }
 
 function sameRef(a: QuizRef, b: QuizRef): boolean {
-  return a.kind === b.kind && a.seed === b.seed;
+  return a.kind === b.kind && a.seed === b.seed && (a.tier ?? 1) === (b.tier ?? 1);
 }
 
 /** 记录当前这一项的结果并前进到下一项。 */
@@ -197,7 +208,7 @@ export function recordItemResult(data: TrainingData, result: ItemResult, now: nu
   const ability: AbilityKey = item.type === 'quiz' ? item.kind : item.type;
   next.abilities = { ...next.abilities, [ability]: updateAbility(next.abilities[ability], correct, result.ms) };
   if (item.type === 'quiz') {
-    const ref = { kind: item.kind, seed: item.seed };
+    const ref: QuizRef = { kind: item.kind, seed: item.seed, tier: item.tier };
     const queued = next.reviewQueue.some((entry) => sameRef(entry, ref));
     if (!correct && !queued) next.reviewQueue = [...next.reviewQueue, ref].slice(-REVIEW_QUEUE_LIMIT);
     if (correct && queued) next.reviewQueue = next.reviewQueue.filter((entry) => !sameRef(entry, ref));

@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import { ArrowRight, CheckCircle2, Clock, Zap } from 'lucide-react';
 import { LESSON_ORDER } from '@/data/lessons';
-import { abilityAccuracy, ABILITY_NAMES, isSessionActive, startNewSession } from '@/lib/dailyTraining';
+import { QUIZ_KINDS, TIER_NAMES } from '@/domain/quiz';
+import type { QuizKind } from '@/domain/quiz';
+import { abilityAccuracy, ABILITY_NAMES, isSessionActive, startNewSession, tierFor } from '@/lib/dailyTraining';
 import { getLocalDateKey, loadStats, loadTraining } from '@/lib/storage';
 import type { AbilityKey } from '@/types/training';
+
+const isQuizKind = (key: AbilityKey): key is QuizKind => (QUIZ_KINDS as string[]).includes(key);
 
 interface HomePageProps {
   onOpenTraining: () => void;
@@ -60,7 +64,10 @@ export function HomePage({ onOpenTraining }: HomePageProps) {
             return (
               <div key={key}>
                 <div className="mb-1 flex justify-between text-sm">
-                  <span className="text-gray-200">{ABILITY_NAMES[key]}</span>
+                  <span className="text-gray-200">
+                    {ABILITY_NAMES[key]}
+                    {isQuizKind(key) && <span className="ml-1.5 text-xs text-gray-400">{TIER_NAMES[tierFor(ability)]}</span>}
+                  </span>
                   <span className="text-gray-400">正确率 {accuracy}% · 平均 {seconds} 秒</span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-[#0f2818]">

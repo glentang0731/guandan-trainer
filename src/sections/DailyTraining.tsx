@@ -67,7 +67,7 @@ function ItemContent({ planned, onResult, onPause }: {
 }) {
   const [startedAt] = useState(() => Date.now());
   const { item } = planned;
-  const quiz = useMemo(() => (item.type === 'quiz' ? generateQuiz(item.kind, item.seed) : null), [item]);
+  const quiz = useMemo(() => (item.type === 'quiz' ? generateQuiz(item.kind, item.seed, item.tier) : null), [item]);
   switch (item.type) {
     case 'lesson':
       return <LessonView lessonId={item.lessonId} onDone={() => onResult(null, Date.now() - startedAt)} />;

@@ -1,4 +1,4 @@
-import type { QuizKind } from '@/domain/quiz';
+import type { QuizKind, QuizTier } from '@/domain/quiz';
 import type { LessonId } from '@/data/lessons';
 
 export type AbilityKey = QuizKind | 'arrange' | 'memory';
@@ -14,11 +14,13 @@ export interface AbilityStats {
 export interface QuizRef {
   kind: QuizKind;
   seed: number;
+  /** 旧数据没有此字段，按入门（1）处理。 */
+  tier?: QuizTier;
 }
 
 export type SessionItem =
   | { type: 'lesson'; lessonId: LessonId }
-  | { type: 'quiz'; kind: QuizKind; seed: number; review?: boolean }
+  | { type: 'quiz'; kind: QuizKind; seed: number; tier?: QuizTier; review?: boolean }
   | { type: 'arrange'; problemId: string }
   | { type: 'memory'; problemId: string };
 

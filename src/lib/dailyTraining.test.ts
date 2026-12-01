@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateQuiz, quizSignature } from '@/domain/quiz';
 import type { TrainingData } from '@/types/training';
-import { planSession, recordItemResult, segmentProgress, summarizeSession, unlockedKinds } from './dailyTraining';
+import { planSession, recordItemResult, segmentProgress, summarizeSession, tierFor, unlockedKinds } from './dailyTraining';
 import { defaultTrainingData, getDefaultProgress, loadTraining, saveTraining } from './storage';
 
 const progress = getDefaultProgress();
@@ -77,7 +77,7 @@ describe('每日训练排课', () => {
     const firstQuiz = data.session!.items.findIndex(({ item }) => item.type === 'quiz');
     data = finish(data, (index) => index !== firstQuiz);
     const wrong = data.session!.items[firstQuiz].item;
-    expect(data.reviewQueue).toEqual([{ kind: (wrong as { kind: string }).kind, seed: (wrong as { seed: number }).seed }]);
+    expect(data.reviewQueue).toEqual([{ kind: (wrong as { kind: string }).kind, seed: (wrong as { seed: number }).seed, tier: 1 }]);
     data = plan(data, 2);
     const firstWarmup = data.session!.items.find(({ segment }) => segment === 'warmup')!.item;
     expect(firstWarmup).toEqual({ ...wrong, review: true });
@@ -114,5 +114,32 @@ describe('每日训练排课', () => {
     const warmup = next.items.filter(({ segment }) => segment === 'warmup').map(({ item }) => (item.type === 'quiz' ? item.kind : ''));
     const compareCount = warmup.filter((kind) => kind === 'compare').length;
     expect(compareCount).toBeGreaterThan(warmup.filter((kind) => kind === 'identify').length);
+  });
+
+  it('答得稳的题型自动升难度，答错多了再降回来；复习题保留原来的难度', () => {
+    const stats = (recent: number[]) => ({ attempts: recent.length, correct: recent.filter(Boolean).length, totalMs: 0, recent });
+    expect(tierFor(undefined)).toBe(1);
+    expect(tierFor(stats([1, 1, 1, 1, 1, 1, 1]))).toBe(1);
+    expect(tierFor(stats([1, 1, 1, 1, 1, 1, 0, 1]))).toBe(2);
+    expect(tierFor(stats(Array(15).fill(1)))).toBe(3);
+    expect(tierFor(stats([...Array(15).fill(1), 0, 0, 0, 0, 0]))).toBe(2);
+    expect(tierFor(stats([...Array(14).fill(1), 0, 0, 0, 0, 0, 0]))).toBe(1);
+
+    let data = plan(defaultTrainingData(), 5);
+    data = finish(data, (index) => {
+      const { item } = data.session!.items[index];
+      return item.type !== 'quiz' || item.kind === 'identify';
+    });
+    data = { ...data, abilities: { ...data.abilities, identify: stats(Array(20).fill(1)) } };
+    const next = plan(data, 6).session!;
+    const quizzes = next.items.flatMap(({ item }) => (item.type === 'quiz' ? [item] : []));
+    expect(quizzes.filter((item) => item.kind === 'identify' && !item.review).every((item) => item.tier === 3)).toBe(true);
+    expect(quizzes.filter((item) => item.kind === 'compare' && !item.review).every((item) => item.tier === 1)).toBe(true);
+    const reviews = quizzes.filter((item) => item.review);
+    expect(reviews.length).toBeGreaterThan(0);
+    for (const review of reviews) {
+      const original = data.reviewQueue.find((ref) => ref.kind === review.kind && ref.seed === review.seed)!;
+      expect(review.tier).toBe(original.tier);
+    }
   });
 });

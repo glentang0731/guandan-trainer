@@ -6,6 +6,7 @@ import {
   getPreferredPattern,
   isWildCard,
   PATTERN_GUIDE,
+  rankPower,
   STANDARD_RANKS,
   SUITS,
 } from './guandanRules';
@@ -15,11 +16,18 @@ import type { Play } from './moveGenerator';
 import { createRng, pickOne, randomLevel, shuffle } from './random';
 import type { Rng } from './random';
 import { SUIT_SYMBOLS } from '@/types/guandan';
-import type { Card, GameLevel, Suit, WildAssignment } from '@/types/guandan';
+import type { Card, CardRank, GameLevel, Suit, WildAssignment } from '@/types/guandan';
 
 export type QuizKind = 'identify' | 'compare' | 'beat' | 'find' | 'wild';
 
 export const QUIZ_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'find', 'wild'];
+
+/** 难度：1 入门、2 进阶、3 挑战。 */
+export type QuizTier = 1 | 2 | 3;
+
+export const QUIZ_TIERS: QuizTier[] = [1, 2, 3];
+
+export const TIER_NAMES: Record<QuizTier, string> = { 1: '入门', 2: '进阶', 3: '挑战' };
 
 export const QUIZ_KIND_NAMES: Record<QuizKind, string> = {
   identify: '认牌型',
@@ -37,6 +45,7 @@ export interface CardGroup {
 
 interface QuizBase {
   seed: number;
+  tier: QuizTier;
   level: StandardRank;
   prompt: string;
   explanation: string;
@@ -149,6 +158,35 @@ export function explainComparison(a: HandPattern, b: HandPattern, level: string)
   return `都是${TYPE_LABEL[a.type]}，比${what}：${rankName(a.mainRank)} 对 ${rankName(b.mainRank)}。牌力：${powerOrder(level)}。`;
 }
 
+/** 一手牌容易看错的地方有几处：逢人配替代、含级牌、A 在顺子里、张数多。 */
+export function trickiness(pattern: HandPattern, level: string): number {
+  const sequence = sequenceRanks(pattern);
+  let score = 0;
+  if (pattern.wildAssignments.some((item) => !item.natural)) score += 2;
+  if (pattern.mainRank === level || sequence.includes(level as StandardRank)) score += 1;
+  if (sequence.includes('A')) score += 1;
+  if (pattern.cardCount >= 5) score += 1;
+  return score;
+}
+
+/** 难度越高越偏向容易看错的牌。 */
+function pickTricky(rng: Rng, plays: Play[], level: string, tier: QuizTier): Play {
+  if (tier === 1) return pickOne(rng, plays);
+  const weights = plays.map((play) => (1 + trickiness(play.pattern, level)) ** (tier === 2 ? 1 : 2));
+  let roll = rng() * weights.reduce((sum, value) => sum + value, 0);
+  for (let i = 0; i < plays.length; i += 1) {
+    roll -= weights[i];
+    if (roll < 0) return plays[i];
+  }
+  return plays[plays.length - 1];
+}
+
+/** 同牌型两手牌的“差距”，越小越难判断。 */
+function gap(a: HandPattern, b: HandPattern, level: string): number {
+  if (a.sequenceHigh && b.sequenceHigh) return Math.abs(STANDARD_RANKS.indexOf(a.sequenceHigh) - STANDARD_RANKS.indexOf(b.sequenceHigh));
+  return Math.abs(rankPower((a.mainRank ?? '2') as CardRank, level) - rankPower((b.mainRank ?? '2') as CardRank, level));
+}
+
 const MAX_ATTEMPTS = 200;
 
 function attempt<T>(build: () => T | null): T {
@@ -167,14 +205,17 @@ function group(label: string, play: Play): CardGroup {
   return { label, cards: play.cards, pattern: play.pattern };
 }
 
-function generateIdentify(seed: number): ChoiceQuiz {
-  const rng = kindRng('identify', seed);
+const IDENTIFY_MIN_CARDS: Record<QuizTier, number> = { 1: 2, 2: 4, 3: 5 };
+
+function generateIdentify(seed: number, tier: QuizTier): ChoiceQuiz {
+  const rng = kindRng('identify', seed, tier);
   const level = randomLevel(rng);
   return attempt(() => {
     const hand = deal(rng, 27);
-    const plays = generatePlays(hand, level).filter((play) => play.pattern.type !== 'single');
+    const plays = generatePlays(hand, level).filter((play) => play.cards.length >= IDENTIFY_MIN_CARDS[tier]);
+    if (plays.length === 0) return null;
     const type = pickOne(rng, [...new Set(plays.map((play) => play.pattern.type))]);
-    const base = pickOne(rng, plays.filter((play) => play.pattern.type === type));
+    const base = pickTricky(rng, plays.filter((play) => play.pattern.type === type), level, tier);
     let cards = base.cards;
     if (cards.length >= 4 && rng() < 0.45) {
       const others = hand.filter((card) => !cards.includes(card));
@@ -206,6 +247,7 @@ function generateIdentify(seed: number): ChoiceQuiz {
       kind: 'identify',
       mode: 'choice',
       seed,
+      tier,
       level,
       prompt: '这几张牌是什么牌型？能组成多种时选最大的。',
       groups: [{ label: '', cards }],
@@ -218,27 +260,37 @@ function generateIdentify(seed: number): ChoiceQuiz {
 
 type PairMode = 'same' | 'bomb' | 'different';
 
-function pickPair(rng: Rng, level: string, mode: PairMode): [Play, Play] | null {
+/** 进阶起，同牌型只在差距最小的几手里挑。 */
+const CLOSEST_POOL: Record<QuizTier, number> = { 1: Infinity, 2: 4, 3: 2 };
+
+function pickPair(rng: Rng, level: string, mode: PairMode, tier: QuizTier): [Play, Play] | null {
   const plays1 = generatePlays(deal(rng, 27), level);
   const plays2 = generatePlays(deal(rng, 27), level);
-  const ordinary = (plays: Play[]) => plays.filter((play) => !isBombTier(play.pattern));
+  const ordinary = (plays: Play[]) => plays.filter((play) => !isBombTier(play.pattern) && (tier === 1 || play.pattern.type !== 'single'));
   const bombs = (plays: Play[]) => plays.filter((play) => isBombTier(play.pattern));
+  const closest = (a: Play, pool: Play[]) => {
+    const sorted = shuffle(rng, pool).sort((x, y) => gap(a.pattern, x.pattern, level) - gap(a.pattern, y.pattern, level));
+    return pickOne(rng, sorted.slice(0, Math.min(sorted.length, CLOSEST_POOL[tier])));
+  };
   if (mode === 'same') {
     const pool = ordinary(plays1);
     if (pool.length === 0) return null;
-    const a = pickOne(rng, pool);
+    const a = pickTricky(rng, pool, level, tier);
     const matches = plays2.filter((play) => play.pattern.type === a.pattern.type && play.pattern.cardCount === a.pattern.cardCount);
-    return matches.length > 0 ? [a, pickOne(rng, matches)] : null;
+    return matches.length > 0 ? [a, closest(a, matches)] : null;
   }
   if (mode === 'bomb') {
     const pool = bombs(plays1);
     if (pool.length === 0) return null;
-    const second = rng() < 0.5 ? bombs(plays2) : plays2;
-    return second.length > 0 ? [pickOne(rng, pool), pickOne(rng, second)] : null;
+    const second = rng() < (tier === 1 ? 0.5 : 0.8) ? bombs(plays2) : ordinary(plays2);
+    return second.length > 0 ? [pickOne(rng, pool), pickTricky(rng, second, level, tier)] : null;
   }
-  const a = pickOne(rng, ordinary(plays1));
-  const others = ordinary(plays2).filter((play) => play.pattern.type !== a.pattern.type);
-  return others.length > 0 ? [a, pickOne(rng, others)] : null;
+  const pool = ordinary(plays1);
+  if (pool.length === 0) return null;
+  const a = pickTricky(rng, pool, level, tier);
+  const others = ordinary(plays2).filter((play) => play.pattern.type !== a.pattern.type
+    && (tier === 1 || play.pattern.cardCount === a.pattern.cardCount));
+  return others.length > 0 ? [a, pickTricky(rng, others, level, tier)] : null;
 }
 
 function pickMode(rng: Rng, sameWeight: number): PairMode {
@@ -249,17 +301,18 @@ function pickMode(rng: Rng, sameWeight: number): PairMode {
 
 const COMPARE_OPTIONS = ['左边大', '右边大', '一样大', '不能比（牌型不同）'];
 
-function generateCompare(seed: number): ChoiceQuiz {
-  const rng = kindRng('compare', seed);
+function generateCompare(seed: number, tier: QuizTier): ChoiceQuiz {
+  const rng = kindRng('compare', seed, tier);
   const level = randomLevel(rng);
   const mode = pickMode(rng, 0.55);
-  const [left, right] = attempt(() => pickPair(rng, level, mode));
+  const [left, right] = attempt(() => pickPair(rng, level, mode, tier));
   const result = comparePatterns(left.pattern, right.pattern, level);
   const correctIndex = result === 1 ? 0 : result === -1 ? 1 : result === 0 ? 2 : 3;
   return {
     kind: 'compare',
     mode: 'choice',
     seed,
+    tier,
     level,
     prompt: '这两手牌谁大？',
     groups: [group('左边', left), group('右边', right)],
@@ -271,17 +324,18 @@ function generateCompare(seed: number): ChoiceQuiz {
 
 const BEAT_OPTIONS = ['能压', '压不住'];
 
-function generateBeat(seed: number): ChoiceQuiz {
-  const rng = kindRng('beat', seed);
+function generateBeat(seed: number, tier: QuizTier): ChoiceQuiz {
+  const rng = kindRng('beat', seed, tier);
   const level = randomLevel(rng);
   const mode = pickMode(rng, 0.6);
-  const [table, mine] = attempt(() => pickPair(rng, level, mode));
+  const [table, mine] = attempt(() => pickPair(rng, level, mode, tier));
   const beats = canBeat(mine.pattern, table.pattern, level);
   const sameButNotHigher = comparePatterns(mine.pattern, table.pattern, level) === 0 ? '一样大也压不住，必须比桌上的大。' : '';
   return {
     kind: 'beat',
     mode: 'choice',
     seed,
+    tier,
     level,
     prompt: '桌上是上家出的牌。我这手能压住吗？',
     groups: [group('桌上', table), group('我的', mine)],
@@ -291,26 +345,37 @@ function generateBeat(seed: number): ChoiceQuiz {
   };
 }
 
-const FIND_TABLE_TYPES: PatternType[] = [
-  'single', 'single', 'single', 'pair', 'pair', 'pair', 'triple', 'triple', 'tripleWithPair', 'straight', 'consecutivePairs', 'plate',
-];
-export const FIND_HAND_SIZE = 12;
+const FIND_TABLE_TYPES: Record<QuizTier, PatternType[]> = {
+  1: ['single', 'single', 'single', 'pair', 'pair', 'pair', 'triple', 'triple', 'tripleWithPair', 'straight', 'consecutivePairs', 'plate'],
+  2: ['single', 'pair', 'pair', 'triple', 'tripleWithPair', 'tripleWithPair', 'straight', 'straight', 'consecutivePairs', 'plate'],
+  3: ['pair', 'triple', 'tripleWithPair', 'tripleWithPair', 'straight', 'straight', 'consecutivePairs', 'consecutivePairs', 'plate', 'bomb'],
+};
+export const FIND_HAND_SIZE: Record<QuizTier, number> = { 1: 12, 2: 14, 3: 16 };
+/** 桌上的牌偏小的程度：指数越大越偏向小牌（更容易压得住）。 */
+const FIND_LOW_BIAS: Record<QuizTier, number> = { 1: 3, 2: 2, 3: 1.5 };
 
-function generateFind(seed: number): FindQuiz {
-  const rng = kindRng('find', seed);
+function generateFind(seed: number, tier: QuizTier): FindQuiz {
+  const rng = kindRng('find', seed, tier);
   const level = randomLevel(rng);
+  const wildIds = new Set(createDeck().filter((card) => isWildCard(card, level)).map((card) => card.id ?? ''));
   return attempt(() => {
     const tablePlays = generatePlays(deal(rng, 27), level);
-    const type = pickOne(rng, FIND_TABLE_TYPES);
+    const type = pickOne(rng, FIND_TABLE_TYPES[tier]);
     const candidates = tablePlays.filter((play) => play.pattern.type === type);
     if (candidates.length === 0) return null;
-    const table = candidates[Math.floor(rng() ** 3 * candidates.length)];
-    const hand = deal(rng, FIND_HAND_SIZE, new Set(table.cards.map((card) => card.id ?? '')));
+    const table = candidates[Math.floor(rng() ** FIND_LOW_BIAS[tier] * candidates.length)];
+    const used = new Set(table.cards.map((card) => card.id ?? ''));
+    const hand = deal(rng, FIND_HAND_SIZE[tier], used);
+    if (tier === 3 && !hand.some((card) => wildIds.has(card.id ?? '')) && rng() < 0.6) {
+      const wild = [...wildIds].find((id) => !used.has(id));
+      if (wild) hand[0] = createDeck().find((card) => card.id === wild)!;
+    }
     const answers = generatePlays(hand, level, table.pattern);
     return {
       kind: 'find',
       mode: 'find',
       seed,
+      tier,
       level,
       prompt: '桌上是上家出的牌。从手牌里选出能压住它的牌；压不住就点“要不起”。',
       table: { label: '桌上', cards: table.cards, pattern: table.pattern },
@@ -356,10 +421,14 @@ export function checkFind(quiz: FindQuiz, selectedIds: string[]): FindCheck {
   };
 }
 
-const WILD_TARGET_TYPES: PatternType[] = ['tripleWithPair', 'straight', 'consecutivePairs', 'plate', 'straightFlush', 'bomb'];
+const WILD_TARGET_TYPES: Record<QuizTier, PatternType[]> = {
+  1: ['tripleWithPair', 'straight', 'consecutivePairs', 'plate', 'straightFlush', 'bomb'],
+  2: ['straight', 'consecutivePairs', 'plate', 'straightFlush'],
+  3: ['consecutivePairs', 'plate', 'straightFlush'],
+};
 
-function generateWild(seed: number): ChoiceQuiz {
-  const rng = kindRng('wild', seed);
+function generateWild(seed: number, tier: QuizTier): ChoiceQuiz {
+  const rng = kindRng('wild', seed, tier);
   const level = randomLevel(rng);
   const deck = createDeck();
   const wildCards = deck.filter((card) => isWildCard(card, level));
@@ -367,7 +436,7 @@ function generateWild(seed: number): ChoiceQuiz {
     const wild = pickOne(rng, wildCards);
     const hand = [wild, ...deal(rng, 15, new Set(wildCards.map((card) => card.id)))];
     const plays = generatePlays(hand, level).filter((play) =>
-      WILD_TARGET_TYPES.includes(play.pattern.type)
+      WILD_TARGET_TYPES[tier].includes(play.pattern.type)
       && play.pattern.wildAssignments.length === 1
       && !play.pattern.wildAssignments[0].natural);
     if (plays.length === 0) return null;
@@ -408,6 +477,7 @@ function generateWild(seed: number): ChoiceQuiz {
       kind: 'wild',
       mode: 'choice',
       seed,
+      tier,
       level,
       prompt: `这手牌里有一张逢人配（带“配”）。配当作哪张牌，才能组成${TYPE_LABEL[type]}？`,
       groups: [{ label: '', cards: play.cards }],
@@ -420,7 +490,7 @@ function generateWild(seed: number): ChoiceQuiz {
   });
 }
 
-const GENERATORS: Record<QuizKind, (seed: number) => Quiz> = {
+const GENERATORS: Record<QuizKind, (seed: number, tier: QuizTier) => Quiz> = {
   identify: generateIdentify,
   compare: generateCompare,
   beat: generateBeat,
@@ -428,12 +498,12 @@ const GENERATORS: Record<QuizKind, (seed: number) => Quiz> = {
   wild: generateWild,
 };
 
-export function generateQuiz(kind: QuizKind, seed: number): Quiz {
-  return GENERATORS[kind](seed);
+export function generateQuiz(kind: QuizKind, seed: number, tier: QuizTier = 1): Quiz {
+  return GENERATORS[kind](seed, tier);
 }
 
-function kindRng(kind: QuizKind, seed: number): Rng {
-  return createRng(Math.imul(seed, 0x9e3779b1) + QUIZ_KINDS.indexOf(kind) * 0x85ebca6b);
+function kindRng(kind: QuizKind, seed: number, tier: QuizTier): Rng {
+  return createRng(Math.imul(seed, 0x9e3779b1) + QUIZ_KINDS.indexOf(kind) * 0x85ebca6b + (tier - 1) * 0x27d4eb2f);
 }
 
 function faces(cards: Card[]): string {

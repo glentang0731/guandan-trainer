@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
 import { CardView } from '@/components/CardView';
-import { checkFind, describePattern } from '@/domain/quiz';
-import type { ChoiceQuiz, FindCheck, FindQuiz } from '@/domain/quiz';
+import { checkFind, describePattern, TIER_NAMES } from '@/domain/quiz';
+import type { ChoiceQuiz, FindCheck, FindQuiz, QuizTier } from '@/domain/quiz';
 import { orderForPattern, sortByPower } from '@/lib/cardSort';
 import type { HandPattern } from '@/domain/guandanRules';
 import type { Card, GameLevel } from '@/types/guandan';
@@ -19,10 +19,11 @@ interface QuizViewProps<T> {
   onDone: (answer: QuizAnswer) => void;
 }
 
-function LevelChip({ level, review }: { level: string; review?: boolean }) {
+function LevelChip({ level, tier, review }: { level: string; tier: QuizTier; review?: boolean }) {
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="rounded-full bg-yellow-500/20 px-2 py-1 font-semibold text-yellow-200">本题打 {level} · 红桃 {level} 是配</span>
+      <span className="rounded-full bg-white/10 px-2 py-1 text-gray-200">难度：{TIER_NAMES[tier]}</span>
       {review && <span className="rounded-full bg-sky-500/20 px-2 py-1 text-sky-200">复习：上次答错的题</span>}
     </div>
   );
@@ -65,7 +66,7 @@ export function ChoiceQuizView({ quiz, review, onDone }: QuizViewProps<ChoiceQui
   };
   return (
     <div className="space-y-3">
-      <LevelChip level={quiz.level} review={review} />
+      <LevelChip level={quiz.level} tier={quiz.tier} review={review} />
       <p className="text-base font-semibold leading-relaxed text-white">{quiz.prompt}</p>
       {quiz.groups.map((group, index) => <CardRow key={index} cards={group.cards} level={quiz.level} label={group.label} pattern={group.pattern} />)}
       <div className="grid grid-cols-2 gap-2">
@@ -109,7 +110,7 @@ export function FindQuizView({ quiz, review, onDone }: QuizViewProps<FindQuiz>) 
 
   return (
     <div className="space-y-3">
-      <LevelChip level={quiz.level} review={review} />
+      <LevelChip level={quiz.level} tier={quiz.tier} review={review} />
       <p className="text-sm leading-relaxed text-white">{quiz.prompt}</p>
       <CardRow cards={quiz.table.cards} level={quiz.level} label={`桌上：${describePattern(quiz.table.pattern)}`} pattern={quiz.table.pattern} />
       <div className="space-y-1">
