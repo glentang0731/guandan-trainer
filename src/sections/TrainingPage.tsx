@@ -1,19 +1,25 @@
 import { useState } from 'react';
 import { Layers, Brain, Swords, ArrowRight, Lock, CheckCircle2, Star, Gamepad2 } from 'lucide-react';
-import { getAllLevelConfigs, loadProgress } from '@/lib/storage';
+import { getAllLevelConfigs, loadProgress, loadTraining } from '@/lib/storage';
+import { tierFor } from '@/lib/dailyTraining';
+import { ARRANGE_WILDS } from '@/domain/arrangeDeal';
+import { QUIZ_TIERS, TIER_NAMES } from '@/domain/quiz';
+import type { QuizTier } from '@/domain/quiz';
 import type { ProblemType } from '@/types/guandan';
 import { QUESTION_BANK_STATUS } from '@/data/questionBankStatus';
 
 interface TrainingPageProps {
   onArrange: (levelKey: string) => void;
+  onRandomArrange: (tier: QuizTier) => void;
   onMemory: (levelKey: string) => void;
   onDecision: (levelKey: string) => void;
   onSimulation: () => void;
 }
 
-export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: TrainingPageProps) {
+export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision, onSimulation }: TrainingPageProps) {
   const [activeTab, setActiveTab] = useState<ProblemType>('arrange');
   const progress = loadProgress();
+  const recommended = tierFor(loadTraining().abilities.arrange);
 
   const levels = getAllLevelConfigs().filter(l => l.type === activeTab);
 
@@ -74,6 +80,24 @@ export function TrainingPage({ onArrange, onMemory, onDecision, onSimulation }: 
           </div>
         ))}
       </div>
+
+      {activeTab === 'arrange' && (
+        <div className="space-y-3 rounded-2xl border border-yellow-500/30 bg-yellow-900/10 p-4">
+          <div>
+            <h3 className="font-bold text-white">随机理牌</h3>
+            <p className="text-xs text-gray-400">每次发一手新的 27 张，交卷后和最少手数比较。下面固定关卡是入门题。</p>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {QUIZ_TIERS.map((tier) => (
+              <button key={tier} type="button" onClick={() => onRandomArrange(tier)}
+                className={`min-h-14 rounded-xl px-2 py-2 text-sm font-bold ${tier === recommended ? 'bg-yellow-500 text-black' : 'bg-white/10 text-white'}`}>
+                {TIER_NAMES[tier]}
+                <span className="block text-[11px] font-normal">{ARRANGE_WILDS[tier] === 0 ? '没有配' : `${ARRANGE_WILDS[tier]} 张配`}{tier === recommended ? ' · 推荐' : ''}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Levels */}
       <div className="space-y-3">

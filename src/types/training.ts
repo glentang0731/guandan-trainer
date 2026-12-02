@@ -22,6 +22,7 @@ export type SessionItem =
   | { type: 'lesson'; lessonId: LessonId }
   | { type: 'quiz'; kind: QuizKind; seed: number; tier?: QuizTier; review?: boolean }
   | { type: 'arrange'; problemId: string }
+  | { type: 'randomArrange'; seed: number; tier: QuizTier }
   | { type: 'memory'; problemId: string };
 
 export type SegmentKey = 'lesson' | 'warmup' | 'special' | 'practice';

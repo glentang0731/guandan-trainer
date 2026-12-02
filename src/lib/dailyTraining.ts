@@ -3,7 +3,7 @@ import type { QuizKind, QuizTier } from '@/domain/quiz';
 import { createRng, shuffle } from '@/domain/random';
 import { getLesson, LESSON_ORDER } from '@/data/lessons';
 import type { LessonId } from '@/data/lessons';
-import { getLocalDateKey, LEVEL_CONFIGS, loadProgress, loadTraining, saveTraining } from '@/lib/storage';
+import { getLocalDateKey, LEVEL_CONFIGS, loadProgress, loadTraining, recordQuizAnswer, saveTraining } from '@/lib/storage';
 import type { ProblemType, UserProgress } from '@/types/guandan';
 import type {
   AbilityKey,
@@ -46,6 +46,16 @@ const REVIEW_LIMIT = 5;
 const REVIEW_QUEUE_LIMIT = 30;
 const RECENT_LIMIT = 600;
 const MAX_COUNTED_MS = 120_000;
+/** 理牌日的理牌手数（10 分钟短节只理 1 手）：入门固定题没通过完时先出 1 道固定题，其余是随机牌。 */
+const ARRANGE_PER_SESSION = 2;
+
+/** 某一项属于哪个能力（随机理牌和入门理牌都算“理牌”）。 */
+export function abilityOf(item: SessionItem): AbilityKey | null {
+  if (item.type === 'lesson') return null;
+  if (item.type === 'quiz') return item.kind;
+  if (item.type === 'randomArrange') return 'arrange';
+  return item.type;
+}
 
 export function unlockedKinds(lessonsDone: readonly LessonId[]): QuizKind[] {
   return (Object.keys(KIND_PREREQUISITES) as QuizKind[])
@@ -71,10 +81,14 @@ export function tierFor(stats: AbilityStats | undefined): QuizTier {
   return 1;
 }
 
+function isPassed(progress: UserProgress, id: string): boolean {
+  return ['passed', 'mastered'].includes(progress.problemMap[id]?.status ?? '');
+}
+
 /** 入门固定题：先出没通过的，都通过了就出最久没练的。 */
 function pickIntroProblems(type: ProblemType, progress: UserProgress, count: number): string[] {
   const ids = LEVEL_CONFIGS.filter((level) => level.type === type).flatMap((level) => level.problemIds);
-  const passed = (id: string) => ['passed', 'mastered'].includes(progress.problemMap[id]?.status ?? '');
+  const passed = (id: string) => isPassed(progress, id);
   const lastAttempt = (id: string) => progress.problemMap[id]?.lastAttemptAt ?? 0;
   const ordered = [...ids.filter((id) => !passed(id)), ...ids.filter(passed).sort((a, b) => lastAttempt(a) - lastAttempt(b))];
   return ordered.slice(0, count);
@@ -130,8 +144,11 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
   }
 
   if (data.sessionCount % 2 === 0) {
-    for (const problemId of pickIntroProblems('arrange', options.progress, 1)) {
-      items.push({ segment: 'special', item: { type: 'arrange', problemId } });
+    const intro = pickIntroProblems('arrange', options.progress, 1).filter((id) => !isPassed(options.progress, id));
+    for (const problemId of intro) items.push({ segment: 'special', item: { type: 'arrange', problemId } });
+    const tier = tierFor(data.abilities.arrange);
+    for (let i = intro.length; i < (options.short ? 1 : ARRANGE_PER_SESSION); i += 1) {
+      items.push({ segment: 'special', item: { type: 'randomArrange', seed: (options.seedBase + Math.imul(i + 1, 0x632be5ab)) >>> 0, tier } });
     }
   } else {
     for (const problemId of pickIntroProblems('memory', options.progress, 2)) {
@@ -181,6 +198,13 @@ function updateAbility(stats: AbilityStats | undefined, correct: boolean, ms: nu
   };
 }
 
+/** 不在每日训练里、单独练的一题：同样计入能力统计和连续天数。 */
+export function recordPracticeResult(ability: AbilityKey, correct: boolean, ms: number): void {
+  const data = loadTraining();
+  saveTraining({ ...data, abilities: { ...data.abilities, [ability]: updateAbility(data.abilities[ability], correct, ms) } });
+  recordQuizAnswer(correct);
+}
+
 function sameRef(a: QuizRef, b: QuizRef): boolean {
   return a.kind === b.kind && a.seed === b.seed && (a.tier ?? 1) === (b.tier ?? 1);
 }
@@ -205,7 +229,7 @@ export function recordItemResult(data: TrainingData, result: ItemResult, now: nu
     return next;
   }
   const correct = result.correct === true;
-  const ability: AbilityKey = item.type === 'quiz' ? item.kind : item.type;
+  const ability = abilityOf(item)!;
   next.abilities = { ...next.abilities, [ability]: updateAbility(next.abilities[ability], correct, result.ms) };
   if (item.type === 'quiz') {
     const ref: QuizRef = { kind: item.kind, seed: item.seed, tier: item.tier };
@@ -261,7 +285,7 @@ export function summarizeSession(session: SessionState, lessonsDone: readonly Le
       lessons.push(getLesson(item.lessonId).title);
       return;
     }
-    const key: AbilityKey = item.type === 'quiz' ? item.kind : item.type;
+    const key = abilityOf(item)!;
     const line = byAbility.get(key) ?? { key, name: ABILITY_NAMES[key], answered: 0, correct: 0 };
     line.answered += 1;
     if (result.correct) line.correct += 1;

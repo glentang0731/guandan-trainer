@@ -8,11 +8,14 @@ import { ArrangeMode } from '@/sections/ArrangeMode';
 import { MemoryMode } from '@/sections/MemoryMode';
 import { DecisionMode } from '@/sections/DecisionMode';
 import { DailyTraining } from '@/sections/DailyTraining';
+import { RandomArrangePractice } from '@/sections/RandomArrange';
+import type { QuizTier } from '@/domain/quiz';
 
 type Tab = 'home' | 'training' | 'progress' | 'cheatsheet';
 type SubPage =
   | { type: 'daily' }
   | { type: 'arrange'; levelKey: string }
+  | { type: 'randomArrange'; tier: QuizTier }
   | { type: 'memory'; levelKey: string }
   | { type: 'decision'; levelKey: string }
   | { type: 'simulation' }
@@ -29,6 +32,8 @@ export default function App() {
           return <DailyTraining onExit={() => { setSubPage(null); setTab('home'); }} />;
         case 'arrange':
           return <ArrangeMode levelKey={subPage.levelKey} onBack={() => setSubPage(null)} />;
+        case 'randomArrange':
+          return <RandomArrangePractice tier={subPage.tier} onBack={() => setSubPage(null)} />;
         case 'memory':
           return <MemoryMode levelKey={subPage.levelKey} onBack={() => setSubPage(null)} />;
         case 'decision':
@@ -50,6 +55,7 @@ export default function App() {
         return (
           <TrainingPage
             onArrange={(key) => setSubPage({ type: 'arrange', levelKey: key })}
+            onRandomArrange={(tier) => setSubPage({ type: 'randomArrange', tier })}
             onMemory={(key) => setSubPage({ type: 'memory', levelKey: key })}
             onDecision={(key) => setSubPage({ type: 'decision', levelKey: key })}
             onSimulation={() => setSubPage({ type: 'simulation' })}

@@ -14,6 +14,8 @@ import { ArrangeMode } from './ArrangeMode';
 import { LessonView } from './LessonView';
 import { MemoryMode } from './MemoryMode';
 import { ChoiceQuizView, FindQuizView } from './QuizViews';
+import { RandomArrange } from './RandomArrange';
+import { dealArrangeHand } from '@/domain/arrangeDeal';
 
 const MAX_COUNTED_MS = 120_000;
 
@@ -68,12 +70,16 @@ function ItemContent({ planned, onResult, onPause }: {
   const [startedAt] = useState(() => Date.now());
   const { item } = planned;
   const quiz = useMemo(() => (item.type === 'quiz' ? generateQuiz(item.kind, item.seed, item.tier) : null), [item]);
+  const deal = useMemo(() => (item.type === 'randomArrange' ? dealArrangeHand(item.seed, item.tier) : null), [item]);
   switch (item.type) {
     case 'lesson':
       return <LessonView lessonId={item.lessonId} onDone={() => onResult(null, Date.now() - startedAt)} />;
     case 'arrange':
       return <ArrangeMode levelKey={levelKeyForProblem(item.problemId)} problemId={item.problemId} onBack={onPause}
         onFinish={(correct) => onResult(correct, Date.now() - startedAt)} />;
+    case 'randomArrange':
+      return <RandomArrange deal={deal!} onBack={onPause} finishLabel="继续今天的训练"
+        onFinish={(passed, ms) => onResult(passed, ms)} />;
     case 'memory':
       return <MemoryMode levelKey={levelKeyForProblem(item.problemId)} problemId={item.problemId} onBack={onPause}
         onFinish={(correct) => onResult(correct, Date.now() - startedAt)} />;
@@ -121,7 +127,7 @@ export function DailyTraining({ onExit }: { onExit: () => void }) {
   const onResult = (correct: boolean | null, ms: number) => {
     const next = recordItemResult(data, { correct, ms }, Date.now());
     saveTraining(next);
-    if (planned.item.type === 'quiz' && correct !== null) recordQuizAnswer(correct);
+    if ((planned.item.type === 'quiz' || planned.item.type === 'randomArrange') && correct !== null) recordQuizAnswer(correct);
     setData(next);
     setItemStartedAt(Date.now());
     window.scrollTo({ top: 0 });

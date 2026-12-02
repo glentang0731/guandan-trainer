@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateQuiz, quizSignature } from '@/domain/quiz';
 import type { TrainingData } from '@/types/training';
 import { planSession, recordItemResult, segmentProgress, summarizeSession, tierFor, unlockedKinds } from './dailyTraining';
-import { defaultTrainingData, getDefaultProgress, loadTraining, saveTraining } from './storage';
+import { defaultTrainingData, getDefaultProgress, LEVEL_CONFIGS, loadTraining, saveTraining } from './storage';
 
 const progress = getDefaultProgress();
 const plan = (data: TrainingData, seedBase: number, short = false) =>
@@ -29,17 +29,34 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('每日训练排课', () => {
-  it('第一节课：先上 5 节短课，再热身 16 题、理牌 1 题、找能压的牌 6 题', () => {
+  it('第一节课：先上 5 节短课，再热身 16 题、入门理牌 1 题 + 随机理牌 1 手、找能压的牌 6 题', () => {
     const session = plan(defaultTrainingData(), 1).session!;
     expect(segmentProgress(session)).toEqual([
       { segment: 'lesson', done: 0, total: 5 },
       { segment: 'warmup', done: 0, total: 16 },
-      { segment: 'special', done: 0, total: 1 },
+      { segment: 'special', done: 0, total: 2 },
       { segment: 'practice', done: 0, total: 6 },
     ]);
     const kinds = new Set(session.items.flatMap(({ item }) => (item.type === 'quiz' ? [item.kind] : [])));
     expect([...kinds].sort()).toEqual(['beat', 'compare', 'find', 'identify']);
-    expect(session.items.some(({ item }) => item.type === 'arrange')).toBe(true);
+    expect(session.items.filter(({ item }) => item.type === 'arrange')).toHaveLength(1);
+    expect(session.items.filter(({ item }) => item.type === 'randomArrange')).toHaveLength(1);
+  });
+
+  it('入门理牌题都通过后，理牌日改为 2 手随机牌，难度跟着理牌正确率走', () => {
+    const passedAll = getDefaultProgress();
+    for (const level of LEVEL_CONFIGS.filter((item) => item.type === 'arrange')) {
+      for (const id of level.problemIds) {
+        passedAll.problemMap[id] = { problemId: id, type: 'arrange', status: 'passed', attempts: 1, correctStreak: 1, lastCorrectAt: 1, lastAttemptAt: 1 };
+      }
+    }
+    const stats = { attempts: 10, correct: 10, totalMs: 0, recent: Array(10).fill(1) };
+    const data = { ...defaultTrainingData(), abilities: { arrange: stats } };
+    const session = planSession(data, { date: '2026-12-02', short: false, seedBase: 9, now: 0, progress: passedAll }).session!;
+    const special = session.items.filter(({ segment }) => segment === 'special').map(({ item }) => item);
+    expect(special.map((item) => item.type)).toEqual(['randomArrange', 'randomArrange']);
+    expect(special.every((item) => item.type === 'randomArrange' && item.tier === 2)).toBe(true);
+    expect(new Set(special.map((item) => (item.type === 'randomArrange' ? item.seed : 0))).size).toBe(2);
   });
 
   it('每类题在对应短课学完之后才出现', () => {
@@ -58,7 +75,7 @@ describe('每日训练排课', () => {
     for (let day = 0; day < 3; day += 1) {
       data = plan(data, 100 + day);
       for (const { item } of data.session!.items) {
-        if (item.type === 'quiz') signatures.push(quizSignature(generateQuiz(item.kind, item.seed)));
+        if (item.type === 'quiz') signatures.push(quizSignature(generateQuiz(item.kind, item.seed, item.tier)));
       }
       data = finish(data);
     }
