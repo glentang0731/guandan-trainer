@@ -38,9 +38,16 @@ CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:co
 10. 不引入后端/账号/云存储。本地数据只有一个 key：`guandan_trainer_data`（带 `schemaVersion` 的信封，见 `src/lib/storage.ts`）。Manus 时期的旧 key 按 Glen 决定直接丢弃，不迁移。
 11. 产品承诺要诚实：这是个人练习工具，不宣传“保证提升”。
 
+## 模型分工与交叉审查（Glen 2026-12-03 确认）
+
+- 本项目不在意费用和速度：规划、设计、开发默认都用 Claude Opus 5.5。
+- 凡是改到 `src/domain/`（规则引擎、出牌生成、求解器、牌桌 AI 等）的改动，合并前必须由另一家的模型（目前用 GPT-5.6）独立审查一遍。审查重点是：规则是否与基线 `guandan-competition-2022-v1` 一致、边界情况、测试是否真的覆盖到。
+- 审查发现的问题要么修掉，要么写明不修的理由；审查结论和处理结果写进交付说明。审查意见如果涉及改规则，仍然先问 Glen。
+
 ## 改动后的完成标准
 
 - `pnpm run build` 通过（含全部 Vitest）；`pnpm run lint:core` 通过；新逻辑要有测试，新题要过 `validate:data`。
+- 改到 `src/domain/` 的，已按上一节完成交叉审查。
 - `git diff --check` 无空白错误。
 - 涉及页面的改动，在手机宽度下目测一遍（375×812）。
 - 更新 `docs/掼蛋训练器-开发计划-v3.0.md` 的进度与 `TODO.md` 对应条目（写证据，不要只打勾）。
