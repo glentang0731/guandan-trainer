@@ -1,7 +1,6 @@
 import { createDeck, isWildCard, STANDARD_RANKS } from './guandanRules';
 import type { StandardRank } from './guandanRules';
 import type { HandSolution } from './handSolver';
-import { generatePlays } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { describePattern } from './quiz';
 import type { QuizTier } from './quiz';
@@ -59,26 +58,26 @@ function wildLabel(level: string): string {
   return `逢人配（红桃 ${level}）`;
 }
 
-/** 对比使用者的分法和求解器的分法，指出漏掉的炸弹、同花顺、逢人配用法和单牌。 */
+/** 对比使用者的分法和求解器的分法，指出参考分法里有而你没组出的炸弹、同花顺（含靠逢人配凑成的），以及逢人配用法和单牌。 */
 export function reviewArrangement(hand: Card[], level: string, userPlays: Play[], solution: HandSolution): ArrangeReview {
   const notes: string[] = [];
-  const bombRanks = (plays: Play[]) => new Set(plays.filter((play) => play.pattern.type === 'bomb').map((play) => play.pattern.mainRank));
-  const userBombRanks = bombRanks(userPlays);
-  const referenceBombRanks = bombRanks(solution.plays);
-  for (const rank of naturalBombRanks(hand, level)) {
-    if (!userBombRanks.has(rank) && referenceBombRanks.has(rank)) {
-      notes.push(`手里有 ${hand.filter((card) => card.rank === rank && !isWildCard(card, level)).length} 张 ${rank}，本身就是炸弹，这次被拆开了。`);
-    }
+  const userBombRanks = new Set(userPlays.filter((play) => play.pattern.type === 'bomb').map((play) => play.pattern.mainRank));
+  for (const play of solution.plays) {
+    if (play.pattern.type !== 'bomb' || userBombRanks.has(play.pattern.mainRank)) continue;
+    const rank = play.pattern.mainRank!;
+    const natural = hand.filter((card) => card.rank === rank && !isWildCard(card, level)).length;
+    const wildsUsed = play.pattern.wildAssignments.length;
+    notes.push(wildsUsed > 0
+      ? `手里有 ${natural} 张 ${rank}，加上${wildsUsed === 2 ? '两张' : ''}逢人配就是 ${play.pattern.cardCount} 张炸弹，这次没组出来。`
+      : `手里有 ${natural} 张 ${rank}，本身就是炸弹，这次被拆开了。`);
   }
 
-  const hasFlush = (plays: Play[]) => plays.some((play) => play.pattern.type === 'straightFlush');
-  if (!hasFlush(userPlays) && hasFlush(solution.plays)) {
-    const natural = hand.filter((card) => !isWildCard(card, level));
-    const flush = generatePlays(natural, level).find((play) => play.pattern.type === 'straightFlush');
-    if (flush) {
-      const suit = flush.cards[0].suit;
-      notes.push(`手里有同花顺 ${suit ? SUIT_SYMBOLS[suit] : ''}${describePattern(flush.pattern).replace('同花顺 ', '')}，这次没组出来；同花顺算炸弹，比 5 张炸弹还大。`);
-    }
+  const referenceFlush = solution.plays.find((play) => play.pattern.type === 'straightFlush');
+  if (referenceFlush && !userPlays.some((play) => play.pattern.type === 'straightFlush')) {
+    const suit = referenceFlush.cards.find((card) => !isWildCard(card, level))?.suit;
+    const fill = referenceFlush.pattern.wildAssignments.length;
+    const filled = fill > 0 ? `（用逢人配补${fill === 2 ? '两' : '一'}张）` : '';
+    notes.push(`手里有同花顺 ${suit ? SUIT_SYMBOLS[suit] : ''}${describePattern(referenceFlush.pattern).replace('同花顺 ', '')}${filled}，这次没组出来；同花顺算炸弹，比 5 张炸弹还大。`);
   }
 
   const solutionAssignment = new Map(solution.plays.flatMap((play) => play.pattern.wildAssignments.map((item) => [item.cardId, item])));

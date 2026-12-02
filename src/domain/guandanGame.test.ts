@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
-import { applyGameAction, validateGameAction } from './guandanGame';
-import { classifyHand, getPreferredPattern, RULESET_ID } from './guandanRules';
+import { applyGameAction, PLAY_FLOW_RULES, validateGameAction } from './guandanGame';
+import { canBeat, classifyHand, getPreferredPattern, RULESET_ID } from './guandanRules';
 
 function card(rank: string, suit: Card['suit'], id: string): Card {
   return { rank, suit, id };
@@ -41,6 +41,41 @@ function makeState(options: {
     selfIndex: 0,
   };
 }
+
+describe('PLAY_FLOW_RULES', () => {
+  it('炸弹大小顺序的说明与 canBeat 一致：每一级都能压前一级，反过来不行', () => {
+    const level = '2';
+    const ladder: [string, Card[]][] = [
+      ['4 张炸弹', [...['spades', 'hearts', 'clubs', 'diamonds'] as const].map((suit, index) => card('A', suit, `a${index}`))],
+      ['五张炸弹', [...['spades', 'hearts', 'clubs', 'diamonds', 'spades'] as const].map((suit, index) => card('3', suit, `t${index}`))],
+      ['同花顺', ['3', '4', '5', '6', '7'].map((rank) => card(rank, 'clubs', `f${rank}`))],
+      ['六至10张炸弹', [...['spades', 'hearts', 'clubs', 'diamonds', 'spades', 'hearts'] as const].map((suit, index) => card('4', suit, `x${index}`))],
+      ['四大天王', [card('JK', null, 'J1'), card('JK', null, 'J2'), card('jk', null, 'j1'), card('jk', null, 'j2')]],
+    ];
+    const text = PLAY_FLOW_RULES.join('');
+    const patterns = ladder.map(([label, cards]) => {
+      expect(text).toContain(label);
+      return getPreferredPattern(classifyHand(cards, level).patterns)!;
+    });
+    for (let i = 1; i < patterns.length; i += 1) {
+      expect(canBeat(patterns[i], patterns[i - 1], level), ladder[i][0]).toBe(true);
+      expect(canBeat(patterns[i - 1], patterns[i], level), ladder[i - 1][0]).toBe(false);
+    }
+  });
+
+  it('“张数多的炸弹更大；张数一样比点数”与 canBeat 一致', () => {
+    const level = '2';
+    const suits = ['spades', 'hearts', 'clubs', 'diamonds'] as const;
+    const bomb = (rank: string, size: number) => getPreferredPattern(classifyHand(
+      Array.from({ length: size }, (_, index) => card(rank, suits[index % 4], `${rank}-${size}-${index}`)), level).patterns)!;
+    expect(PLAY_FLOW_RULES.join('')).toContain('张数多的炸弹更大；张数一样的炸弹比点数');
+    expect(canBeat(bomb('3', 7), bomb('A', 6), level)).toBe(true);
+    expect(canBeat(bomb('3', 4), bomb('A', 5), level)).toBe(false);
+    expect(canBeat(bomb('A', 6), bomb('3', 6), level)).toBe(true);
+    const flush = (ranks: string[]) => getPreferredPattern(classifyHand(ranks.map((rank) => card(rank, 'clubs', `c${rank}`)), level).patterns)!;
+    expect(canBeat(flush(['4', '5', '6', '7', '8']), flush(['3', '4', '5', '6', '7']), level)).toBe(true);
+  });
+});
 
 describe('legal game actions', () => {
   it('rejects out-of-turn actions, leading passes, and cards not owned by the player', () => {

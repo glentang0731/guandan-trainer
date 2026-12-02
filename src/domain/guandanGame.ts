@@ -5,6 +5,7 @@ import {
   classifyHand,
   getPreferredPattern,
   patternLabel,
+  RULES_OVERVIEW,
   RULESET_ID,
   type HandPattern,
   type PatternType,
@@ -29,6 +30,7 @@ export const PLAY_FLOW_RULES = [
   '一圈的第一手叫“领出”：可以出任何合法牌型，但不能不出。',
   '轮到跟牌时，要么出能压过上一手的牌，要么“过”（不要）。',
   '跟牌必须同牌型、同张数且更大；一样大不算压过。炸弹可以压任何普通牌型。',
+  `炸弹之间按大小比：${RULES_OVERVIEW.bombLadder.slice(1).map((step) => step.label).join(' < ')}。张数多的炸弹更大；张数一样的炸弹比点数，同花顺之间比最大的那张。`,
   '其余还在打的人都“过”了，最后出牌的人重新领出。',
   '如果最后出牌的人已经出完，由他的队友接着领出，这叫“接风”。',
 ] as const;

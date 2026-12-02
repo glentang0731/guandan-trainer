@@ -228,28 +228,26 @@ function solveWithoutJokers(cards: Card[], level: string): { score: Score; plays
   return { score, plays: order.map((group) => realize(group, pools, level)) };
 }
 
-function bombCount(plays: Play[]): number {
-  return plays.filter((play) => ['bomb', 'straightFlush', 'fourJokers'].includes(play.pattern.type)).length;
+function scorePlays(plays: Play[]): Score {
+  return {
+    hands: plays.length,
+    bombs: plays.filter((play) => ['bomb', 'straightFlush', 'fourJokers'].includes(play.pattern.type)).length,
+    singles: plays.filter((play) => play.pattern.type === 'single').length,
+  };
 }
 
 /** 求一手牌的最少手数，并给出一种分法（手数相同时尽量多留炸弹和同花顺）。 */
 export function solveHand(hand: Card[], level: string): HandSolution {
   const jokers = jokerPlays(hand, level);
   const rest = hand.filter((card) => card.suit !== null);
-  let best = solveWithoutJokers(rest, level);
-  let bestBombs = bombCount(best.plays);
+  let best = solveWithoutJokers(rest, level).plays;
   const flushes = generatePlays(rest, level).filter((play) => play.pattern.type === 'straightFlush');
   for (const flush of flushes) {
     const used = new Set(flush.cards.map((card) => card.id));
-    const remainder = solveWithoutJokers(rest.filter((card) => !used.has(card.id)), level);
-    if (remainder.score.hands + 1 !== best.score.hands) continue;
-    const plays = [flush, ...remainder.plays];
-    if (bombCount(plays) > bestBombs) {
-      best = { score: { ...remainder.score, hands: remainder.score.hands + 1 }, plays };
-      bestBombs = bombCount(plays);
-    }
+    const plays = [flush, ...solveWithoutJokers(rest.filter((card) => !used.has(card.id)), level).plays];
+    if (better(scorePlays(plays), scorePlays(best))) best = plays;
   }
-  const plays = [...jokers, ...best.plays];
+  const plays = [...jokers, ...best];
   return { hands: plays.length, plays };
 }
 

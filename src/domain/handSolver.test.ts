@@ -101,6 +101,45 @@ describe('最少手数求解器', () => {
     expect(types).toEqual(['bomb', 'straightFlush'].sort());
   });
 
+  it('手数和炸弹数都相同时，单牌更少的分法优先（含同花顺的候选也比较单牌）', () => {
+    const deck = createDeck();
+    const used = new Set<string>();
+    const pick = (rank: string, suit: Card['suit']) => {
+      const card = deck.find((item) => item.rank === rank && item.suit === suit && !used.has(item.id))!;
+      used.add(card.id);
+      return card;
+    };
+    const hand = [
+      pick('J', 'spades'), pick('Q', 'spades'), pick('10', 'spades'), pick('9', 'spades'), pick('K', 'spades'),
+      pick('K', 'diamonds'), pick('K', 'clubs'), pick('6', 'hearts'), pick('7', 'diamonds'), pick('A', 'diamonds'),
+      pick('3', 'hearts'),
+    ];
+    const solution = expectSolution(hand, '3');
+    expect(solution.hands).toBe(bruteForceMinHands(hand, '3'));
+    expect(solution.plays.filter((play) => ['bomb', 'straightFlush'].includes(play.pattern.type))).toHaveLength(1);
+    expect(solution.plays.filter((play) => play.pattern.type === 'single')).toHaveLength(2);
+  });
+
+  it('罕见牌型：四大天王、10 张炸弹（8 张 + 两张配）、A-2-3-4-5、10-J-Q-K-A', () => {
+    const deck = createDeck();
+    const used = new Set<string>();
+    const take = (rank: string, count: number, suit?: Card['suit']) => deck
+      .filter((card) => card.rank === rank && (suit === undefined || card.suit === suit) && !used.has(card.id))
+      .slice(0, count)
+      .map((card) => { used.add(card.id); return card; });
+    const level = '3';
+    const hand = [
+      ...take('JK', 2), ...take('jk', 2),
+      ...take('9', 8), ...take('3', 2, 'hearts'),
+      ...take('A', 1, 'spades'), ...take('2', 1, 'diamonds'), ...take('3', 1, 'clubs'), ...take('4', 1, 'diamonds'), ...take('5', 1, 'clubs'),
+      ...take('10', 1, 'spades'), ...take('J', 1, 'diamonds'), ...take('Q', 1, 'clubs'), ...take('K', 1, 'diamonds'), ...take('A', 1, 'clubs'),
+    ];
+    const solution = expectSolution(hand, level);
+    expect(solution.hands).toBe(4);
+    const shapes = solution.plays.map((play) => `${play.pattern.type}:${play.pattern.cardCount}`).sort();
+    expect(shapes).toEqual(['bomb:10', 'fourJokers:4', 'straight:5', 'straight:5']);
+  });
+
   it('checkPartition 拒绝漏牌、重复用牌和不成牌型的分组', () => {
     const deck = createDeck();
     const hand = [deck.find((card) => card.rank === '5')!, deck.find((card) => card.rank === '7')!, deck.find((card) => card.rank === 'K')!];

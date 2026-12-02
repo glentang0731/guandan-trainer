@@ -77,4 +77,21 @@ describe('理牌反馈', () => {
     const review = reviewArrangement(hand, level, hand.map((card) => asPlay([card], level)), solution);
     expect(review.notes.some((note) => note.includes('逢人配') && note.includes('顺子'))).toBe(true);
   });
+
+  it('靠逢人配才能凑成的炸弹和同花顺，没组出来也会提醒', () => {
+    const takeWild = (level: string) => {
+      const wild = deck.find((card) => isWildCard(card, level) && !used.has(card.id))!;
+      used.add(wild.id);
+      return wild;
+    };
+    const bombHand = [pick('8', 'clubs'), pick('8', 'diamonds'), pick('8', 'spades'), takeWild('7')];
+    const bombReview = reviewArrangement(bombHand, '7', bombHand.map((card) => asPlay([card], '7')), solveHand(bombHand, '7'));
+    expect(bombReview.notes.some((note) => note.includes('3 张 8') && note.includes('加上逢人配就是 4 张炸弹'))).toBe(true);
+
+    const flushHand = [pick('3', 'diamonds'), pick('4', 'diamonds'), pick('5', 'diamonds'), pick('6', 'diamonds'), takeWild('2')];
+    const flushSolution = solveHand(flushHand, '2');
+    expect(flushSolution.plays.map((play) => play.pattern.type)).toEqual(['straightFlush']);
+    const flushReview = reviewArrangement(flushHand, '2', flushHand.map((card) => asPlay([card], '2')), flushSolution);
+    expect(flushReview.notes.some((note) => note.includes('同花顺 ♦') && note.includes('用逢人配补一张'))).toBe(true);
+  });
 });
