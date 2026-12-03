@@ -32,11 +32,12 @@ export interface GameState {
   selfIndex: number; // 0-3, self is always at index 0 for display
 }
 
+/** 出牌顺序是 你 → 下家 → 队友 → 上家；下家和上家是对手。 */
 export const POSITION_NAMES: Record<PlayerPosition, string> = {
   self: '你',
   teammate: '队友',
-  enemy1: '敌方A',
-  enemy2: '敌方B',
+  enemy1: '下家',
+  enemy2: '上家',
 };
 
 export const POSITION_ORDER: PlayerPosition[] = ['self', 'enemy1', 'teammate', 'enemy2'];

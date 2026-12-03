@@ -9,6 +9,7 @@ import { MemoryMode } from '@/sections/MemoryMode';
 import { DecisionMode } from '@/sections/DecisionMode';
 import { DailyTraining } from '@/sections/DailyTraining';
 import { RandomArrangePractice } from '@/sections/RandomArrange';
+import { CoachTablePractice } from '@/sections/CoachTable';
 import type { QuizTier } from '@/domain/quiz';
 
 type Tab = 'home' | 'training' | 'progress' | 'cheatsheet';
@@ -39,13 +40,7 @@ export default function App() {
         case 'decision':
           return <DecisionMode levelKey={subPage.levelKey} onBack={() => setSubPage(null)} />;
         case 'simulation':
-          return (
-            <section className="space-y-4 rounded-xl bg-[#1a3d26] p-4">
-              <h2 className="text-lg font-bold">教练牌桌开发中</h2>
-              <p className="text-sm leading-relaxed text-gray-300">和三个电脑玩家打完整一副牌，可以要提示、打完复盘。预计第 3–4 周开放。</p>
-              <button type="button" className="min-h-11 rounded-lg bg-white/10 px-4" onClick={() => setSubPage(null)}>返回训练中心</button>
-            </section>
-          );
+          return <CoachTablePractice onBack={() => setSubPage(null)} />;
       }
     }
     switch (tab) {

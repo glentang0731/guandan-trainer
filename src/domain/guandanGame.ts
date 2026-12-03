@@ -1,8 +1,13 @@
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
+import { POSITION_NAMES } from '@/types/simulation';
+import { createRng, pickOne, randomLevel, shuffle } from './random';
 import {
   canBeat,
   classifyHand,
+  createDeck,
+  RULESET_CONFIG,
+  type StandardRank,
   getPreferredPattern,
   patternLabel,
   RULES_OVERVIEW,
@@ -33,10 +38,11 @@ export const PLAY_FLOW_RULES = [
   `炸弹之间按大小比：${RULES_OVERVIEW.bombLadder.slice(1).map((step) => step.label).join(' < ')}。张数多的炸弹更大；张数一样的炸弹比点数，同花顺之间比最大的那张。`,
   '其余还在打的人都“过”了，最后出牌的人重新领出。',
   '如果最后出牌的人已经出完，由他的队友接着领出，这叫“接风”。',
+  '出完的先后就是名次：头游、二游、三游、末游。同一队两人拿下头游和二游（双下），这一副立刻结束。',
 ] as const;
 
-const TURN_ORDER: PlayerPosition[] = ['self', 'enemy1', 'teammate', 'enemy2'];
-const PARTNER: Record<PlayerPosition, PlayerPosition> = {
+export const TURN_ORDER: PlayerPosition[] = ['self', 'enemy1', 'teammate', 'enemy2'];
+export const PARTNER: Record<PlayerPosition, PlayerPosition> = {
   self: 'teammate',
   teammate: 'self',
   enemy1: 'enemy2',
@@ -116,7 +122,12 @@ export function validateGameAction(
 }
 
 function completeGameIfNeeded(state: GameState): boolean {
-  const outPlayers = Object.values(state.players).filter((player) => player.isOut).length;
+  const out = TURN_ORDER.filter((position) => state.players[position].isOut);
+  if (out.length === 2 && PARTNER[out[0]] === out[1]) {
+    state.table.phase = 'gameOver';
+    return true;
+  }
+  const outPlayers = out.length;
   if (outPlayers < 3) return false;
   const finalPlayer = Object.values(state.players).find((player) => !player.isOut);
   if (finalPlayer) {
@@ -194,4 +205,72 @@ export function applyGameAction(
   }
 
   return { valid: true, state: next, pattern: playedPattern };
+}
+
+/** 一副教练牌：只存种子就能重现发牌；initialHands 供复盘回放。 */
+export interface TableGame {
+  seed: number;
+  level: StandardRank;
+  initialHands: Record<PlayerPosition, Card[]>;
+  state: GameState;
+}
+
+/** 按种子洗两副牌发给四家，随机定级牌和第一个领出的人。 */
+export function createTableGame(seed: number): TableGame {
+  const rng = createRng(Math.imul(seed, 0x27d4eb2d) + 0x165667b1);
+  const level = randomLevel(rng);
+  const deck = shuffle(rng, createDeck());
+  const size = RULESET_CONFIG.cardsPerPlayer;
+  const initialHands = Object.fromEntries(
+    TURN_ORDER.map((position, index) => [position, deck.slice(index * size, (index + 1) * size)]),
+  ) as Record<PlayerPosition, Card[]>;
+  const leader = pickOne(rng, TURN_ORDER);
+  const players = Object.fromEntries(TURN_ORDER.map((position) => [position, {
+    position,
+    name: POSITION_NAMES[position],
+    cards: [...initialHands[position]],
+    cardCount: size,
+    isOut: false,
+    finishOrder: 0,
+  }])) as GameState['players'];
+  return {
+    seed,
+    level,
+    initialHands,
+    state: {
+      players,
+      table: { phase: 'playing', rulesetId: RULESET_ID, currentPlayer: leader, lastHand: null, lastValidPlayer: null, roundStarter: leader, passCount: 0, level },
+      history: [],
+      selfIndex: 0,
+    },
+  };
+}
+
+export const FINISH_NAMES = ['', '头游', '二游', '三游', '末游'] as const;
+
+export interface DealResult {
+  /** 已排出名次的人，按出完先后。双下时只有两人。 */
+  order: PlayerPosition[];
+  /** 拿到头游的一队。 */
+  winners: 'us' | 'them';
+  /** 头游的队友是第几个出完的：2 = 双下，3 或 4。 */
+  partnerFinish: 2 | 3 | 4;
+  summary: string;
+}
+
+/** 一副结束后的名次。牌局没结束时返回 null。 */
+export function getDealResult(state: GameState): DealResult | null {
+  if (state.table.phase !== 'gameOver') return null;
+  const order = TURN_ORDER
+    .filter((position) => state.players[position].finishOrder > 0)
+    .sort((a, b) => state.players[a].finishOrder - state.players[b].finishOrder);
+  const first = order[0];
+  const partner = PARTNER[first];
+  const partnerFinish = (state.players[partner].finishOrder || 4) as 2 | 3 | 4;
+  const winners = first === 'self' || first === 'teammate' ? 'us' : 'them';
+  const team = winners === 'us' ? '你们队' : '对手';
+  const detail = partnerFinish === 2
+    ? `${POSITION_NAMES[first]}头游、${POSITION_NAMES[partner]}二游，${winners === 'us' ? '对手' : '你们队'}双下，这一副提前结束。`
+    : `${POSITION_NAMES[first]}头游，${POSITION_NAMES[partner]}${FINISH_NAMES[partnerFinish]}。`;
+  return { order, winners, partnerFinish, summary: `${team}拿到头游：${detail}` };
 }

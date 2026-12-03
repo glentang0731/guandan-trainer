@@ -4,6 +4,7 @@ import { createRng, shuffle } from '@/domain/random';
 import { getLesson, LESSON_ORDER } from '@/data/lessons';
 import type { LessonId } from '@/data/lessons';
 import { getLocalDateKey, LEVEL_CONFIGS, loadProgress, loadTraining, recordQuizAnswer, saveTraining } from '@/lib/storage';
+import { TABLE_STATUS } from '@/data/questionBankStatus';
 import type { ProblemType, UserProgress } from '@/types/guandan';
 import type {
   AbilityKey,
@@ -36,22 +37,32 @@ export const SEGMENT_NAMES: Record<SegmentKey, string> = {
 };
 
 const WARMUP_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wild'];
+/** practice 是“找出能压的牌”的题数；tables 是实战段打几副教练牌（牌桌开放后才排）。 */
 export const SESSION_SIZES = {
-  full: { warmup: 16, practice: 6 },
-  short: { warmup: 10, practice: 0 },
+  full: { warmup: 16, practice: 2, tables: 1 },
+  short: { warmup: 10, practice: 0, tables: 0 },
 } as const;
+/** 牌桌没开放时，实战段改做这么多道“找出能压的牌”。 */
+const FIND_WITHOUT_TABLE = 6;
 const FIRST_SESSION_LESSONS = 5;
 const LATER_SESSION_LESSONS = 1;
 const REVIEW_LIMIT = 5;
 const REVIEW_QUEUE_LIMIT = 30;
 const RECENT_LIMIT = 600;
 const MAX_COUNTED_MS = 120_000;
+/** 一副教练牌正常要打好几分钟，计时上限单独放宽。 */
+const MAX_COUNTED_TABLE_MS = 30 * 60_000;
+
+/** 计入练习时长的毫秒数：防止离开没关页面时把时间算得过长。 */
+export function countedMs(item: SessionItem | undefined, ms: number): number {
+  return Math.min(ms, item?.type === 'table' ? MAX_COUNTED_TABLE_MS : MAX_COUNTED_MS);
+}
 /** 理牌日的理牌手数（10 分钟短节只理 1 手）：入门固定题没通过完时先出 1 道固定题，其余是随机牌。 */
 const ARRANGE_PER_SESSION = 2;
 
 /** 某一项属于哪个能力（随机理牌和入门理牌都算“理牌”）。 */
 export function abilityOf(item: SessionItem): AbilityKey | null {
-  if (item.type === 'lesson') return null;
+  if (item.type === 'lesson' || item.type === 'table') return null;
   if (item.type === 'quiz') return item.kind;
   if (item.type === 'randomArrange') return 'arrange';
   return item.type;
@@ -157,7 +168,11 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
   }
 
   if (kinds.includes('find')) {
-    for (let i = 0; i < sizes.practice; i += 1) items.push({ segment: 'practice', item: freshQuiz('find') });
+    const practice = TABLE_STATUS.enabled ? sizes.practice : FIND_WITHOUT_TABLE;
+    for (let i = 0; i < practice; i += 1) items.push({ segment: 'practice', item: freshQuiz('find') });
+    for (let i = 0; TABLE_STATUS.enabled && i < sizes.tables; i += 1) {
+      items.push({ segment: 'practice', item: { type: 'table', seed: (options.seedBase + Math.imul(i + 1, 0x2c1b3c6d)) >>> 0 } });
+    }
   }
 
   const session: SessionState = {
@@ -205,6 +220,16 @@ export function recordPracticeResult(ability: AbilityKey, correct: boolean, ms: 
   recordQuizAnswer(correct);
 }
 
+function addTableResult(stats: TrainingData['tableStats'], won: boolean): TrainingData['tableStats'] {
+  return { games: stats.games + 1, wins: stats.wins + (won ? 1 : 0) };
+}
+
+/** 单独打完一副教练牌（won = 你们队拿到头游）。 */
+export function recordTableResult(won: boolean): void {
+  const data = loadTraining();
+  saveTraining({ ...data, tableStats: addTableResult(data.tableStats, won) });
+}
+
 function sameRef(a: QuizRef, b: QuizRef): boolean {
   return a.kind === b.kind && a.seed === b.seed && (a.tier ?? 1) === (b.tier ?? 1);
 }
@@ -228,6 +253,7 @@ export function recordItemResult(data: TrainingData, result: ItemResult, now: nu
     if (!next.lessonsDone.includes(item.lessonId)) next.lessonsDone = [...next.lessonsDone, item.lessonId];
     return next;
   }
+  if (item.type === 'table') return { ...next, tableStats: addTableResult(next.tableStats, result.correct === true) };
   const correct = result.correct === true;
   const ability = abilityOf(item)!;
   next.abilities = { ...next.abilities, [ability]: updateAbility(next.abilities[ability], correct, result.ms) };
@@ -269,6 +295,8 @@ export interface SessionSummary {
   correct: number;
   totalMs: number;
   lessons: string[];
+  /** 教练牌：打了几副，几副是你们队头游。 */
+  tables: { played: number; won: number };
   byAbility: AbilityLine[];
   weakest: AbilityLine | null;
   tomorrow: string;
@@ -277,12 +305,18 @@ export interface SessionSummary {
 export function summarizeSession(session: SessionState, lessonsDone: readonly LessonId[]): SessionSummary {
   const byAbility = new Map<AbilityKey, AbilityLine>();
   const lessons: string[] = [];
+  const tables = { played: 0, won: 0 };
   let totalMs = 0;
   session.results.forEach((result, index) => {
     const { item } = session.items[index];
-    totalMs += Math.min(result.ms, MAX_COUNTED_MS);
+    totalMs += countedMs(item, result.ms);
     if (item.type === 'lesson') {
       lessons.push(getLesson(item.lessonId).title);
+      return;
+    }
+    if (item.type === 'table') {
+      tables.played += 1;
+      if (result.correct) tables.won += 1;
       return;
     }
     const key = abilityOf(item)!;
@@ -304,6 +338,7 @@ export function summarizeSession(session: SessionState, lessonsDone: readonly Le
     correct: lines.reduce((sum, line) => sum + line.correct, 0),
     totalMs,
     lessons,
+    tables,
     byAbility: lines,
     weakest,
     tomorrow,

@@ -19,7 +19,10 @@ interface TrainingPageProps {
 export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision, onSimulation }: TrainingPageProps) {
   const [activeTab, setActiveTab] = useState<ProblemType>('arrange');
   const progress = loadProgress();
-  const recommended = tierFor(loadTraining().abilities.arrange);
+  const training = loadTraining();
+  const recommended = tierFor(training.abilities.arrange);
+  const hasSavedTable = !!training.tables.free;
+  const tableStats = training.tableStats;
 
   const levels = getAllLevelConfigs().filter(l => l.type === activeTab);
 
@@ -52,9 +55,9 @@ export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision,
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1">
             <h3 className="text-lg font-bold text-white">教练牌桌</h3>
-            <span className="rounded-full border border-purple-500/20 bg-purple-500/20 px-2 py-0.5 text-[10px] text-purple-300">开发中</span>
+            <span className="rounded-full border border-purple-500/20 bg-purple-500/20 px-2 py-0.5 text-[10px] text-purple-300">{hasSavedTable ? '有一副没打完' : '基础水平电脑'}</span>
           </div>
-          <p className="text-sm text-gray-400">和电脑玩家打完整一副，可要提示</p>
+          <p className="text-sm text-gray-400">和三个电脑玩家打一副：不限时，可看能出什么、要提示，打完复盘{tableStats.games > 0 ? ` · 已打 ${tableStats.games} 副，头游 ${tableStats.wins} 副` : ''}</p>
         </div>
         <ArrowRight className="w-5 h-5 text-gray-500 shrink-0" />
       </button>

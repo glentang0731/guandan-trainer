@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateQuiz, quizSignature } from '@/domain/quiz';
 import type { TrainingData } from '@/types/training';
-import { planSession, recordItemResult, segmentProgress, summarizeSession, tierFor, unlockedKinds } from './dailyTraining';
+import { countedMs, planSession, recordItemResult, segmentProgress, summarizeSession, tierFor, unlockedKinds } from './dailyTraining';
 import { defaultTrainingData, getDefaultProgress, LEVEL_CONFIGS, loadTraining, saveTraining } from './storage';
 
 const progress = getDefaultProgress();
@@ -29,14 +29,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('每日训练排课', () => {
-  it('第一节课：先上 5 节短课，再热身 16 题、入门理牌 1 题 + 随机理牌 1 手、找能压的牌 6 题', () => {
+  it('第一节课：先上 5 节短课，再热身 16 题、入门理牌 1 题 + 随机理牌 1 手、实战（找能压的牌 2 题 + 教练牌 1 副）', () => {
     const session = plan(defaultTrainingData(), 1).session!;
     expect(segmentProgress(session)).toEqual([
       { segment: 'lesson', done: 0, total: 5 },
       { segment: 'warmup', done: 0, total: 16 },
       { segment: 'special', done: 0, total: 2 },
-      { segment: 'practice', done: 0, total: 6 },
+      { segment: 'practice', done: 0, total: 3 },
     ]);
+    expect(session.items.at(-1)!.item.type).toBe('table');
     const kinds = new Set(session.items.flatMap(({ item }) => (item.type === 'quiz' ? [item.kind] : [])));
     expect([...kinds].sort()).toEqual(['beat', 'compare', 'find', 'identify']);
     expect(session.items.filter(({ item }) => item.type === 'arrange')).toHaveLength(1);
@@ -79,8 +80,19 @@ describe('每日训练排课', () => {
       }
       data = finish(data);
     }
-    expect(signatures.length).toBeGreaterThan(60);
+    expect(signatures.length).toBeGreaterThan(50);
     expect(new Set(signatures).size).toBe(signatures.length);
+  });
+
+  it('教练牌一副记入牌桌战绩，不算进答题正确率；小结里单列', () => {
+    let data = plan(defaultTrainingData(), 11);
+    data = finish(data, (index) => data.session!.items[index].item.type !== 'table');
+    expect(data.tableStats).toEqual({ games: 1, wins: 0 });
+    const summary = summarizeSession(data.session!, data.lessonsDone);
+    expect(summary.tables).toEqual({ played: 1, won: 0 });
+    expect(summary.answered).toBe(data.session!.items.filter(({ item }) => item.type !== 'lesson' && item.type !== 'table').length);
+    expect(countedMs({ type: 'table', seed: 1 }, 9 * 60_000)).toBe(9 * 60_000);
+    expect(countedMs({ type: 'quiz', kind: 'beat', seed: 1 }, 9 * 60_000)).toBe(120_000);
   });
 
   it('只练 10 分钟：热身 10 题加一个专项，没有实战练习', () => {

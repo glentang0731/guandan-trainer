@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Pause } from 'lucide-react';
 import { generateQuiz } from '@/domain/quiz';
 import {
+  countedMs,
   levelKeyForProblem,
   recordItemResult,
   SEGMENT_NAMES,
@@ -15,9 +16,8 @@ import { LessonView } from './LessonView';
 import { MemoryMode } from './MemoryMode';
 import { ChoiceQuizView, FindQuizView } from './QuizViews';
 import { RandomArrange } from './RandomArrange';
+import { CoachTable } from './CoachTable';
 import { dealArrangeHand } from '@/domain/arrangeDeal';
-
-const MAX_COUNTED_MS = 120_000;
 
 function formatDuration(ms: number): string {
   const seconds = Math.floor(ms / 1000);
@@ -25,7 +25,7 @@ function formatDuration(ms: number): string {
 }
 
 function completedMs(session: SessionState): number {
-  return session.results.reduce((sum, result) => sum + Math.min(result.ms, MAX_COUNTED_MS), 0);
+  return session.results.reduce((sum, result, index) => sum + countedMs(session.items[index]?.item, result.ms), 0);
 }
 
 function SessionHeader({ session, startedAt, onPause }: { session: SessionState; startedAt: number; onPause: () => void }) {
@@ -40,7 +40,7 @@ function SessionHeader({ session, startedAt, onPause }: { session: SessionState;
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-bold text-white">{session.short ? '今天的 10 分钟' : '今天的训练'}</h2>
-          <p className="text-xs text-gray-400">已练 {formatDuration(completedMs(session) + Math.min(now - startedAt, MAX_COUNTED_MS))} · 第 {session.index + 1}/{session.items.length} 项</p>
+          <p className="text-xs text-gray-400">已练 {formatDuration(completedMs(session) + countedMs(session.items[session.index]?.item, now - startedAt))} · 第 {session.index + 1}/{session.items.length} 项</p>
         </div>
         <button type="button" onClick={onPause} className="flex min-h-11 items-center gap-1 rounded-lg bg-white/10 px-3 text-sm text-gray-200">
           <Pause className="h-4 w-4" />暂停
@@ -62,8 +62,9 @@ function SessionHeader({ session, startedAt, onPause }: { session: SessionState;
   );
 }
 
-function ItemContent({ planned, onResult, onPause }: {
+function ItemContent({ planned, saveKey, onResult, onPause }: {
   planned: PlannedItem;
+  saveKey: string;
   onResult: (correct: boolean | null, ms: number) => void;
   onPause: () => void;
 }) {
@@ -83,6 +84,9 @@ function ItemContent({ planned, onResult, onPause }: {
     case 'memory':
       return <MemoryMode levelKey={levelKeyForProblem(item.problemId)} problemId={item.problemId} onBack={onPause}
         onFinish={(correct) => onResult(correct, Date.now() - startedAt)} />;
+    case 'table':
+      return <CoachTable seed={item.seed} saveKey={saveKey} onPause={onPause} finishLabel="继续今天的训练"
+        onFinish={(won, ms) => onResult(won, ms)} />;
     case 'quiz':
       if (quiz?.mode === 'find') return <FindQuizView quiz={quiz} review={item.review} onDone={(answer) => onResult(answer.correct, answer.ms)} />;
       if (quiz?.mode === 'choice') return <ChoiceQuizView quiz={quiz} review={item.review} onDone={(answer) => onResult(answer.correct, answer.ms)} />;
@@ -100,6 +104,7 @@ function SummaryView({ data, onExit }: { data: TrainingData; onExit: () => void 
           答对 {summary.correct}/{summary.answered} 题 · 用时约 {Math.max(1, Math.round(summary.totalMs / 60000))} 分钟
         </p>
         {summary.lessons.length > 0 && <p className="mt-1 text-sm text-gray-300">学了：{summary.lessons.join('、')}</p>}
+        {summary.tables.played > 0 && <p className="mt-1 text-sm text-gray-300">教练牌桌打了 {summary.tables.played} 副，你们队头游 {summary.tables.won} 副。</p>}
       </div>
       <div className="space-y-2 rounded-xl bg-[#1a3d26] p-4">
         <h3 className="text-sm font-bold text-gray-300">各项表现</h3>
@@ -125,7 +130,7 @@ export function DailyTraining({ onExit }: { onExit: () => void }) {
 
   const planned = session.items[session.index];
   const onResult = (correct: boolean | null, ms: number) => {
-    const next = recordItemResult(data, { correct, ms }, Date.now());
+    const next = recordItemResult(loadTraining(), { correct, ms }, Date.now());
     saveTraining(next);
     if ((planned.item.type === 'quiz' || planned.item.type === 'randomArrange') && correct !== null) recordQuizAnswer(correct);
     setData(next);
@@ -136,7 +141,7 @@ export function DailyTraining({ onExit }: { onExit: () => void }) {
   return (
     <div className="space-y-4">
       <SessionHeader key={session.index} session={session} startedAt={itemStartedAt} onPause={onExit} />
-      <ItemContent key={`${session.id}-${session.index}`} planned={planned} onResult={onResult} onPause={onExit} />
+      <ItemContent key={`${session.id}-${session.index}`} planned={planned} saveKey={`${session.id}-${session.index}`} onResult={onResult} onPause={onExit} />
     </div>
   );
 }

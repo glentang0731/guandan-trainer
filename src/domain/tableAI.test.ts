@@ -1,0 +1,273 @@
+import { describe, expect, it } from 'vitest';
+import { applyGameAction, createTableGame, getDealResult } from './guandanGame';
+import { classifyHand, createDeck, getPreferredPattern, RULESET_ID } from './guandanRules';
+import { generatePlays } from './moveGenerator';
+import { selfPlay } from './selfPlay';
+import { decideAction, planHand, preferLooseCards } from './tableAI';
+import { explainIllegal, legalOptions, playChoices, reviewDeal } from './tableCoach';
+import type { Card } from '@/types/guandan';
+import type { GameState, PlayerPosition } from '@/types/simulation';
+
+const deck = createDeck();
+function hand(...faces: string[]): Card[] {
+  const used = new Set<string>();
+  return faces.map((face) => {
+    const [rank, suit] = face.split(':');
+    const card = deck.find((item) => item.rank === rank && (item.suit ?? 'joker') === suit && !used.has(item.id))!;
+    used.add(card.id);
+    return card;
+  });
+}
+
+/** 四家手牌各自独立取牌（测试只看一两家，不在乎和别家重复）。 */
+function table(options: {
+  hands: Partial<Record<PlayerPosition, Card[]>>;
+  current: PlayerPosition;
+  last?: { player: PlayerPosition; cards: Card[] };
+  level?: string;
+}): GameState {
+  const level = options.level ?? '2';
+  const filler = (position: string) => hand('9:clubs', '9:diamonds', 'K:clubs').map((card) => ({ ...card, id: `${position}-${card.id}` }));
+  const players = Object.fromEntries((['self', 'enemy1', 'teammate', 'enemy2'] as PlayerPosition[]).map((position) => {
+    const cards = options.hands[position] ?? filler(position);
+    return [position, { position, name: position, cards, cardCount: cards.length, isOut: false, finishOrder: 0 }];
+  })) as GameState['players'];
+  const last = options.last;
+  return {
+    players,
+    table: {
+      phase: 'playing',
+      rulesetId: RULESET_ID,
+      currentPlayer: options.current,
+      lastHand: last ? { player: last.player, cards: last.cards, type: '', pattern: getPreferredPattern(classifyHand(last.cards, level).patterns) } : null,
+      lastValidPlayer: last?.player ?? null,
+      roundStarter: last?.player ?? options.current,
+      passCount: 0,
+      level,
+    },
+    history: [],
+    selfIndex: 0,
+  };
+}
+
+const many = (prefix: string, count: number): Card[] => Array.from({ length: count }, (_, index) => ({ ...hand('Q:clubs')[0], id: `${prefix}-${index}` }));
+
+describe('牌桌规则：双下与名次', () => {
+  it('同一队两人先后出完，这一副立刻结束；名次只排两人', () => {
+    const state = table({ current: 'teammate', hands: { self: [], teammate: hand('5:clubs') } });
+    state.players.self.isOut = true;
+    state.players.self.finishOrder = 1;
+    state.players.self.cardCount = 0;
+    const result = applyGameAction(state, 'teammate', { type: 'play', cardIds: [state.players.teammate.cards[0].id!] });
+    expect(result.valid).toBe(true);
+    expect(result.state.table.phase).toBe('gameOver');
+    const deal = getDealResult(result.state)!;
+    expect(deal.order).toEqual(['self', 'teammate']);
+    expect(deal.partnerFinish).toBe(2);
+    expect(deal.winners).toBe('us');
+    expect(deal.summary).toContain('双下');
+  });
+
+  it('两队各出完一人时继续打；第三个人出完后，剩下的人是末游', () => {
+    const state = table({ current: 'enemy1', hands: { self: [], enemy1: hand('5:clubs') } });
+    state.players.self.isOut = true;
+    state.players.self.finishOrder = 1;
+    state.players.self.cardCount = 0;
+    state.players.teammate.cards = hand('A:clubs');
+    state.players.teammate.cardCount = 1;
+    const second = applyGameAction(state, 'enemy1', { type: 'play', cardIds: [state.players.enemy1.cards[0].id!] });
+    expect(second.state.table.phase).toBe('playing');
+    expect(second.state.players.enemy1.finishOrder).toBe(2);
+    expect(second.state.table.currentPlayer).toBe('teammate');
+    const third = applyGameAction(second.state, 'teammate', { type: 'play', cardIds: [second.state.players.teammate.cards[0].id!] });
+    expect(third.valid).toBe(true);
+    expect(third.state.table.phase).toBe('gameOver');
+    expect(third.state.players.teammate.finishOrder).toBe(3);
+    expect(third.state.players.enemy2.finishOrder).toBe(4);
+    const deal = getDealResult(third.state)!;
+    expect(deal.order).toEqual(['self', 'enemy1', 'teammate', 'enemy2']);
+    expect(deal.winners).toBe('us');
+    expect(deal.partnerFinish).toBe(3);
+  });
+
+  it('接风：出完的人那一手三家都过，由他的队友领出', () => {
+    let state = table({ current: 'enemy1', hands: { enemy1: hand('5:clubs') } });
+    const steps: [PlayerPosition, boolean][] = [['enemy1', true], ['teammate', false], ['enemy2', false], ['self', false]];
+    for (const [position, plays] of steps) {
+      expect(state.table.currentPlayer).toBe(position);
+      const result = applyGameAction(state, position, plays ? { type: 'play', cardIds: [state.players[position].cards[0].id!] } : { type: 'pass' });
+      expect(result.valid).toBe(true);
+      state = result.state;
+    }
+    expect(state.players.enemy1.isOut).toBe(true);
+    expect(state.table.lastHand).toBeNull();
+    expect(state.table.currentPlayer).toBe('enemy2');
+  });
+
+  it('同一个种子发出同一副牌：四家各 27 张、108 张实体牌不重复', () => {
+    const a = createTableGame(42);
+    expect(createTableGame(42)).toEqual(a);
+    const ids = Object.values(a.initialHands).flat().map((card) => card.id);
+    expect(ids).toHaveLength(108);
+    expect(new Set(ids).size).toBe(108);
+    expect(Object.values(a.initialHands).every((cards) => cards.length === 27)).toBe(true);
+  });
+});
+
+describe('电脑玩家的几条规则', () => {
+  it('能压也不压队友的牌（除非这一手正好出完）', () => {
+    const state = table({ current: 'self', hands: { self: hand('A:spades', '3:clubs', '4:hearts') }, last: { player: 'teammate', cards: hand('8:clubs') } });
+    const decision = decideAction(state, 'self');
+    expect(decision.action.type).toBe('pass');
+    expect(decision.reason).toContain('队友');
+    const finishing = table({ current: 'self', hands: { self: hand('A:spades') }, last: { player: 'teammate', cards: hand('8:clubs') } });
+    expect(decideAction(finishing, 'self').action.type).toBe('play');
+  });
+
+  it('队友只剩 1 张时，领出最小的单张送他', () => {
+    const state = table({ current: 'self', hands: { self: hand('5:clubs', '5:diamonds', '9:spades', 'K:hearts', 'K:clubs'), teammate: hand('A:clubs') } });
+    const decision = decideAction(state, 'self');
+    expect(decision.play?.pattern.type).toBe('single');
+    expect(decision.play?.pattern.mainRank).toBe('5');
+  });
+
+  it('下家只剩 1 张时，有别的牌型就不领出单张', () => {
+    const state = table({ current: 'self', hands: { self: hand('4:clubs', '9:spades', '9:hearts', 'K:clubs'), enemy1: hand('A:clubs') } });
+    expect(decideAction(state, 'self').play?.pattern.type).not.toBe('single');
+  });
+
+  it('对手快出完时用炸弹拦；对手还多时留着炸弹', () => {
+    const bombHand = () => hand('7:clubs', '7:diamonds', '7:spades', '7:hearts', '3:clubs', '4:diamonds', '6:spades');
+    const urgent = table({ current: 'self', hands: { self: bombHand(), enemy2: hand('5:clubs', '6:clubs') }, last: { player: 'enemy2', cards: hand('A:spades') } });
+    expect(decideAction(urgent, 'self').play?.pattern.type).toBe('bomb');
+    const calm = table({ current: 'self', hands: { self: bombHand(), enemy2: many('e2', 20) }, last: { player: 'enemy2', cards: hand('A:spades') } });
+    const decision = decideAction(calm, 'self');
+    expect(decision.action.type).toBe('pass');
+    expect(decision.reason).toContain('只有炸弹能压');
+  });
+
+  it('只剩炸弹时按炸弹大小先出小的：4 张 A 比 6 张 3 小', () => {
+    const cards = hand('3:clubs', '3:clubs', '3:diamonds', '3:diamonds', '3:spades', '3:spades', 'A:clubs', 'A:diamonds', 'A:spades', 'A:hearts');
+    const decision = decideAction(table({ current: 'self', hands: { self: cards } }), 'self');
+    expect(decision.play?.pattern).toMatchObject({ type: 'bomb', cardCount: 4, mainRank: 'A' });
+    expect(decision.reason).toContain('先出小的');
+  });
+
+  it('能压但要拆牌时先过，理由里说清楚能用什么压', () => {
+    const cards = hand('7:diamonds', '7:clubs', '9:hearts', '9:spades', '4:clubs', '4:spades');
+    const state = table({ current: 'self', hands: { self: cards, enemy2: many('e2', 20) }, last: { player: 'enemy2', cards: hand('6:spades') } });
+    const decision = decideAction(state, 'self');
+    expect(decision.action.type).toBe('pass');
+    expect(decision.reason).toContain('能用 单张 7 压');
+  });
+
+  it('跟单张时不拆同花顺：用多出来的那张同点数牌', () => {
+    const cards = hand('6:spades', '7:spades', '8:spades', '9:spades', '10:spades', '6:clubs');
+    const plan = planHand(cards, '2');
+    const single6 = generatePlays(cards, '2').find((play) => play.pattern.type === 'single' && play.pattern.mainRank === '6')!;
+    const chosen = preferLooseCards({ ...single6, cards: [cards[0]], pattern: getPreferredPattern(classifyHand([cards[0]], '2').patterns)! }, cards, plan, '2');
+    expect(chosen.cards[0].suit).toBe('clubs');
+    const state = table({ current: 'self', hands: { self: cards, enemy2: many('e2', 20) }, last: { player: 'enemy2', cards: hand('5:hearts') } });
+    const decision = decideAction(state, 'self');
+    expect(decision.play?.cards.map((card) => card.suit)).toEqual(['clubs']);
+  });
+});
+
+describe('教练功能', () => {
+  it('不合法的出牌给出人话原因', () => {
+    const state = table({ current: 'self', hands: { self: hand('5:clubs', '9:spades', '9:hearts', '4:clubs') }, last: { player: 'enemy2', cards: hand('8:clubs') } });
+    const [five, nineA, nineB, four] = state.players.self.cards.map((card) => card.id!);
+    expect(explainIllegal(state, { type: 'play', cardIds: [five] })).toContain('压不住');
+    expect(explainIllegal(state, { type: 'play', cardIds: [nineA, nineB] })).toContain('牌型不同');
+    expect(explainIllegal(state, { type: 'play', cardIds: [five, four] })).toContain('不成牌型');
+    expect(explainIllegal(state, { type: 'play', cardIds: [nineA] })).toBeNull();
+    const leading = table({ current: 'self', hands: { self: hand('5:clubs') } });
+    expect(explainIllegal(leading, { type: 'pass' })).toContain('领出不能过');
+  });
+
+  it('“现在能出什么”按牌型分组，跟牌时只列能压的', () => {
+    const state = table({ current: 'self', hands: { self: hand('5:clubs', '9:spades', '9:hearts', 'K:clubs') }, last: { player: 'enemy2', cards: hand('8:clubs') } });
+    const groups = legalOptions(state);
+    expect(groups.map((group) => group.type)).toEqual(['single']);
+    expect(groups[0].plays.map((play) => play.pattern.mainRank)).toEqual(['9', 'K']);
+  });
+
+  it('逢人配有多种用法时列出可选的牌型', () => {
+    const state = table({ current: 'self', level: '2', hands: { self: hand('2:hearts', '3:clubs', '4:clubs', '5:clubs', '6:clubs') } });
+    const choices = playChoices(state, state.players.self.cards.map((card) => card.id!));
+    expect(choices.map((pattern) => pattern.type)).toContain('straightFlush');
+    expect(choices.length).toBeGreaterThan(1);
+  });
+
+  it('逢人配几种读法牌力一样时只列一种（3 3 3 + 两张红桃 2 当任何对子都一样大）', () => {
+    const state = table({ current: 'self', level: '2', hands: { self: hand('3:clubs', '3:diamonds', '3:spades', '2:hearts', '2:hearts') } });
+    const ids = state.players.self.cards.map((card) => card.id!);
+    const full = playChoices(state, ids).filter((pattern) => pattern.type === 'tripleWithPair');
+    expect(full.filter((pattern) => pattern.mainRank === '3')).toHaveLength(1);
+  });
+
+  function replay(start: GameState, actions: [PlayerPosition, 'pass' | string[]][]) {
+    let state = start;
+    for (const [position, action] of actions) {
+      const result = applyGameAction(state, position, action === 'pass' ? { type: 'pass' } : { type: 'play', cardIds: action });
+      expect(result.valid, `${position} ${String(action)}`).toBe(true);
+      state = result.state;
+    }
+    return reviewDeal({ seed: 0, level: '2', initialHands: { self: [], enemy1: [], teammate: [], enemy2: [] }, state }, start);
+  }
+
+  it('复盘：压队友会被标出，但下家快出完时压队友不算错', () => {
+    const selfCards = () => hand('A:spades', '3:clubs', '4:hearts');
+    const calm = table({ current: 'self', hands: { self: selfCards(), enemy1: many('e1', 20) }, last: { player: 'teammate', cards: hand('8:clubs') } });
+    expect(replay(calm, [['self', [calm.players.self.cards[0].id!]]]).notes.some((item) => item.text.includes('压了队友'))).toBe(true);
+    const close = table({ current: 'self', hands: { self: selfCards(), enemy1: hand('5:clubs', '6:clubs') }, last: { player: 'teammate', cards: hand('8:clubs') } });
+    expect(replay(close, [['self', [close.players.self.cards[0].id!]]]).notes.some((item) => item.text.includes('压了队友'))).toBe(false);
+  });
+
+  it('复盘：只有对手快出完、能用炸弹压却过了，才说“炸弹没用上”', () => {
+    const bombHand = () => hand('7:clubs', '7:diamonds', '7:spades', '7:hearts', '3:clubs', '4:diamonds');
+    const missed = (enemyCards: Card[]) => {
+      const start = table({ current: 'self', hands: { self: bombHand(), enemy2: enemyCards }, last: { player: 'enemy2', cards: hand('A:spades') } });
+      return replay(start, [['self', 'pass']]).notes.some((item) => item.text.includes('没用上'));
+    };
+    expect(missed(many('e2', 5))).toBe(true);
+    expect(missed(many('e2', 20))).toBe(false);
+    const neverChance = table({ current: 'self', hands: { self: bombHand() } });
+    expect(replay(neverChance, [['self', [neverChance.players.self.cards[4].id!]]]).notes.some((item) => item.text.includes('没用上'))).toBe(false);
+  });
+
+  it('复盘：从种子重放 50 副都和原局一致，最多标 3 处', () => {
+    for (let seed = 1; seed <= 50; seed += 1) {
+      const report = selfPlay(seed);
+      const review = reviewDeal(report.game);
+      expect(review.steps).toHaveLength(report.game.state.history.length);
+      expect(review.notes.length).toBeLessThanOrEqual(3);
+    }
+  }, 120_000);
+
+  it('复盘能标出“压了队友”', () => {
+    // 电脑打到“你”跟队友的牌、且有牌能压时，故意压上去。
+    let found = false;
+    for (let seed = 1; seed <= 30 && !found; seed += 1) {
+      const game = createTableGame(seed);
+      let state = game.state;
+      for (let step = 0; step < 200 && state.table.phase === 'playing'; step += 1) {
+        const position = state.table.currentPlayer;
+        const last = state.table.lastHand;
+        if (position === 'self' && last?.player === 'teammate' && last.pattern) {
+          const beat = generatePlays(state.players.self.cards, game.level, last.pattern)
+            .find((play) => play.cards.length < state.players.self.cards.length);
+          if (beat) {
+            state = applyGameAction(state, 'self', { type: 'play', cardIds: beat.cards.map((card) => card.id!), patternType: beat.pattern.type, wildAssignments: beat.pattern.wildAssignments }).state;
+            const review = reviewDeal({ ...game, state });
+            expect(review.notes.some((item) => item.text.includes('压了队友'))).toBe(true);
+            found = true;
+            break;
+          }
+        }
+        state = applyGameAction(state, position, decideAction(state, position).action).state;
+      }
+    }
+    expect(found).toBe(true);
+  }, 120_000);
+});

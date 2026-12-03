@@ -37,7 +37,7 @@ export function HomePage({ onOpenTraining }: HomePageProps) {
         )}
         <h2 className="text-xl font-bold text-white">{active ? '接着上次练' : '今天的训练'}</h2>
         <p className="mt-1 text-sm text-gray-300">
-          {active && session ? `已完成 ${session.index}/${session.items.length} 项，从断开的地方继续。` : '约 25 分钟：短课、热身判断题、理牌或记牌、找能压的牌。'}
+          {active && session ? `已完成 ${session.index}/${session.items.length} 项，从断开的地方继续。` : '约 25–30 分钟：短课、热身判断题、理牌或记牌、打一副教练牌。'}
         </p>
         <button type="button" onClick={active ? onOpenTraining : () => start(false)}
           className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-yellow-500 font-bold text-black">

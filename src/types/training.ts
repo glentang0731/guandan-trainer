@@ -1,5 +1,6 @@
 import type { QuizKind, QuizTier } from '@/domain/quiz';
 import type { LessonId } from '@/data/lessons';
+import type { GameState } from './simulation';
 
 export type AbilityKey = QuizKind | 'arrange' | 'memory';
 
@@ -23,7 +24,8 @@ export type SessionItem =
   | { type: 'quiz'; kind: QuizKind; seed: number; tier?: QuizTier; review?: boolean }
   | { type: 'arrange'; problemId: string }
   | { type: 'randomArrange'; seed: number; tier: QuizTier }
-  | { type: 'memory'; problemId: string };
+  | { type: 'memory'; problemId: string }
+  | { type: 'table'; seed: number };
 
 export type SegmentKey = 'lesson' | 'warmup' | 'special' | 'practice';
 
@@ -56,4 +58,12 @@ export interface TrainingData {
   recentSignatures: string[];
   sessionCount: number;
   session: SessionState | null;
+  /** 没打完的教练牌局，按入口存（单独练用 'free'，每日训练用课的 ID）。 */
+  tables: Record<string, SavedTable>;
+  tableStats: { games: number; wins: number };
+}
+
+export interface SavedTable {
+  seed: number;
+  state: GameState;
 }
