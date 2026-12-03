@@ -13,8 +13,9 @@ import { POSITION_NAMES } from '@/types/simulation';
 /**
  * 电脑玩家第一版（基础水平）。只看自己的手牌和桌面上公开的信息（上一手、各家剩几张）。
  * 规则：先用求解器把手牌规划成最少手数；领出先出小的；队友只剩一两张时送牌；
- * 下家快出完时避开他能接的牌型；跟牌用规划里刚好够大的一手，只有不多拆牌或对手快出完时才拆牌；
- * 炸弹留到对手快出完或自己快出完时再用；队友的牌不压。
+ * 下家快出完时避开他能接的牌型；跟牌用规划里刚好够大的一手，只有不多拆牌或对手快出完时才拆牌
+ * （对手只剩 1–2 张时怎么拆都要拦）；炸弹留到对手快出完或自己快出完时再用；队友的牌不压。
+ * “对手快出完”看的是不压就会拿到出牌权的人：出牌的对手，或者他已出完时接风的搭档。
  */
 
 export interface Decision {
@@ -112,6 +113,27 @@ function isEnemy(a: PlayerPosition, b: PlayerPosition): boolean {
   return a !== b && PARTNER[a] !== b;
 }
 
+export interface Threat {
+  /** 出了这手牌的人。 */
+  player: PlayerPosition;
+  /** 不压的话会拿到出牌权的人：出牌人自己，或者他已出完时接风的搭档。 */
+  taker: PlayerPosition;
+  count: number;
+}
+
+/** 这手牌没人压时，谁会拿到出牌权、他还剩几张。两人都出完时返回 null（这一副已经结束）。 */
+export function threatOf(state: GameState, player: PlayerPosition): Threat | null {
+  const taker = state.players[player].isOut ? PARTNER[player] : player;
+  if (state.players[taker].isOut) return null;
+  return { player, taker, count: state.players[taker].cardCount };
+}
+
+export function threatText(threat: Threat): string {
+  const amount = `${threat.count <= DANGER_CARDS ? '只剩' : '还有'} ${threat.count} 张`;
+  if (threat.player === threat.taker) return `${POSITION_NAMES[threat.player]}${amount}`;
+  return `${POSITION_NAMES[threat.player]}已出完，不压就由${POSITION_NAMES[threat.taker]}接风，他${amount}`;
+}
+
 function playDecision(play: Play, reason: string): Decision {
   return { action: toAction(play), play, reason };
 }
@@ -127,8 +149,10 @@ function lead(state: GameState, position: PlayerPosition, hand: Card[], plan: Pl
   const level = state.table.level;
   if (plan.length === 1) return playDecision(plan[0], `这一手 ${describePattern(plan[0].pattern)} 就能出完。`);
 
+  const next = nextActive(state, position);
+  const nextEnemyCount = next && isEnemy(position, next) ? state.players[next].cardCount : Infinity;
   const partner = state.players[PARTNER[position]];
-  if (!partner.isOut && partner.cardCount <= 2) {
+  if (!partner.isOut && partner.cardCount <= 2 && nextEnemyCount !== partner.cardCount) {
     const type = partner.cardCount === 1 ? 'single' : 'pair';
     const gift = smallest(hand, level, type, plan);
     if (gift) {
@@ -137,17 +161,24 @@ function lead(state: GameState, position: PlayerPosition, hand: Card[], plan: Pl
   }
 
   const normal = plan.filter((play) => !isBombLike(play.pattern)).sort(byPower(level));
-  const next = nextActive(state, position);
-  if (next && isEnemy(position, next) && state.players[next].cardCount <= 2 && normal.length > 0) {
-    const count = state.players[next].cardCount;
+  if (next && nextEnemyCount <= 2 && normal.length > 0) {
+    const count = nextEnemyCount;
     const avoid: PatternType = count === 1 ? 'single' : 'pair';
+    const avoidName = count === 1 ? '单张' : '对子';
     const safe = normal.filter((play) => play.pattern.type !== avoid);
-    if (safe.length > 0) return playDecision(safe[0], `${POSITION_NAMES[next]}只剩 ${count} 张，不出${count === 1 ? '单张' : '对子'}，先出 ${describePattern(safe[0].pattern)}。`);
-    const biggest = normal[normal.length - 1];
-    return playDecision(biggest, `${POSITION_NAMES[next]}只剩 ${count} 张，只能出${count === 1 ? '单张' : '对子'}时出最大的 ${describePattern(biggest.pattern)}。`);
+    if (safe.length > 0) return playDecision(safe[0], `${POSITION_NAMES[next]}只剩 ${count} 张，不出${avoidName}，先出 ${describePattern(safe[0].pattern)}。`);
+    const all = generatePlays(hand, level).sort(byPower(level));
+    const other = all.find((play) => play.pattern.type !== avoid && !isBombLike(play.pattern));
+    if (other) {
+      const play = preferLooseCards(other, hand, plan, level);
+      return playDecision(play, `${POSITION_NAMES[next]}只剩 ${count} 张，不出${avoidName}，拆出 ${describePattern(play.pattern)} 先出。`);
+    }
+    const same = all.filter((play) => play.pattern.type === avoid);
+    const biggest = preferLooseCards(same[same.length - 1], hand, plan, level);
+    return playDecision(biggest, `${POSITION_NAMES[next]}只剩 ${count} 张，可手里只能出${avoidName}，那就出最大的 ${describePattern(biggest.pattern)}。`);
   }
 
-  if (normal.length > 0) return playDecision(normal[0], `先出小牌、难走的牌：${describePattern(normal[0].pattern)}。`);
+  if (normal.length > 0) return playDecision(normal[0], `先出最小的一手：${describePattern(normal[0].pattern)}。`);
   const bombs = plan.slice().sort(byPower(level));
   return playDecision(bombs[0], `只剩炸弹了，先出小的 ${describePattern(bombs[0].pattern)}。`);
 }
@@ -165,22 +196,24 @@ function follow(state: GameState, position: PlayerPosition, hand: Card[], plan: 
 
   if (!isEnemy(position, last.player)) return PASS('这是队友出的牌，不压队友。');
 
-  const enemyCount = state.players[last.player].cardCount;
-  const urgent = enemyCount <= DANGER_CARDS;
+  const threat = threatOf(state, last.player);
+  const urgent = !!threat && threat.count <= DANGER_CARDS;
   const planBeats = plan.filter((play) => canBeat(play.pattern, previous, level)).sort(byPower(level));
   const planNormal = planBeats.find((play) => !isBombLike(play.pattern));
   if (planNormal) return playDecision(planNormal, `用刚好够大的 ${describePattern(planNormal.pattern)} 压，不用拆别的牌。`);
 
-  const allowedExtra = urgent ? 1 : 0;
+  const allowedExtra = threat && threat.count <= 2 ? Infinity : urgent ? 1 : 0;
+  let firstSplit: { play: Play; extra: number } | undefined;
   for (const option of options.filter((play) => !isBombLike(play.pattern)).slice(0, SPLIT_CANDIDATES)) {
     const play = preferLooseCards(option, hand, plan, level);
     const used = new Set(play.cards.map((card) => card.id));
     const rest = hand.filter((card) => !used.has(card.id));
     const extra = planHand(rest, level).length + 1 - plan.length;
+    firstSplit ??= { play, extra };
     if (extra <= allowedExtra) {
       return playDecision(play, extra <= 0
         ? `拆出 ${describePattern(play.pattern)} 来压，剩下的牌不会更难出。`
-        : `${POSITION_NAMES[last.player]}只剩 ${enemyCount} 张，拆牌也要拦：${describePattern(play.pattern)}。`);
+        : `${threatText(threat!)}，拆牌也要拦：${describePattern(play.pattern)}。`);
     }
   }
 
@@ -188,12 +221,16 @@ function follow(state: GameState, position: PlayerPosition, hand: Card[], plan: 
   if (bombs.length > 0 && (urgent || plan.length <= 3)) {
     const bomb = planBeats.find((play) => isBombLike(play.pattern)) ?? preferLooseCards(bombs[0], hand, plan, level);
     return playDecision(bomb, urgent
-      ? `${POSITION_NAMES[last.player]}只剩 ${enemyCount} 张，用 ${describePattern(bomb.pattern)} 抢回出牌权。`
+      ? `${threatText(threat!)}，用 ${describePattern(bomb.pattern)} 抢回出牌权。`
       : `自己快出完了，用 ${describePattern(bomb.pattern)} 抢出牌权。`);
   }
-  const normal = options.find((play) => !isBombLike(play.pattern));
-  const split = normal ? `能用 ${describePattern(normal.pattern)} 压，但要拆开手里组好的牌，会多出一手；` : '只有炸弹能压；';
-  return PASS(`${split}${POSITION_NAMES[last.player]}还有 ${enemyCount} 张，不急${bombs.length > 0 ? '，炸弹先留着' : ''}，先过。`);
+  if (urgent && firstSplit) {
+    return PASS(`${threatText(threat!)}。能压的 ${describePattern(firstSplit.play.pattern)} 要拆开手里组好的牌，会多出 ${firstSplit.extra} 手，又没有炸弹，只好先过。`);
+  }
+  const split = firstSplit
+    ? `能用 ${describePattern(firstSplit.play.pattern)} 压，但要拆开手里组好的牌，会多出 ${firstSplit.extra} 手`
+    : '只有炸弹能压';
+  return PASS(`${split}；${threat ? `${threatText(threat)}，不急` : '不急'}${bombs.length > 0 ? '，炸弹先留着' : ''}，先过。`);
 }
 
 /** 当前玩家该怎么走（电脑玩家的决定，也是给使用者的“建议”）。 */

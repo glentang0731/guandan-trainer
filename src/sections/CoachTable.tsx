@@ -5,17 +5,19 @@ import { CardTable } from '@/components/CardTable';
 import { CardView } from '@/components/CardView';
 import { applyGameAction, createTableGame, FINISH_NAMES, getDealResult } from '@/domain/guandanGame';
 import type { GameAction, TableGame } from '@/domain/guandanGame';
-import { getPreferredPattern } from '@/domain/guandanRules';
+import { getPreferredPattern, RULESET_ID } from '@/domain/guandanRules';
 import type { HandPattern } from '@/domain/guandanRules';
+import { playSignature } from '@/domain/moveGenerator';
 import type { Play } from '@/domain/moveGenerator';
 import { describePattern, typeLabel } from '@/domain/quiz';
 import { decideAction } from '@/domain/tableAI';
-import { explainIllegal, legalOptions, playChoices, reviewDeal } from '@/domain/tableCoach';
+import { explainIllegal, legalOptions, playChoices, replayDeal, reviewDeal } from '@/domain/tableCoach';
 import { orderForPattern, sortByPower } from '@/lib/cardSort';
 import { recordTableResult } from '@/lib/dailyTraining';
 import { loadTraining, saveTraining } from '@/lib/storage';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { GameLevel } from '@/types/guandan';
+import type { SavedTable } from '@/types/training';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 
@@ -30,8 +32,20 @@ function saveTable(saveKey: string, seed: number, state: GameState | null): void
   saveTraining({ ...data, tables });
 }
 
-function choiceKey(pattern: HandPattern): string {
-  return `${pattern.type}|${pattern.mainRank ?? ''}|${pattern.sequenceHigh ?? ''}`;
+const choiceKey = playSignature;
+
+/** 本地存档只有在规则版本一致、并且能从种子重放出来时才继续用。 */
+function restore(seed: number, saved: SavedTable | undefined): TableGame {
+  const fresh = createTableGame(seed);
+  if (!saved || saved.seed !== seed) return fresh;
+  const game = { ...fresh, state: saved.state };
+  try {
+    if (saved.state.table.rulesetId !== RULESET_ID) return fresh;
+    replayDeal(game);
+    return game;
+  } catch {
+    return fresh;
+  }
 }
 
 function wildNote(pattern: HandPattern, level: string): string {
@@ -57,7 +71,7 @@ interface RoundAction {
 /** 这一圈里每个人最近一次是出了什么还是过了。 */
 function currentRound(game: TableGame): Partial<Record<PlayerPosition, RoundAction>> {
   if (!game.state.table.lastHand) return {};
-  const steps = reviewDeal(game).steps;
+  const steps = replayDeal(game);
   const start = steps.map((step) => step.leads).lastIndexOf(true);
   const round: Partial<Record<PlayerPosition, RoundAction>> = {};
   for (const step of steps.slice(Math.max(start, 0))) round[step.player] = { play: step.play };
@@ -89,11 +103,7 @@ interface CoachTableProps {
 }
 
 export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: CoachTableProps) {
-  const [game, setGame] = useState<TableGame>(() => {
-    const fresh = createTableGame(seed);
-    const saved = loadTraining().tables[saveKey];
-    return saved && saved.seed === seed ? { ...fresh, state: saved.state } : fresh;
-  });
+  const [game, setGame] = useState<TableGame>(() => restore(seed, loadTraining().tables[saveKey]));
   const [selected, setSelected] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string } | null>(null);
