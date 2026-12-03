@@ -3,6 +3,7 @@ import { applyGameAction, createTableGame, getDealResult } from './guandanGame';
 import { classifyHand, createDeck, getPreferredPattern, RULESET_ID } from './guandanRules';
 import { generatePlays } from './moveGenerator';
 import { selfPlay } from './selfPlay';
+import { yieldToEventLoop } from './selfPlay.checks/runPart';
 import { decideAction, planHand, preferLooseCards } from './tableAI';
 import { explainIllegal, legalOptions, playChoices, reviewDeal } from './tableCoach';
 import type { Card } from '@/types/guandan';
@@ -236,19 +237,21 @@ describe('教练功能', () => {
     expect(replay(neverChance, [['self', [neverChance.players.self.cards[4].id!]]]).notes.some((item) => item.text.includes('没用上'))).toBe(false);
   });
 
-  it('复盘：从种子重放 50 副都和原局一致，最多标 3 处', () => {
+  it('复盘：从种子重放 50 副都和原局一致，最多标 3 处', async () => {
     for (let seed = 1; seed <= 50; seed += 1) {
       const report = selfPlay(seed);
       const review = reviewDeal(report.game);
       expect(review.steps).toHaveLength(report.game.state.history.length);
       expect(review.notes.length).toBeLessThanOrEqual(3);
+      await yieldToEventLoop();
     }
   }, 120_000);
 
-  it('复盘能标出“压了队友”', () => {
+  it('复盘能标出“压了队友”', async () => {
     // 电脑打到“你”跟队友的牌、且有牌能压时，故意压上去。
     let found = false;
     for (let seed = 1; seed <= 30 && !found; seed += 1) {
+      await yieldToEventLoop();
       const game = createTableGame(seed);
       let state = game.state;
       for (let step = 0; step < 200 && state.table.phase === 'playing'; step += 1) {

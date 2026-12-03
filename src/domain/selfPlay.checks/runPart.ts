@@ -3,8 +3,10 @@ import { selfPlayBatch } from '../selfPlay';
 import type { BatchStats } from '../selfPlay';
 
 const GAMES_PER_PART = 500;
-/** 每个测试只打 50 副，让测试进程能及时和 Vitest 主进程通信（CI 机器慢，一口气打 500 副会通信超时）。 */
 const CHUNK = 50;
+
+/** 每打完一副让出一次事件循环：CI 机器慢，长时间不让出会让 Vitest 进程间通信超时。 */
+export const yieldToEventLoop = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /** 2000 副自动对打的第 part 组（1–4），种子 (part-1)*500+1 到 part*500。 */
 export function runSelfPlayPart(part: number): void {
@@ -14,16 +16,18 @@ export function runSelfPlayPart(part: number): void {
   describe(`电脑玩家自动对打（2000 副的第 ${part} 组）`, () => {
     for (let start = from; start < from + GAMES_PER_PART; start += CHUNK) {
       const end = start + CHUNK - 1;
-      it(`种子 ${start}–${end}：零非法动作、零卡死、实体牌和名次都对得上`, () => {
-        const stats = selfPlayBatch(start, end);
-        expect(stats.errors).toEqual([]);
-        expect(stats.games).toBe(CHUNK);
-        total.games += stats.games;
-        total.doubleDowns += stats.doubleDowns;
-        total.jiefeng += stats.jiefeng;
-        total.bombs += stats.bombs;
-        total.wildSubstitutions += stats.wildSubstitutions;
-        total.maxSteps = Math.max(total.maxSteps, stats.maxSteps);
+      it(`种子 ${start}–${end}：零非法动作、零卡死、实体牌和名次都对得上`, async () => {
+        for (let seed = start; seed <= end; seed += 1) {
+          const stats = selfPlayBatch(seed, seed);
+          expect(stats.errors).toEqual([]);
+          total.games += stats.games;
+          total.doubleDowns += stats.doubleDowns;
+          total.jiefeng += stats.jiefeng;
+          total.bombs += stats.bombs;
+          total.wildSubstitutions += stats.wildSubstitutions;
+          total.maxSteps = Math.max(total.maxSteps, stats.maxSteps);
+          await yieldToEventLoop();
+        }
       }, 120_000);
     }
 
