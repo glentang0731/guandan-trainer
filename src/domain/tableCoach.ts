@@ -1,11 +1,12 @@
-import { applyGameAction, createTableGame, TURN_ORDER, validateGameAction } from './guandanGame';
+import { applyGameAction, createTableGame, FINISH_NAMES, PARTNER, TURN_ORDER, validateGameAction } from './guandanGame';
 import type { GameAction, TableGame } from './guandanGame';
-import { canBeat, classifyHand, comparePatterns, getPreferredPattern } from './guandanRules';
+import { canBeat, classifyHand, comparePatterns, getPreferredPattern, isWildCard } from './guandanRules';
 import type { HandPattern, PatternType } from './guandanRules';
 import { generatePlays, playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { describePattern, explainComparison } from './quiz';
-import { DANGER_CARDS, isBombLike, planHand, threatOf, threatText } from './tableAI';
+import { DANGER_CARDS, decideAction, isBombLike, planHand, threatOf, threatText } from './tableAI';
+import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 
@@ -59,9 +60,65 @@ export interface ReviewNote {
   text: string;
 }
 
+/** 你的一次决定和教练（电脑玩家的规则）建议的对照。 */
+export interface DecisionReview {
+  index: number;
+  /** 当时的局面，例如“轮到你领出”“上家出了 对子 9（剩 12 张）”。 */
+  situation: string;
+  /** 你出的牌；过牌时为空。 */
+  actual?: Play;
+  suggested?: Play;
+  suggestedReason: string;
+  agrees: boolean;
+  /** 不一样时：两种走法之后手里各剩几手（按最少手数算）。 */
+  impact?: string;
+}
+
+/** 出了这手（或过）之后，手里的牌最少还要几手出完、按那种分法还剩几个炸弹（含同花顺）。 */
+function handsLeft(hand: Card[], play: Play | undefined, level: string): { hands: number; bombs: number } {
+  const used = new Set((play?.cards ?? []).map((card) => card.id));
+  const rest = hand.filter((card) => !used.has(card.id));
+  const plan = rest.length === 0 ? [] : planHand(rest, level);
+  return { hands: plan.length, bombs: plan.filter((item) => isBombLike(item.pattern)).length };
+}
+
+export interface OpeningReview {
+  /** 起手牌的一种最少手数分法（求解器算出）。 */
+  plan: Play[];
+  text: string;
+}
+
 export interface DealReview {
   steps: ReviewStep[];
   notes: ReviewNote[];
+  opening: OpeningReview;
+  decisions: DecisionReview[];
+  /** 全副的关键时刻：炸弹、出完、接风。 */
+  moments: ReviewNote[];
+  summary: string;
+}
+
+/** 起手牌讲解：能分成几手、炸弹和单牌各多少、逢人配怎么用。 */
+export function describeOpening(hand: Card[], level: string): OpeningReview {
+  const plan = planHand(hand, level);
+  const bombs = plan.filter((play) => isBombLike(play.pattern)).length;
+  const singles = plan.filter((play) => play.pattern.type === 'single').length;
+  const wilds = hand.filter((card) => isWildCard(card, level)).length;
+  const parts = [`起手 ${hand.length} 张，可以分成 ${plan.length} 手（一种最少手数的分法），`];
+  parts.push(`其中炸弹 ${bombs} 个、单张 ${singles} 张。`);
+  if (singles >= 5) parts.push('单张偏多：有机会领出时先把小单张走掉，A、级牌、王这些大单张留着抢回出牌权。');
+  else if (bombs >= 2) parts.push('炸弹不少：关键时候可以大胆用炸弹抢出牌权，但别为了压一手小牌浪费。');
+  else parts.push('牌型比较顺：照分好的组出，尽量少拆牌。');
+  if (wilds > 0) parts.push(`你有 ${wilds} 张逢人配（红桃 ${level}），留着补炸弹、同花顺或顺子最值钱。`);
+  return { plan, text: parts.join('') };
+}
+
+/** 牌型、大小一样，逢人配的用法也一样（花色不同的同点数牌算一样）。手数是否一样由调用方另算。 */
+function samePlay(a: Play | undefined, b: Play | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  const substitutions = (play: Play) => play.pattern.wildAssignments.filter((item) => !item.natural).length;
+  const ranks = (play: Play) => play.cards.map((card) => card.rank).sort().join(',');
+  return playSignature(a.pattern) === playSignature(b.pattern) && substitutions(a) === substitutions(b) && ranks(a) === ranks(b);
 }
 
 function nextActive(state: GameState, position: PlayerPosition): PlayerPosition | null {
@@ -89,6 +146,7 @@ export const MAX_REVIEW_NOTES = 3;
 interface ReplayedStep {
   step: ReviewStep;
   before: GameState;
+  after: GameState;
 }
 
 function replay(game: TableGame, start: GameState): { replayed: ReplayedStep[]; final: GameState } {
@@ -101,7 +159,7 @@ function replay(game: TableGame, start: GameState): { replayed: ReplayedStep[]; 
     const result = applyGameAction(before, entry.player, toAction(entry));
     if (!result.valid) throw new Error(`复盘重放第 ${index + 1} 步失败：${result.reason}`);
     state = result.state;
-    return { step, before };
+    return { step, before, after: state };
   });
   return { replayed, final: state };
 }
@@ -125,11 +183,48 @@ export function reviewDeal(game: TableGame, start: GameState = createTableGame(g
   /** 对手快出完、你选择过的那几手牌，以及当时对手剩几张。 */
   const passedThreats: { pattern: HandPattern; count: number }[] = [];
   const { replayed, final } = replay(game, start);
+  const decisions: DecisionReview[] = [];
+  const moments: ReviewNote[] = [];
 
-  for (const { step, before } of replayed) {
-    if (step.player !== 'self') continue;
-    const { index, play, leads } = step;
+  for (const { step, before, after } of replayed) {
+    const { index, play, leads, player } = step;
     const last = before.table.lastHand;
+    const name = POSITION_NAMES[player];
+    // 一圈结束后状态机不清空 lastValidPlayer，据此认出接风。
+    const previousLeader = before.table.lastValidPlayer;
+    if (!last && previousLeader && previousLeader !== player && before.players[previousLeader].isOut && PARTNER[previousLeader] === player) {
+      moments.push({ index, text: `${POSITION_NAMES[previousLeader]}出完那一手没人压，${name}接风领出。` });
+    }
+    if (play && isBombLike(play.pattern)) {
+      moments.push({ index, text: leads || !last?.pattern
+        ? `${name}用 ${describePattern(play.pattern)} 领出。`
+        : `${name}用 ${describePattern(play.pattern)} 压了${POSITION_NAMES[last.player]}的 ${describePattern(last.pattern)}。` });
+    }
+    if (after.players[player].isOut && !before.players[player].isOut) {
+      moments.push({ index, text: `${name}出完，拿到${FINISH_NAMES[after.players[player].finishOrder]}。` });
+    }
+    if (player !== 'self') continue;
+
+    const suggestion = decideAction(before, 'self');
+    const situation = leads || !last?.pattern
+      ? `轮到你领出（你剩 ${step.cardsBefore} 张）`
+      : `${POSITION_NAMES[last.player]}出了 ${describePattern(last.pattern)}（${before.players[last.player].isOut ? '他已出完' : `他剩 ${before.players[last.player].cardCount} 张`}），你剩 ${step.cardsBefore} 张`;
+    const hand = before.players.self.cards;
+    const now = handsLeft(hand, undefined, level);
+    const mine = handsLeft(hand, play, level);
+    const coach = handsLeft(hand, suggestion.play, level);
+    const agrees = samePlay(play, suggestion.play) && mine.hands === coach.hands && mine.bombs === coach.bombs;
+    const outcome = (option: Play | undefined, left: { hands: number; bombs: number }) => {
+      if (!option) return `过，手里不动，还是 ${now.hands} 手`;
+      const extra = left.hands + 1 - now.hands;
+      const lostBombs = now.bombs - left.bombs - (isBombLike(option.pattern) ? 1 : 0);
+      const costs = [extra > 0 ? `拆开了组好的牌，多出 ${extra} 手` : '', lostBombs > 0 ? `拆掉了 ${lostBombs} 个炸弹` : ''].filter(Boolean);
+      return `出完这手还剩 ${left.hands} 手${costs.length > 0 ? `（${costs.join('，')}）` : ''}`;
+    };
+    const impact = agrees ? undefined
+      : `按最少手数算：出牌前你还要 ${now.hands} 手出完。你：${outcome(play, mine)}；照建议：${outcome(suggestion.play, coach)}。`;
+    decisions.push({ index, situation, actual: play, suggested: suggestion.play, suggestedReason: suggestion.reason, agrees, impact });
+
     const finishing = play && play.cards.length === step.cardsBefore;
     const teammate = before.players.teammate;
     const next = nextActive(before, 'self');
@@ -179,7 +274,19 @@ export function reviewDeal(game: TableGame, start: GameState = createTableGame(g
   }
 
   notes.sort((a, b) => a.priority - b.priority || a.index - b.index);
-  return { steps: replayed.map(({ step }) => step), notes: notes.slice(0, MAX_REVIEW_NOTES).sort((a, b) => a.index - b.index).map(({ index, text }) => ({ index, text })) };
+  const agreed = decisions.filter((item) => item.agrees).length;
+  const differ = decisions.length - agreed;
+  const summary = decisions.length === 0
+    ? '这一副你还没来得及出牌。'
+    : `你一共做了 ${decisions.length} 次决定，${agreed} 次和教练建议一样${differ > 0 ? `，${differ} 次不一样——下面逐条对照，看看教练为什么那样出` : ''}。`;
+  return {
+    steps: replayed.map(({ step }) => step),
+    notes: notes.slice(0, MAX_REVIEW_NOTES).sort((a, b) => a.index - b.index).map(({ index, text }) => ({ index, text })),
+    opening: describeOpening(start.players.self.cards, level),
+    decisions,
+    moments,
+    summary,
+  };
 }
 
 /**

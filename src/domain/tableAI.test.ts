@@ -311,6 +311,52 @@ describe('教练功能', () => {
     }
   }, 120_000);
 
+  it('复盘讲解：开局分法用完 27 张；照提示出牌时每次都“和建议一样”；关键时刻记下出完的人', async () => {
+    for (let seed = 1; seed <= 10; seed += 1) {
+      const report = selfPlay(seed);
+      const review = reviewDeal(report.game);
+      expect(review.opening.plan.flatMap((play) => play.cards)).toHaveLength(27);
+      expect(review.opening.text).toContain(`可以分成 ${review.opening.plan.length} 手`);
+      const selfSteps = review.steps.filter((step) => step.player === 'self').length;
+      expect(review.decisions).toHaveLength(selfSteps);
+      expect(review.decisions.every((item) => item.agrees && !item.impact)).toBe(true);
+      expect(review.summary).toContain(`${selfSteps} 次决定，${selfSteps} 次和教练建议一样`);
+      const finishers = Object.values(report.game.state.players).filter((player) => player.cards.length === 0).length;
+      expect(review.moments.filter((item) => item.text.includes('出完，拿到'))).toHaveLength(finishers);
+      await yieldToEventLoop();
+    }
+  }, 120_000);
+
+  it('复盘讲解：和建议不同时给出建议的牌、理由和手数对比；接风记为关键时刻', () => {
+    const start = table({ current: 'self', hands: { self: hand('A:spades', '3:clubs', '4:hearts'), enemy1: many('e1', 20) }, last: { player: 'teammate', cards: hand('8:clubs') } });
+    const review = replay(start, [['self', [start.players.self.cards[0].id!]]]);
+    const decision = review.decisions[0];
+    expect(decision.agrees).toBe(false);
+    expect(decision.situation).toContain('队友出了 单张 8');
+    expect(decision.suggested).toBeUndefined();
+    expect(decision.suggestedReason).toContain('不压队友');
+    expect(decision.impact).toBe('按最少手数算：出牌前你还要 3 手出完。你：出完这手还剩 2 手；照建议：过，手里不动，还是 3 手。');
+
+    const pairs = table({ current: 'self', hands: { self: hand('7:diamonds', '7:clubs', '9:hearts', '9:spades', '4:clubs', '4:spades'), enemy2: many('e2', 20) }, last: { player: 'enemy2', cards: hand('6:spades') } });
+    const split = replay(pairs, [['self', [pairs.players.self.cards[0].id!]]]).decisions[0];
+    expect(split.impact).toBe('按最少手数算：出牌前你还要 3 手出完。你：出完这手还剩 3 手（拆开了组好的牌，多出 1 手）；照建议：过，手里不动，还是 3 手。');
+
+    const flush = table({ current: 'self', hands: { self: hand('6:spades', '7:spades', '8:spades', '9:spades', '10:spades', '6:clubs'), enemy2: many('e2', 20) }, last: { player: 'enemy2', cards: hand('5:hearts') } });
+    const broke = replay(flush, [['self', [flush.players.self.cards[0].id!]]]).decisions[0];
+    expect(broke.agrees).toBe(false);
+    expect(broke.impact).toBe('按最少手数算：出牌前你还要 2 手出完。你：出完这手还剩 1 手（拆掉了 1 个炸弹）；照建议：出完这手还剩 1 手。');
+
+    const out = table({ current: 'enemy1', hands: { enemy1: hand('5:clubs') } });
+    const jiefeng = replay(out, [['enemy1', [out.players.enemy1.cards[0].id!]], ['teammate', 'pass'], ['enemy2', 'pass'], ['self', 'pass'],
+      ['enemy2', [out.players.enemy2.cards[0].id!]]]);
+    expect(jiefeng.moments.map((item) => item.text)).toEqual(['下家出完，拿到头游。', '下家出完那一手没人压，上家接风领出。']);
+
+    const both = table({ current: 'enemy1', hands: { enemy1: hand('5:clubs'), enemy2: hand('9:spades') } });
+    const order = replay(both, [['enemy1', [both.players.enemy1.cards[0].id!]], ['teammate', 'pass'], ['enemy2', 'pass'], ['self', 'pass'],
+      ['enemy2', [both.players.enemy2.cards[0].id!]]]);
+    expect(order.moments.map((item) => item.text).slice(1)).toEqual(['下家出完那一手没人压，上家接风领出。', '上家出完，拿到二游。']);
+  });
+
   it('提示理由与局面不矛盾（50 副里每一步）', async () => {
     for (let seed = 1; seed <= 50; seed += 1) {
       let state = createTableGame(seed).state;

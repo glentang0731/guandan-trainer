@@ -12,6 +12,7 @@ import type { Play } from '@/domain/moveGenerator';
 import { describePattern, typeLabel } from '@/domain/quiz';
 import { decideAction } from '@/domain/tableAI';
 import { explainIllegal, legalOptions, playChoices, replayDeal, reviewDeal } from '@/domain/tableCoach';
+import type { DecisionReview, ReviewStep } from '@/domain/tableCoach';
 import { orderForPattern, sortByPower } from '@/lib/cardSort';
 import { recordTableResult } from '@/lib/dailyTraining';
 import { loadTraining, saveTraining } from '@/lib/storage';
@@ -55,11 +56,11 @@ function wildNote(pattern: HandPattern, level: string): string {
   return `（红桃 ${level} 当 ${target.join('、')}）`;
 }
 
-function MiniPlay({ play, level }: { play: Play; level: string }) {
+function MiniPlay({ play, level, size = 'sm' }: { play: Play; level: string; size?: 'xs' | 'sm' }) {
   const cards = useMemo(() => orderForPattern(play.cards, play.pattern, level), [play, level]);
   return (
-    <div className="flex flex-wrap gap-1">
-      {cards.map((card) => <CardView key={card.id} card={card} level={level as GameLevel} size="sm" />)}
+    <div className={`flex flex-wrap ${size === 'xs' ? 'gap-0.5 pt-1' : 'gap-1'}`}>
+      {cards.map((card) => <CardView key={card.id} card={card} level={level as GameLevel} size={size} />)}
     </div>
   );
 }
@@ -68,14 +69,64 @@ interface RoundAction {
   play?: Play;
 }
 
-/** 这一圈里每个人最近一次是出了什么还是过了。 */
-function currentRound(game: TableGame): Partial<Record<PlayerPosition, RoundAction>> {
-  if (!game.state.table.lastHand) return {};
+/** 最近一圈的每一步（按出牌顺序）。桌面已清空时就是刚结束的那一圈。 */
+function currentRound(game: TableGame): ReviewStep[] {
   const steps = replayDeal(game);
   const start = steps.map((step) => step.leads).lastIndexOf(true);
+  return start < 0 ? [] : steps.slice(start);
+}
+
+function latestByPlayer(steps: ReviewStep[]): Partial<Record<PlayerPosition, RoundAction>> {
   const round: Partial<Record<PlayerPosition, RoundAction>> = {};
-  for (const step of steps.slice(Math.max(start, 0))) round[step.player] = { play: step.play };
+  for (const step of steps) round[step.player] = { play: step.play };
   return round;
+}
+
+/** 牌桌中间：这一圈谁出了什么（实际的牌），谁过了。 */
+function RoundLog({ steps, level }: { steps: ReviewStep[]; level: string }) {
+  return (
+    <ol className="space-y-1">
+      {steps.map((step, position) => {
+        const latest = !!step.play && steps.slice(position + 1).every((later) => !later.play);
+        return (
+          <li key={step.index} className={`flex items-start gap-2 rounded-lg px-1.5 py-1 ${latest ? 'bg-yellow-900/30 ring-1 ring-yellow-500/40' : ''}`}>
+            <p className="w-[4.5rem] shrink-0 pt-1 text-xs leading-tight text-gray-300">
+              <b className="text-white">{POSITION_NAMES[step.player]}</b>{step.play ? (step.leads ? ' 领出' : ' 压上') : ' 过'}
+              {step.play && <span className="block text-[11px] text-green-200">{describePattern(step.play.pattern)}{wildNote(step.play.pattern, level)}</span>}
+            </p>
+            {step.play && <MiniPlay play={step.play} level={level} size="xs" />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function PlayLine({ label, play, level }: { label: string; play?: Play; level: string }) {
+  return (
+    <div className="flex items-start gap-2">
+      <p className="w-[4.5rem] shrink-0 pt-1 text-xs leading-tight text-gray-300">
+        {label}<span className="block font-bold text-white">{play ? describePattern(play.pattern) : '过'}</span>
+        {play && <span className="block text-[11px] text-gray-400">{wildNote(play.pattern, level)}</span>}
+      </p>
+      {play && <MiniPlay play={play} level={level} size="xs" />}
+    </div>
+  );
+}
+
+function DecisionCard({ item, level }: { item: DecisionReview; level: string }) {
+  return (
+    <div className={`space-y-1.5 rounded-lg border p-2 ${item.agrees ? 'border-green-500/20 bg-green-900/10' : 'border-yellow-500/30 bg-yellow-900/10'}`}>
+      <p className="text-xs text-gray-300">
+        <b className={item.agrees ? 'text-green-300' : 'text-yellow-300'}>第 {item.index + 1} 步 · {item.agrees ? '和建议一样' : '和建议不同'}</b>
+        <span className="block">{item.situation}</span>
+      </p>
+      <PlayLine label="你：" play={item.actual} level={level} />
+      {!item.agrees && <PlayLine label="教练建议：" play={item.suggested} level={level} />}
+      <p className="text-xs text-gray-200">教练的理由：{item.suggestedReason}</p>
+      {item.impact && <p className="text-xs text-gray-300">{item.impact}</p>}
+    </div>
+  );
 }
 
 function Seat({ position, state, action }: { position: PlayerPosition; state: GameState; action?: RoundAction }) {
@@ -109,6 +160,7 @@ export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: Co
   const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string } | null>(null);
   const [showOptions, setShowOptions] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
+  const [showAgreed, setShowAgreed] = useState(false);
   const [startedAt] = useState(() => performance.now());
   const { state, level } = game;
   const myTurn = state.table.phase === 'playing' && state.table.currentPlayer === 'self';
@@ -126,12 +178,16 @@ export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: Co
   }, [state, saveKey, seed]);
 
   const hand = useMemo(() => sortByPower(state.players.self.cards, level), [state.players.self.cards, level]);
-  const round = useMemo(() => currentRound(game), [game]);
+  const roundSteps = useMemo(() => currentRound(game), [game]);
+  const roundOpen = !!game.state.table.lastHand;
+  const round = useMemo(() => (roundOpen ? latestByPlayer(roundSteps) : {}), [roundOpen, roundSteps]);
   const choices = useMemo(() => (myTurn ? playChoices(state, selected) : []), [myTurn, state, selected]);
   const active = choices.find((pattern) => choiceKey(pattern) === chosen) ?? getPreferredPattern(choices);
   const options = useMemo(() => (myTurn && showOptions ? legalOptions(state) : []), [myTurn, showOptions, state]);
-  const result = getDealResult(state);
+  const result = useMemo(() => getDealResult(state), [state]);
   const review = useMemo(() => (result ? reviewDeal(game) : null), [result, game]);
+  const differences = review?.decisions.filter((item) => !item.agrees) ?? [];
+  const agreements = review?.decisions.filter((item) => item.agrees) ?? [];
   const last = state.table.lastHand;
 
   const commit = (action: GameAction) => {
@@ -202,13 +258,23 @@ export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: Co
       <div className="min-h-[5.5rem] rounded-xl border border-white/10 bg-[#143521] p-2.5">
         {lastPlay && last ? (
           <>
-            <p className="mb-1.5 text-xs text-gray-300">{POSITION_NAMES[last.player]}出了 <b className="text-white">{describePattern(lastPlay.pattern)}</b>{wildNote(lastPlay.pattern, level)}</p>
-            <MiniPlay play={lastPlay} level={level} />
+            <p className="mb-1.5 text-[11px] text-gray-400">
+              {result ? '这一副打完了，最后一圈：' : `这一圈：要压的是 ${POSITION_NAMES[last.player]} 的 ${describePattern(lastPlay.pattern)}`}
+            </p>
+            <RoundLog steps={roundSteps} level={level} />
           </>
         ) : (
-          <p className="py-6 text-center text-sm text-gray-400">
-            {result ? '这一副打完了' : myTurn ? '轮到你领出：出任何一手合法的牌' : `等${POSITION_NAMES[state.table.currentPlayer]}领出…`}
-          </p>
+          <>
+            <p className={`text-center text-sm ${myTurn ? 'font-bold text-yellow-300' : 'text-gray-300'} ${roundSteps.length > 0 ? 'mb-2' : 'py-6'}`}>
+              {myTurn ? '轮到你领出：出任何一手合法的牌' : `等${POSITION_NAMES[state.table.currentPlayer]}领出…`}
+            </p>
+            {roundSteps.length > 0 && (
+              <div className="opacity-70">
+                <p className="mb-1 text-[11px] text-gray-400">上一圈（已结束，没人再压）：</p>
+                <RoundLog steps={roundSteps} level={level} />
+              </div>
+            )}
+          </>
         )}
       </div>
 
@@ -222,15 +288,54 @@ export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: Co
             <p className="mt-1 text-sm text-gray-200">名次：{result.order.map((position, index) => `${FINISH_NAMES[index + 1]} ${POSITION_NAMES[position]}`).join(' · ')}</p>
           </div>
           <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
-            <h3 className="text-sm font-bold text-gray-200">复盘：值得注意的地方（基础建议，仅供参考）</h3>
-            {review.notes.length === 0
-              ? <p className="text-sm text-gray-300">这一副没发现明显的问题。</p>
-              : (
+            <h3 className="text-sm font-bold text-gray-200">复盘总结（基础建议，仅供参考）</h3>
+            <p className="text-sm text-gray-200">{review.summary}</p>
+            {review.notes.length > 0 && (
+              <>
+                <p className="text-xs font-bold text-yellow-200">最要注意的地方</p>
                 <ul className="list-disc space-y-1 pl-5 text-sm text-gray-200">
                   {review.notes.map((item) => <li key={`${item.index}-${item.text}`}>第 {item.index + 1} 步：{item.text}</li>)}
                 </ul>
-              )}
+              </>
+            )}
           </div>
+
+          <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
+            <h3 className="text-sm font-bold text-gray-200">① 开局手牌</h3>
+            <p className="text-sm text-gray-200">{review.opening.text}</p>
+            <div className="flex flex-wrap gap-x-3 gap-y-1">
+              {review.opening.plan.map((play, index) => (
+                <div key={index} className="min-w-0">
+                  <p className="text-[11px] text-gray-400">{describePattern(play.pattern)}{wildNote(play.pattern, level)}</p>
+                  <MiniPlay play={play} level={level} size="xs" />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
+            <h3 className="text-sm font-bold text-gray-200">② 你的每次决定 vs 教练建议</h3>
+            {review.decisions.length === 0 && <p className="text-sm text-gray-300">这一副你还没轮到出牌就结束了。</p>}
+            {review.decisions.length > 0 && differences.length === 0
+              ? <p className="text-sm text-gray-300">每一次都和教练建议一样。</p>
+              : differences.map((item) => <DecisionCard key={item.index} item={item} level={level} />)}
+            {agreements.length > 0 && (
+              <button type="button" onClick={() => setShowAgreed((value) => !value)} className="min-h-11 w-full rounded-lg bg-white/5 text-sm text-gray-200">
+                {showAgreed ? '收起一致的决定' : `再看看和建议一致的 ${agreements.length} 次`}
+              </button>
+            )}
+            {showAgreed && agreements.map((item) => <DecisionCard key={item.index} item={item} level={level} />)}
+          </div>
+
+          {review.moments.length > 0 && (
+            <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
+              <h3 className="text-sm font-bold text-gray-200">③ 这一副的关键时刻</h3>
+              <ul className="space-y-1 text-sm text-gray-200">
+                {review.moments.map((item) => <li key={`${item.index}-${item.text}`}><span className="text-gray-400">第 {item.index + 1} 步：</span>{item.text}</li>)}
+              </ul>
+            </div>
+          )}
+
           <button type="button" onClick={finish} className="min-h-11 w-full rounded-xl bg-yellow-500 font-bold text-black">{finishLabel}</button>
           <button type="button" onClick={() => setShowSteps((value) => !value)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-white/5 text-sm text-gray-200">
             <ListChecks className="h-4 w-4" />{showSteps ? '收起' : `回看每一手（共 ${review.steps.length} 步）`}

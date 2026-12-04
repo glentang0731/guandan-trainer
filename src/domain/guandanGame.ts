@@ -195,6 +195,7 @@ export function applyGameAction(
           : nextActivePlayer(lastPlayer, next);
       next.table.currentPlayer = leader;
       next.table.roundStarter = leader;
+      // lastValidPlayer 故意保留：复盘靠它认出“接风”。
       next.table.lastHand = null;
       next.table.passCount = 0;
     } else {
