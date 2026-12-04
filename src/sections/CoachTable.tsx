@@ -115,6 +115,8 @@ function PlayLine({ label, play, level }: { label: string; play?: Play; level: s
 }
 
 function DecisionCard({ item, level }: { item: DecisionReview; level: string }) {
+  const [showHand, setShowHand] = useState(false);
+  const cards = item.planBefore.reduce((total, play) => total + play.cards.length, 0);
   return (
     <div className={`space-y-1.5 rounded-lg border p-2 ${item.agrees ? 'border-green-500/20 bg-green-900/10' : 'border-yellow-500/30 bg-yellow-900/10'}`}>
       <p className="text-xs text-gray-300">
@@ -125,6 +127,23 @@ function DecisionCard({ item, level }: { item: DecisionReview; level: string }) 
       {!item.agrees && <PlayLine label="教练建议：" play={item.suggested} level={level} />}
       <p className="text-xs text-gray-200">教练的理由：{item.suggestedReason}</p>
       {item.impact && <p className="text-xs text-gray-300">{item.impact}</p>}
+      <button type="button" aria-expanded={showHand} onClick={() => setShowHand((value) => !value)}
+        className="min-h-11 w-full rounded-lg bg-white/5 text-xs text-gray-200">
+        {showHand ? '收起当时的手牌' : '看当时的手牌'}
+      </button>
+      {showHand && (
+        <div className="space-y-1">
+          <p className="text-[11px] text-gray-400">这一步出牌前你手里 {cards} 张，可以分成 {item.planBefore.length} 手（一种最少手数的分法）：</p>
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
+            {item.planBefore.map((play, index) => (
+              <div key={index} className="min-w-0">
+                <p className="text-[11px] text-gray-400">{describePattern(play.pattern)}{wildNote(play.pattern, level)}</p>
+                <MiniPlay play={play} level={level} size="xs" />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

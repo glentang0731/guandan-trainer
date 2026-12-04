@@ -320,6 +320,16 @@ describe('教练功能', () => {
       const selfSteps = review.steps.filter((step) => step.player === 'self').length;
       expect(review.decisions).toHaveLength(selfSteps);
       expect(review.decisions.every((item) => item.agrees && !item.impact)).toBe(true);
+      let held = new Set(report.game.initialHands.self.map((card) => card.id));
+      for (const item of review.decisions) {
+        for (const step of review.steps.slice(0, item.index)) {
+          if (step.player === 'self') step.play?.cards.forEach((card) => held.delete(card.id));
+        }
+        const shown = item.planBefore.flatMap((play) => play.cards.map((card) => card.id));
+        expect(new Set(shown)).toEqual(held);
+        expect(shown).toHaveLength(review.steps[item.index].cardsBefore);
+        held = new Set(report.game.initialHands.self.map((card) => card.id));
+      }
       expect(review.summary).toContain(`${selfSteps} 次决定，${selfSteps} 次和教练建议一样`);
       const finishers = Object.values(report.game.state.players).filter((player) => player.cards.length === 0).length;
       expect(review.moments.filter((item) => item.text.includes('出完，拿到'))).toHaveLength(finishers);

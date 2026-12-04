@@ -72,6 +72,8 @@ export interface DecisionReview {
   agrees: boolean;
   /** 不一样时：两种走法之后手里各剩几手（按最少手数算）。 */
   impact?: string;
+  /** 这一步出牌前你手里的牌，按当时的一种最少手数分法分好组。 */
+  planBefore: Play[];
 }
 
 /** 出了这手（或过）之后，手里的牌最少还要几手出完、按那种分法还剩几个炸弹（含同花顺）。 */
@@ -223,7 +225,7 @@ export function reviewDeal(game: TableGame, start: GameState = createTableGame(g
     };
     const impact = agrees ? undefined
       : `按最少手数算：出牌前你还要 ${now.hands} 手出完。你：${outcome(play, mine)}；照建议：${outcome(suggestion.play, coach)}。`;
-    decisions.push({ index, situation, actual: play, suggested: suggestion.play, suggestedReason: suggestion.reason, agrees, impact });
+    decisions.push({ index, situation, actual: play, suggested: suggestion.play, suggestedReason: suggestion.reason, agrees, impact, planBefore: planHand(hand, level) });
 
     const finishing = play && play.cards.length === step.cardsBefore;
     const teammate = before.players.teammate;
