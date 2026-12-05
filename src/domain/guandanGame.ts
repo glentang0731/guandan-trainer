@@ -208,29 +208,45 @@ export function applyGameAction(
   return { valid: true, state: next, pattern: playedPattern };
 }
 
-/** 一副教练牌：只存种子就能重现发牌；initialHands 供复盘回放。 */
+/** 一副教练牌。单副练习只存种子就能重现发牌；整局时手牌是进贡、还贡之后的。level、initialHands、leader 供复盘从开局重放。 */
 export interface TableGame {
   seed: number;
   level: StandardRank;
   initialHands: Record<PlayerPosition, Card[]>;
+  leader: PlayerPosition;
   state: GameState;
 }
 
-/** 按种子洗两副牌发给四家，随机定级牌和第一个领出的人。 */
-export function createTableGame(seed: number): TableGame {
+export interface DealStart {
+  level: StandardRank;
+  /** 进贡、还贡之后开打时的手牌。 */
+  hands: Record<PlayerPosition, Card[]>;
+  leader: PlayerPosition;
+}
+
+/** 按种子洗两副牌发给四家，并随机给出一个级牌和第一个领出的人（单副练习用；整局时级牌和先出由整局规则定）。 */
+export function dealBySeed(seed: number): DealStart {
   const rng = createRng(Math.imul(seed, 0x27d4eb2d) + 0x165667b1);
   const level = randomLevel(rng);
   const deck = shuffle(rng, createDeck());
   const size = RULESET_CONFIG.cardsPerPlayer;
-  const initialHands = Object.fromEntries(
+  const hands = Object.fromEntries(
     TURN_ORDER.map((position, index) => [position, deck.slice(index * size, (index + 1) * size)]),
   ) as Record<PlayerPosition, Card[]>;
-  const leader = pickOne(rng, TURN_ORDER);
+  return { level, hands, leader: pickOne(rng, TURN_ORDER) };
+}
+
+/** 开一副牌。不传 start 时按种子随机定级牌和先出的人。 */
+export function createTableGame(seed: number, start: DealStart = dealBySeed(seed)): TableGame {
+  const { level, hands: initialHands, leader } = start;
+  if (TURN_ORDER.some((position) => initialHands[position].length !== RULESET_CONFIG.cardsPerPlayer)) {
+    throw new Error('开局每家必须是 27 张');
+  }
   const players = Object.fromEntries(TURN_ORDER.map((position) => [position, {
     position,
     name: POSITION_NAMES[position],
     cards: [...initialHands[position]],
-    cardCount: size,
+    cardCount: initialHands[position].length,
     isOut: false,
     finishOrder: 0,
   }])) as GameState['players'];
@@ -238,6 +254,7 @@ export function createTableGame(seed: number): TableGame {
     seed,
     level,
     initialHands,
+    leader,
     state: {
       players,
       table: { phase: 'playing', rulesetId: RULESET_ID, currentPlayer: leader, lastHand: null, lastValidPlayer: null, roundStarter: leader, passCount: 0, level },
@@ -245,6 +262,11 @@ export function createTableGame(seed: number): TableGame {
       selfIndex: 0,
     },
   };
+}
+
+/** 这一副开打时的局面（复盘从这里重放）。 */
+export function openingState(game: TableGame): GameState {
+  return createTableGame(game.seed, { level: game.level, hands: game.initialHands, leader: game.leader }).state;
 }
 
 export const FINISH_NAMES = ['', '头游', '二游', '三游', '末游'] as const;

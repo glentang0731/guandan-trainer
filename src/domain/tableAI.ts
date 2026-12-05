@@ -1,6 +1,7 @@
 import { canBeat, classifyHand, comparePatterns, isWildCard, rankPower, STANDARD_RANKS } from './guandanRules';
 import type { HandPattern, PatternType, StandardRank } from './guandanRules';
 import { PARTNER, TURN_ORDER } from './guandanGame';
+import { cardText, isSmallReturn, returnCandidates } from './guandanMatch';
 import type { GameAction } from './guandanGame';
 import { solveHand } from './handSolver';
 import { generatePlays, playSignature } from './moveGenerator';
@@ -231,6 +232,60 @@ function follow(state: GameState, position: PlayerPosition, hand: Card[], plan: 
     ? `能用 ${describePattern(firstSplit.play.pattern)} 压，但要拆开手里组好的牌，会多出 ${firstSplit.extra} 手`
     : '只有炸弹能压';
   return PASS(`${split}；${threat ? `${threatText(threat)}，不急` : '不急'}${bombs.length > 0 ? '，炸弹先留着' : ''}，先过。`);
+}
+
+/** 这张牌在手牌规划里属于哪种组合：0 = 单张，1 = 普通组合，2 = 炸弹类。 */
+function breakCost(card: Card, plan: Play[]): 0 | 1 | 2 {
+  const play = plan.find((item) => item.cards.some((other) => other.id === card.id));
+  if (!play || play.cards.length === 1) return 0;
+  return isBombLike(play.pattern) ? 2 : 1;
+}
+
+/** 进贡时一样大的牌里挑一张：尽量不拆规划里的炸弹、同花顺和其他组合。 */
+export function chooseTributeCard(hand: Card[], candidates: Card[], level: string): Card {
+  if (candidates.length === 1) return candidates[0];
+  const plan = planHand(hand, level);
+  return [...candidates].sort((a, b) => breakCost(a, plan) - breakCost(b, plan))[0];
+}
+
+export interface ReturnChoice {
+  card: Card;
+  reason: string;
+}
+
+/** 还掉这张牌的代价：0 = 闲着的单张，1 = 拆普通组合，2 = 送出级牌（单张仅次于大小王），3 = 拆炸弹。 */
+function returnCost(card: Card, plan: Play[], level: string): 0 | 1 | 2 | 3 {
+  const cost = breakCost(card, plan);
+  if (cost === 2) return 3;
+  return card.rank === level ? 2 : cost;
+}
+
+/** 还贡挑哪张：不把逢人配还给对手；先还闲着的单张，再拆普通组合，再送级牌，最后才拆炸弹；同类里还最小的。 */
+export function chooseReturnCard(hand: Card[], level: string): ReturnChoice {
+  const candidates = returnCandidates(hand, level);
+  const natural = candidates.filter((card) => !isWildCard(card, level));
+  const plan = planHand(hand, level);
+  if (natural.length === 0) {
+    const card = candidates[0];
+    return {
+      card,
+      reason: hand.some(isSmallReturn)
+        ? `手里 2–10 的牌只有逢人配 ${cardText(card)}，按规则只能还它。`
+        : `手里没有 2–10 的牌，按规则还最小的 ${cardText(card)}。`,
+    };
+  }
+  const [card] = [...natural].sort((a, b) =>
+    returnCost(a, plan, level) - returnCost(b, plan, level) || rankPower(a.rank as CardRank, level) - rankPower(b.rank as CardRank, level));
+  const name = cardText(card);
+  if (!hand.some(isSmallReturn)) return { card, reason: `手里没有 2–10 的牌，按规则还最小的 ${name}。` };
+  const wildNote = natural.length < candidates.length ? '（逢人配不还给对手）' : '';
+  const reasons = [
+    `还 ${name}：在不拆组合的 2–10 单张里挑最小的一张${wildNote}。`,
+    `还 ${name}：2–10 里没有闲着的单张${wildNote}，只好从组合里拆最小的一张。`,
+    `还 ${name}：2–10 里没有不拆炸弹的普通牌${wildNote}，只好还一张级牌。`,
+    `还 ${name}：2–10 的牌都在炸弹里${wildNote}，只能拆炸弹。`,
+  ];
+  return { card, reason: reasons[returnCost(card, plan, level)] };
 }
 
 /** 当前玩家该怎么走（电脑玩家的决定，也是给使用者的“建议”）。 */

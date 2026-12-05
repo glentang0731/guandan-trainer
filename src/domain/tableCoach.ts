@@ -1,4 +1,4 @@
-import { applyGameAction, createTableGame, FINISH_NAMES, PARTNER, TURN_ORDER, validateGameAction } from './guandanGame';
+import { applyGameAction, FINISH_NAMES, openingState, PARTNER, TURN_ORDER, validateGameAction } from './guandanGame';
 import type { GameAction, TableGame } from './guandanGame';
 import { canBeat, classifyHand, comparePatterns, getPreferredPattern, isWildCard } from './guandanRules';
 import type { HandPattern, PatternType } from './guandanRules';
@@ -167,7 +167,7 @@ function replay(game: TableGame, start: GameState): { replayed: ReplayedStep[]; 
 }
 
 /** 只重放、不分析：每一步是谁、出了什么、是否领出。存档和种子对不上时抛错。 */
-export function replayDeal(game: TableGame, start: GameState = createTableGame(game.seed).state): ReviewStep[] {
+export function replayDeal(game: TableGame, start: GameState = openingState(game)): ReviewStep[] {
   return replay(game, start).replayed.map(({ step }) => step);
 }
 
@@ -178,7 +178,7 @@ export function replayDeal(game: TableGame, start: GameState = createTableGame(g
  * 对手快出完时能用炸弹压却过且那个炸弹到最后也没用上，以及最后剩很多单牌。
  * “对手快出完”看的是不压就会拿到出牌权的人：出牌的对手，或者他已出完时接风的搭档。
  */
-export function reviewDeal(game: TableGame, start: GameState = createTableGame(game.seed).state): DealReview {
+export function reviewDeal(game: TableGame, start: GameState = openingState(game)): DealReview {
   const level = game.level;
   const notes: (ReviewNote & { priority: number })[] = [];
   const note = (priority: number, index: number, text: string) => notes.push({ priority, index, text });

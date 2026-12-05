@@ -35,7 +35,7 @@ function pair(rank: string, level = '9'): HandPattern {
   ], level, 'pair');
 }
 
-describe('guandan-competition-2022-v1 card set', () => {
+describe('guandan-competition-2022-v2 card set', () => {
   it('creates 108 unique physical cards, including two of each joker and 2 wild level cards', () => {
     const deck = createDeck('5');
     expect(deck).toHaveLength(108);
@@ -73,7 +73,7 @@ describe('guandan-competition-2022-v1 card set', () => {
 describe('ordinary patterns and sequence boundaries', () => {
   it('recognizes single, pair, triple, full house, and five-card straight', () => {
     expect(best([card('A', 'clubs', 'a')], '9').type).toBe('single');
-    expect(best([card('A', 'clubs', 'a2')], '9').rulesetId).toBe('guandan-competition-2022-v1');
+    expect(best([card('A', 'clubs', 'a2')], '9').rulesetId).toBe('guandan-competition-2022-v2');
     expect(pair('K').type).toBe('pair');
     expect(best(sameRank('6', 3), '9').type).toBe('triple');
     const fullHouse = [

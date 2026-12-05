@@ -259,7 +259,7 @@ describe('教练功能', () => {
       expect(result.valid, `${position} ${String(action)}`).toBe(true);
       state = result.state;
     }
-    return reviewDeal({ seed: 0, level: '2', initialHands: { self: [], enemy1: [], teammate: [], enemy2: [] }, state }, start);
+    return reviewDeal({ seed: 0, level: '2', initialHands: { self: [], enemy1: [], teammate: [], enemy2: [] }, leader: start.table.currentPlayer, state }, start);
   }
 
   it('复盘：压队友会被标出，但下家快出完时压队友不算错', () => {

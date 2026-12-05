@@ -23,7 +23,7 @@ CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:co
 
 ## 不可违反的约束
 
-1. **规则只有一个来源：`src/domain/guandanRules.ts`，版本 `guandan-competition-2022-v1`**（见 `docs/规则基线与原方案修正.md`，Glen 已书面确认）。
+1. **规则只有一个来源：`src/domain/guandanRules.ts`，版本 `guandan-competition-2022-v2`**（见 `docs/规则基线与原方案修正.md`，Glen 已书面确认）。
    - 不要为了让某道题“通过”而改规则；要改规则必须先问 Glen，再升级 `RULESET_ID`、同步规则基线文档、更新测试、重新校验全部题库。
    - 页面、题库、牌桌都必须通过 `classifyHand / comparePatterns / canBeat` 判型，**禁止在组件里另写一套判型逻辑**。
    - 三带二的“二”不能是大小王对子（Glen 2026-11-29 确认）。
@@ -41,7 +41,7 @@ CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:co
 ## 模型分工与交叉审查（Glen 2026-12-03 确认）
 
 - 本项目不在意费用和速度：规划、设计、开发默认都用 Claude Opus 5.5。
-- 凡是改到 `src/domain/`（规则引擎、出牌生成、求解器、牌桌 AI 等）的改动，合并前必须由另一家的模型（目前用 GPT-5.6）独立审查一遍。审查重点是：规则是否与基线 `guandan-competition-2022-v1` 一致、边界情况、测试是否真的覆盖到。
+- 凡是改到 `src/domain/`（规则引擎、出牌生成、求解器、牌桌 AI 等）的改动，合并前必须由另一家的模型（目前用 GPT-5.6）独立审查一遍。审查重点是：规则是否与基线 `guandan-competition-2022-v2` 一致、边界情况、测试是否真的覆盖到。
 - 审查发现的问题要么修掉，要么写明不修的理由；审查结论和处理结果写进交付说明。审查意见如果涉及改规则，仍然先问 Glen。
 
 ## 改动后的完成标准
@@ -56,7 +56,7 @@ CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:co
 ## 目录速览
 
 ```
-src/domain/     规则引擎(guandanRules)、动作状态机(guandanGame)、出牌生成(moveGenerator)、出题(quiz)、最少手数(handSolver)、随机理牌(arrangeDeal)、电脑玩家(tableAI)、教练与复盘(tableCoach)、自动对打检验(selfPlay + selfPlay.checks/)——纯函数，无 React
+src/domain/     规则引擎(guandanRules)、动作状态机(guandanGame)、整局规则：升级/进贡/还贡/抗贡(guandanMatch)、出牌生成(moveGenerator)、出题(quiz)、最少手数(handSolver)、随机理牌(arrangeDeal)、电脑玩家(tableAI)、教练与复盘(tableCoach)、自动对打检验(selfPlay + selfPlay.checks/)——纯函数，无 React
 src/data/       题库(理牌/记牌/决策)与校验；questionBankStatus 控制题库开关
 src/lib/        storage(本地数据信封/关卡)、cardSort(按牌力排序)、cardLevel、pokerData(兼容层)、dailyTraining(每日训练编排)
 src/sections/   各页面：Home/Training/Progress/Cheatsheet/Lesson/Quiz/Arrange/RandomArrange/Memory/Decision/DailyTraining/CoachTable(教练牌桌)

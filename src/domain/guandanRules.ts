@@ -1,7 +1,7 @@
 import type { Card, CardRank, GameLevel, PatternType, Suit, WildAssignment } from '@/types/guandan';
 export type { CardRank, PatternType, WildAssignment } from '@/types/guandan';
 
-export const RULESET_ID = 'guandan-competition-2022-v1' as const;
+export const RULESET_ID = 'guandan-competition-2022-v2' as const;
 export const STANDARD_RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'] as const;
 export const SUITS: Suit[] = ['hearts', 'spades', 'diamonds', 'clubs'];
 export const RULESET_CONFIG = {
