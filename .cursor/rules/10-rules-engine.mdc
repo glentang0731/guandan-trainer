@@ -17,4 +17,4 @@ alwaysApply: false
   - 含逢人配的出牌必须保留替代声明（`WildAssignment`），同一组牌可能有多种合法声明，UI 需让用户选择。
 - 不合法时返回明确原因（`reason`），不要静默失败或抛异常。
 - 动作状态机只通过 `validateGameAction / applyGameAction` 修改局面；非法动作不得改变状态。
-- 进贡/还贡/抗贡/升级在阶段 4 实现，同样放在本目录、纯函数、先写测试；赛事计分不做。
+- 进贡/还贡/抗贡/升级已在 `guandanMatch.ts` 实现（规则见 `docs/阶段4-整局规则草案.md`，Glen 2026-12-05 确认），改动先补 `guandanMatch.test.ts`；赛事计分不做。
