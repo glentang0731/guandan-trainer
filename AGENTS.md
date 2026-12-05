@@ -52,6 +52,7 @@ CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:co
 - `git diff --check` 无空白错误。
 - 涉及页面的改动，在手机宽度下目测一遍（375×812）。
 - 更新 `docs/掼蛋训练器-开发计划-v3.0.md` 的进度与 `TODO.md` 对应条目（写证据，不要只打勾）。
+- 每个阶段在自己的分支上开发（如 `phase-4-match`），Glen 验收后再合并到 main（Glen 2026-12-05 确认）；文档小改可直接提交 main。
 - 不 force push、不改写 main 历史。
 
 ## 目录速览
