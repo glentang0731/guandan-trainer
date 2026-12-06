@@ -5,7 +5,18 @@ import { createTableGame, dealBySeed, TURN_ORDER } from './guandanGame';
 import type { DealResult } from './guandanGame';
 import { newMatch, tributeCandidates } from './guandanMatch';
 import type { MatchState } from './guandanMatch';
-import { chooseReturn, chooseTribute, newMatchSave, nextDeal, prepareDeal, previewSettlement, resolveMatch, restoreMatch, startPlay } from './matchTable';
+import {
+  chooseReturn,
+  chooseTribute,
+  newMatchSave,
+  nextDeal,
+  peekActiveMatch,
+  prepareDeal,
+  previewSettlement,
+  resolveMatch,
+  restoreMatch,
+  startPlay,
+} from './matchTable';
 import type { MatchSave } from './matchTable';
 import { playOut } from './selfPlay';
 
@@ -233,15 +244,22 @@ describe('整局存档', () => {
       { ...good, match: { ...good.match, dealNumber: 0 } },
       { ...good, match: { ...good.match, playedFor: 'us' } },
       { ...good, seed: 'x' },
+      { ...good, log: [{ dealNumber: 1, level: { x: 1 }, playedFor: null, result: '', settlement: '' }] },
+      { ...good, match: { ...after(['self', 'teammate']), previous: { ...result(['self', 'teammate']), order: ['self', 'self'] } } },
+      { ...good, match: { ...after(['self', 'teammate']), previous: { ...result(['self', 'teammate']), partnerFinish: 3 } } },
+      { ...good, match: { ...after(['self', 'teammate']), previous: { ...result(['self', 'teammate']), winners: 'them' } } },
+      { ...good, match: { ...after(['self', 'teammate']), previous: { ...result(['self', 'teammate']), order: [] } } },
       null as unknown as MatchSave,
     ] as unknown as MatchSave[];
     for (const save of broken) {
       if (save) expect(() => resolveMatch(save)).toThrow('整局存档格式不对');
       expect(restoreMatch(save, 9).save).toMatchObject({ seed: 9, log: [], match: { dealNumber: 1 } });
     }
-    const badChoice = { ...good, choices: { tributeId: 3 } } as unknown as MatchSave;
-    expect(() => resolveMatch(badChoice)).toThrow('整局存档格式不对');
-    expect(restoreMatch(badChoice, 9).save).toMatchObject({ seed: 5, choices: {}, state: null });
+    for (const part of [{ choices: { tributeId: 3 } }, { choices: [] }, { state: {} }]) {
+      const bad = { ...good, ...part } as unknown as MatchSave;
+      expect(() => resolveMatch(bad)).toThrow('整局存档格式不对');
+      expect(restoreMatch(bad, 9).save).toMatchObject({ seed: 5, choices: {}, state: null });
+    }
   });
 
   it('打完一副先给出升级结算，进下一副后存进记录', () => {
@@ -250,6 +268,28 @@ describe('整局存档', () => {
     expect(preview?.text).toMatch(/升 \d 级/);
     expect(nextDeal(save, 1).log[0].settlement).toBe(preview?.text);
     expect(previewSettlement(startPlay(newMatchSave(101)))).toBeNull();
+  });
+
+  it('训练页只读看存档：好存档给出整局状态，坏的、旧版本的、已过 A 的都当没有', () => {
+    const good = startPlay(newMatchSave(5));
+    expect(peekActiveMatch(good)).toBe(good.match);
+    expect(peekActiveMatch(null)).toBeNull();
+    expect(peekActiveMatch({ ...good, rulesetId: 'old' })).toBeNull();
+    expect(peekActiveMatch({ ...good, match: { ...good.match, winner: 'us' } })).toBeNull();
+    for (const broken of [{}, { match: null }, { ...good, log: null }, 'x']) {
+      expect(peekActiveMatch(broken as unknown as MatchSave)).toBeNull();
+    }
+  });
+
+  it('空字符串也算做了选择；该你挑贡牌时先填还牌会被拒绝', () => {
+    const giving = after(['enemy1', 'teammate', 'enemy2', 'self']);
+    const seed = findSeed((s) => jokers(s, ['self']) < 2 && faces(tributeCandidates(dealBySeed(s).hands.self, '7')) > 1);
+    expect(() => prepareDeal(giving, seed, 'self', { tributeId: '' })).toThrow();
+    expect(() => prepareDeal(giving, seed, 'self', { returnId: 'x' })).toThrow('这一副不用你还贡');
+    const receiving = after(['self', 'enemy1', 'teammate', 'enemy2']);
+    const other = findSeed((s) => jokers(s, ['enemy2']) < 2);
+    expect(chooseReturn({ ...newMatchSave(other), match: receiving }, '')).toHaveProperty('error');
+    expect(() => prepareDeal(newMatch(), 1, 'self', { returnId: '' })).toThrow('第一副不进贡');
   });
 
   it('过 A 后整局结束：不再发牌', () => {

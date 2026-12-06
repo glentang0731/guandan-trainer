@@ -278,7 +278,7 @@ export function chooseReturnCard(hand: Card[], level: string): ReturnChoice {
     returnCost(a, plan, level) - returnCost(b, plan, level) || rankPower(a.rank as CardRank, level) - rankPower(b.rank as CardRank, level));
   const name = cardText(card);
   if (!hand.some(isSmallReturn)) return { card, reason: `手里没有 2–10 的牌，按规则还最小的 ${name}。` };
-  const wildNote = natural.length < candidates.length ? '（逢人配不还给对手）' : '';
+  const wildNote = natural.length < candidates.length ? '（逢人配留着自己用）' : '';
   const reasons = [
     `还 ${name}：在不拆组合的 2–10 单张里挑最小的一张${wildNote}。`,
     `还 ${name}：2–10 里没有闲着的单张${wildNote}，只好从组合里拆最小的一张。`,

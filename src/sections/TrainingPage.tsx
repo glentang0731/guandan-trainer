@@ -3,6 +3,7 @@ import { Layers, Brain, Swords, ArrowRight, Lock, CheckCircle2, Star, Gamepad2 }
 import { getAllLevelConfigs, loadProgress, loadTraining } from '@/lib/storage';
 import { tierFor } from '@/lib/dailyTraining';
 import { ARRANGE_WILDS } from '@/domain/arrangeDeal';
+import { peekActiveMatch } from '@/domain/matchTable';
 import { QUIZ_TIERS, TIER_NAMES } from '@/domain/quiz';
 import type { QuizTier } from '@/domain/quiz';
 import type { ProblemType } from '@/types/guandan';
@@ -24,7 +25,7 @@ export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision,
   const recommended = tierFor(training.abilities.arrange);
   const hasSavedTable = !!training.tables.free;
   const tableStats = training.tableStats;
-  const match = training.match && !training.match.match.winner ? training.match.match : null;
+  const match = peekActiveMatch(training.match);
 
   const levels = getAllLevelConfigs().filter(l => l.type === activeTab);
 

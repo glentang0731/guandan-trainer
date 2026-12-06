@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Lightbulb, Trophy } from 'lucide-react';
 import { CardTable } from '@/components/CardTable';
 import { CardView } from '@/components/CardView';
@@ -62,6 +62,7 @@ function BeforeDeal({ view, onSave }: { view: MatchView; onSave: (save: MatchSav
   const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string } | null>(null);
   const last = save.log[save.log.length - 1];
   const hand = useMemo(() => (pending?.kind === 'return' ? sortByPower(pending.hand, level) : []), [pending, level]);
+  const dealtHand = useMemo(() => (pending?.kind === 'tribute' ? sortByPower(prepared.dealt.self, level) : []), [pending, prepared.dealt, level]);
   const openingHand = useMemo(() => (prepared.start ? sortByPower(prepared.start.hands.self, level) : []), [prepared.start, level]);
 
   const confirmTribute = () => {
@@ -114,6 +115,9 @@ function BeforeDeal({ view, onSave }: { view: MatchView; onSave: (save: MatchSav
                   onClick={() => { setPicked(card.id ?? null); setMessage(null); }} />
               ))}
             </div>
+            <p className="text-xs text-gray-300">你这一副发到的牌（{dealtHand.length} 张），看看哪张在同花顺里：</p>
+            <CardTable cards={dealtHand} level={level as GameLevel} size="sm"
+              selectedIndices={dealtHand.flatMap((card, index) => (card.id === picked ? [index] : []))} />
           </>
         )}
 
@@ -206,25 +210,20 @@ function MatchOver({ save, onRestart, onBack }: { save: MatchSave; onRestart: ()
 /** 整局教练牌：从 2 打到有一队过 A，每副先进贡、还贡再开打，每一步自动存档。上一局已结束时直接开新局。 */
 export function CoachMatch({ onBack }: { onBack: () => void }) {
   const [view, setView] = useState<MatchView>(() => {
-    const saved = loadTraining().match;
-    const restored = restoreMatch(saved?.match.winner ? null : saved, randomSeed());
-    persist(restored.save);
-    return restored;
+    const restored = restoreMatch(loadTraining().match, randomSeed());
+    return restored.save.match.winner ? resolveMatch(newMatchSave(randomSeed())) : restored;
   });
   const { save, game } = view;
 
+  useEffect(() => persist(save), [save]);
+
   const update = useCallback((next: MatchSave) => {
-    persist(next);
     setView(resolveMatch(next));
     window.scrollTo({ top: 0 });
   }, []);
 
   const onState = useCallback((state: GameState) => {
-    setView((previous) => {
-      const next = { ...previous.save, state };
-      persist(next);
-      return { ...previous, save: next, game: previous.game && { ...previous.game, state } };
-    });
+    setView((previous) => ({ ...previous, save: { ...previous.save, state }, game: previous.game && { ...previous.game, state } }));
   }, []);
 
   const settlement = useMemo(() => previewSettlement(save), [save]);

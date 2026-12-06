@@ -1,6 +1,6 @@
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
-import { createTableGame, dealBySeed, getDealResult, TURN_ORDER } from './guandanGame';
+import { createTableGame, dealBySeed, getDealResult, PARTNER, TURN_ORDER } from './guandanGame';
 import type { DealStart, TableGame } from './guandanGame';
 import {
   advanceMatch,
@@ -11,6 +11,7 @@ import {
   newMatch,
   planTribute,
   settleDeal,
+  TEAM_OF,
   tributeCandidates,
   validateReturn,
 } from './guandanMatch';
@@ -52,7 +53,7 @@ export function prepareDeal(match: MatchState, seed: number, human: PlayerPositi
   const initial = dealBySeed(seed);
   const dealt = initial.hands;
   if (!match.previous) {
-    if (choices.tributeId || choices.returnId) throw new Error('第一副不进贡');
+    if (choices.tributeId !== undefined || choices.returnId !== undefined) throw new Error('第一副不进贡');
     return { level, dealt, plan: null, returns: [], pending: null, start: { level, hands: dealt, leader: initial.leader } };
   }
 
@@ -62,11 +63,12 @@ export function prepareDeal(match: MatchState, seed: number, human: PlayerPositi
   const humanGives = human ? preview.tributes.find((item) => item.from === human) : undefined;
   const humanCandidates = human && humanGives ? tributeCandidates(dealt[human], level) : [];
   const humanPicks = new Set(humanCandidates.map((card) => `${card.rank}|${card.suit}`)).size > 1;
-  if (choices.tributeId && !humanPicks) throw new Error('这一副不用你挑贡牌');
-  if (humanGives && humanPicks && !choices.tributeId) {
+  if (choices.tributeId !== undefined && !humanPicks) throw new Error('这一副不用你挑贡牌');
+  if (humanGives && humanPicks && choices.tributeId === undefined) {
+    if (choices.returnId !== undefined) throw new Error('这一副不用你还贡');
     return { level, dealt, plan: null, returns: [], pending: { kind: 'tribute', to: humanGives.to, candidates: humanCandidates, double: preview.kind === 'double' }, start: null };
   }
-  const plan = choices.tributeId
+  const plan = choices.tributeId !== undefined
     ? planTribute(previous, dealt, level, (giver, candidates) =>
       giver === human ? (candidates.find((card) => card.id === choices.tributeId) as Card) : aiPick(giver, candidates))
     : preview;
@@ -77,9 +79,9 @@ export function prepareDeal(match: MatchState, seed: number, human: PlayerPositi
     .filter(({ from }) => from !== human)
     .map(({ from, to }) => ({ from, to, card: chooseReturnCard(afterTribute[from], level).card }));
   const humanReturn = expected.find(({ from }) => from === human);
-  if (choices.returnId && !humanReturn) throw new Error('这一副不用你还贡');
+  if (choices.returnId !== undefined && !humanReturn) throw new Error('这一副不用你还贡');
   if (humanReturn) {
-    if (!choices.returnId) {
+    if (choices.returnId === undefined) {
       const received = plan.tributes.find((item) => item.to === human)?.card as Card;
       return { level, dealt, plan, returns, pending: { kind: 'return', to: humanReturn.to, received, hand: afterTribute[humanReturn.from] }, start: null };
     }
@@ -124,30 +126,58 @@ export interface MatchView {
   game: TableGame | null;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 const TEAMS: readonly (Team | null)[] = ['us', 'them', null];
+const isRank = (value: unknown) => STANDARD_RANKS.includes(value as StandardRank);
+const isTeam = (value: unknown) => TEAMS.includes(value as Team | null);
+const isDealNumber = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 1;
+
+/** 上一副名次要能按规则算进贡：座位不重复、头游定赢家、搭档名次和 order 对得上。 */
+function isDealResult(value: unknown): boolean {
+  if (!isObject(value) || !Array.isArray(value.order)) return false;
+  const order = value.order as PlayerPosition[];
+  const finish = value.partnerFinish;
+  if (finish !== 2 && finish !== 3 && finish !== 4) return false;
+  if (!order.every((position) => TURN_ORDER.includes(position)) || new Set(order).size !== order.length) return false;
+  if (order.length < (finish === 2 ? 2 : 3)) return false;
+  if (value.winners !== TEAM_OF[order[0]]) return false;
+  const partnerIndex = order.indexOf(PARTNER[order[0]]);
+  return finish === 4 ? partnerIndex === -1 || partnerIndex === 3 : partnerIndex === finish - 1;
+}
 
 /** 本地存档可能被改坏：先核对结构和整局状态的基本不变量。 */
 function checkSaveShape(save: MatchSave): void {
   if (!isObject(save)) throw new Error('整局存档格式不对');
-  const { match, choices, log } = save as unknown as Record<string, unknown>;
+  const { match, choices, log, state } = save as unknown as Record<string, unknown>;
   const ok = Number.isSafeInteger(save.seed)
     && isObject(choices)
     && Object.values(choices).every((id) => id === undefined || typeof id === 'string')
     && Array.isArray(log)
-    && log.every((entry) => isObject(entry) && typeof entry.result === 'string' && typeof entry.settlement === 'string')
-    && (save.state === null || isObject(save.state))
+    && log.every((entry) => isObject(entry) && isDealNumber(entry.dealNumber) && isRank(entry.level) && isTeam(entry.playedFor)
+      && typeof entry.result === 'string' && typeof entry.settlement === 'string')
+    && (state === null || (isObject(state) && isObject(state.table) && Array.isArray(state.history)))
     && isObject(match)
     && isObject(match.levels)
-    && STANDARD_RANKS.includes(match.levels.us as StandardRank)
-    && STANDARD_RANKS.includes(match.levels.them as StandardRank)
-    && TEAMS.includes(match.playedFor as Team | null)
-    && TEAMS.includes(match.winner as Team | null)
-    && Number.isSafeInteger(match.dealNumber) && (match.dealNumber as number) >= 1
+    && isRank(match.levels.us)
+    && isRank(match.levels.them)
+    && isTeam(match.playedFor)
+    && isTeam(match.winner)
+    && isDealNumber(match.dealNumber)
     && (match.previous === null) === (match.playedFor === null)
-    && (match.previous === null || (isObject(match.previous) && Array.isArray(match.previous.order)
-      && (match.previous.order as unknown[]).every((position) => TURN_ORDER.includes(position as PlayerPosition))));
+    && (match.previous === null || isDealResult(match.previous));
   if (!ok) throw new Error('整局存档格式不对');
+}
+
+/** 训练页只读看一眼：有一局能接着打（存档完好、规则版本对、还没人过 A）就返回它的整局状态。 */
+export function peekActiveMatch(saved: MatchSave | null | undefined): MatchState | null {
+  try {
+    if (!saved) return null;
+    checkSaveShape(saved);
+    return saved.rulesetId === RULESET_ID && !saved.match.winner ? saved.match : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 从存档重算当前局面；存档格式或规则版本不对、选择不合规、出牌重放不通都会抛错。 */
@@ -160,7 +190,8 @@ export function resolveMatch(save: MatchSave): MatchView {
   if (!prepared.start) throw new Error('还没进贡完却有出牌进度');
   const game = { ...createTableGame(save.seed, prepared.start), state: save.state };
   if (save.state.table.rulesetId !== RULESET_ID) throw new Error('牌局的规则版本不一致');
-  const canonical = (state: GameState) => JSON.stringify(state, (key, value) => (key === 'cardIds' ? [...value].sort() : value));
+  const canonical = (state: GameState) =>
+    JSON.stringify(state, (key, value) => (key === 'cardIds' && Array.isArray(value) ? [...value].sort() : value));
   if (canonical(replayFinalState(game)) !== canonical(save.state)) throw new Error('出牌进度和记录对不上');
   return { save, prepared, game };
 }

@@ -187,7 +187,9 @@ export function* selfPlayMatch(matchSeed: number, maxDeals = MAX_DEALS): Generat
         const afterTributeIds = replayTransfers(dealtIds, plan.tributes);
         if (typeof afterTributeIds === 'string') return yield fail(`第 ${dealNumber} 副进贡：${afterTributeIds}`);
         const byId = new Map(TURN_ORDER.flatMap((position) => prepared.dealt[position]).map((card) => [card.id as string, card]));
-        if (prepared.returns.length !== plan.tributes.length) return yield fail(`第 ${dealNumber} 副还贡张数不对`);
+        if (prepared.returns.length !== plan.tributes.length || new Set(prepared.returns.map((item) => item.from)).size !== prepared.returns.length) {
+          return yield fail(`第 ${dealNumber} 副还贡张数不对`);
+        }
         for (const item of prepared.returns) {
           const giver = plan.tributes.find((tribute) => tribute.to === item.from);
           if (!giver || giver.from !== item.to) return yield fail(`第 ${dealNumber} 副还贡还错了人`);
