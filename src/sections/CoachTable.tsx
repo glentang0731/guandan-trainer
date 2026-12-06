@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { ArrowLeft, CheckCircle2, Lightbulb, ListChecks, XCircle } from 'lucide-react';
 import { CardTable } from '@/components/CardTable';
 import { CardView } from '@/components/CardView';
@@ -163,17 +163,22 @@ function Seat({ position, state, action }: { position: PlayerPosition; state: Ga
   );
 }
 
-interface CoachTableProps {
-  seed: number;
-  saveKey: string;
+interface CoachTableViewProps {
+  game: TableGame;
+  /** 每走一步（你或电脑）后的新局面，由外壳存档。 */
+  onState: (state: GameState) => void;
   onPause: () => void;
   /** 打完后点结束按钮：won = 你们队拿到头游。 */
   onFinish: (won: boolean, ms: number) => void;
   finishLabel: string;
+  title?: string;
+  subtitle?: ReactNode;
+  /** 打完后放在名次下面的内容（整局时是升级结算）。 */
+  resultExtra?: ReactNode;
 }
 
-export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: CoachTableProps) {
-  const [game, setGame] = useState<TableGame>(() => restore(seed, loadTraining().tables[saveKey]));
+/** 只管打一副：出牌、提示、电脑走牌、打完复盘。存档和下一副由外壳负责。 */
+export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, title, subtitle, resultExtra }: CoachTableViewProps) {
   const [selected, setSelected] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string } | null>(null);
@@ -189,12 +194,10 @@ export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: Co
     const timer = setTimeout(() => {
       const position = state.table.currentPlayer;
       const result = applyGameAction(state, position, decideAction(state, position).action);
-      const next = result.valid ? result.state : applyGameAction(state, position, { type: 'pass' }).state;
-      saveTable(saveKey, seed, next);
-      setGame((previous) => ({ ...previous, state: next }));
+      onState(result.valid ? result.state : applyGameAction(state, position, { type: 'pass' }).state);
     }, AI_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [state, saveKey, seed]);
+  }, [state, onState]);
 
   const hand = useMemo(() => sortByPower(state.players.self.cards, level), [state.players.self.cards, level]);
   const roundSteps = useMemo(() => currentRound(game), [game]);
@@ -215,9 +218,7 @@ export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: Co
       setMessage({ tone: 'error', text: explanation });
       return;
     }
-    const next = applyGameAction(state, 'self', action).state;
-    saveTable(saveKey, seed, next);
-    setGame((previous) => ({ ...previous, state: next }));
+    onState(applyGameAction(state, 'self', action).state);
     setSelected([]);
     setChosen(null);
     setMessage(null);
@@ -248,10 +249,7 @@ export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: Co
     }
   };
 
-  const finish = (event: MouseEvent) => {
-    saveTable(saveKey, seed, null);
-    onFinish(result?.winners === 'us', event.timeStamp - startedAt);
-  };
+  const finish = (event: MouseEvent) => onFinish(result?.winners === 'us', event.timeStamp - startedAt);
 
   const selectedIndices = hand.flatMap((card, index) => (selected.includes(card.id ?? '') ? [index] : []));
   const lastPlay = last?.pattern ? { cards: last.cards, pattern: last.pattern } : null;
@@ -263,8 +261,8 @@ export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: Co
           <ArrowLeft className="h-5 w-5" />
         </button>
         <div className="min-w-0 flex-1">
-          <h2 className="text-base font-bold text-white">教练牌桌 · 基础水平电脑</h2>
-          <p className="text-xs text-yellow-200">打 {level} · 红桃 {level} 是配 · 不限时，退出后可接着打</p>
+          <h2 className="text-base font-bold text-white">{title ?? '教练牌桌 · 基础水平电脑'}</h2>
+          <div className="text-xs text-yellow-200">{subtitle ?? `打 ${level} · 红桃 ${level} 是配 · 不限时，退出后可接着打`}</div>
         </div>
       </div>
 
@@ -305,6 +303,7 @@ export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: Co
               {result.summary}
             </p>
             <p className="mt-1 text-sm text-gray-200">名次：{result.order.map((position, index) => `${FINISH_NAMES[index + 1]} ${POSITION_NAMES[position]}`).join(' · ')}</p>
+            {resultExtra}
           </div>
           <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
             <h3 className="text-sm font-bold text-gray-200">复盘总结（基础建议，仅供参考）</h3>
@@ -438,6 +437,30 @@ export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: Co
         </>
       )}
     </div>
+  );
+}
+
+interface CoachTableProps {
+  seed: number;
+  saveKey: string;
+  onPause: () => void;
+  onFinish: (won: boolean, ms: number) => void;
+  finishLabel: string;
+}
+
+/** 单副教练牌：按种子开局，每一步按入口存档。 */
+export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: CoachTableProps) {
+  const [game, setGame] = useState<TableGame>(() => restore(seed, loadTraining().tables[saveKey]));
+  const onState = useCallback((next: GameState) => {
+    saveTable(saveKey, seed, next);
+    setGame((previous) => ({ ...previous, state: next }));
+  }, [saveKey, seed]);
+  return (
+    <CoachTableView game={game} onState={onState} onPause={onPause} finishLabel={finishLabel}
+      onFinish={(won, ms) => {
+        saveTable(saveKey, seed, null);
+        onFinish(won, ms);
+      }} />
   );
 }
 

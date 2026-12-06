@@ -1,18 +1,10 @@
-import { applyGameAction, createTableGame, dealBySeed, getDealResult, PARTNER, TURN_ORDER } from './guandanGame';
-import type { DealResult, TableGame } from './guandanGame';
-import {
-  advanceMatch,
-  completeTribute,
-  expectedReturns,
-  matchLevel,
-  moveCards,
-  newMatch,
-  planTribute,
-  TEAM_OF,
-} from './guandanMatch';
-import type { CardTransfer, DealSettlement, MatchState, TributePlan } from './guandanMatch';
+import { applyGameAction, createTableGame, getDealResult, PARTNER, TURN_ORDER } from './guandanGame';
+import type { DealResult, DealStart, TableGame } from './guandanGame';
+import { advanceMatch, moveCards, newMatch, TEAM_OF } from './guandanMatch';
+import type { DealSettlement, MatchState, TributePlan } from './guandanMatch';
 import { isWildCard, rankPower, STANDARD_RANKS } from './guandanRules';
-import { chooseReturnCard, chooseTributeCard, decideAction, isBombLike } from './tableAI';
+import { prepareDeal } from './matchTable';
+import { decideAction, isBombLike } from './tableAI';
 import type { Card, CardRank } from '@/types/guandan';
 import type { PlayerPosition } from '@/types/simulation';
 
@@ -161,33 +153,36 @@ export function* selfPlayMatch(matchSeed: number, maxDeals = MAX_DEALS): Generat
   while (!match.winner) {
     const dealNumber = match.dealNumber;
     const seed = matchSeed * 1000 + dealNumber;
-    const level = matchLevel(match);
-    const initial = dealBySeed(seed);
-    const dealt = initial.hands;
-    let hands = dealt;
-    let leader = initial.leader;
     let plan: TributePlan | null = null;
     const fail = (error: string, game = createTableGame(seed)): MatchDealReport => ({ game, steps: 0, jiefeng: 0, error, dealNumber, plan, match });
-
-    if (match.previous) {
-      try {
-        plan = planTribute(match.previous, dealt, level, (giver, candidates) => chooseTributeCard(dealt[giver], candidates, level));
-        const tributeError = auditTribute(match.previous, dealt, plan, level);
+    let start: DealStart;
+    try {
+      const prepared = prepareDeal(match, seed, null);
+      plan = prepared.plan;
+      if (!prepared.start || prepared.pending) return yield fail(`第 ${dealNumber} 副没有人挑牌却停住了`);
+      if (prepared.level !== (match.playedFor ? match.levels[match.playedFor] : '2')) return yield fail(`第 ${dealNumber} 副打错了级`);
+      if (match.previous) {
+        if (!plan) return yield fail(`第 ${dealNumber} 副应该进贡`);
+        const tributeError = auditTribute(match.previous, prepared.dealt, plan, prepared.level);
         if (tributeError) return yield fail(`第 ${dealNumber} 副进贡：${tributeError}`);
-        const afterTribute = moveCards(dealt, plan.tributes);
-        const returns: CardTransfer[] = expectedReturns(plan).map(({ from, to }) => ({ from, to, card: chooseReturnCard(afterTribute[from], level).card }));
-        for (const item of returns) {
-          const returnError = auditReturn(afterTribute[item.from], item.card, level);
+        const afterTribute = moveCards(prepared.dealt, plan.tributes);
+        if (prepared.returns.length !== plan.tributes.length) return yield fail(`第 ${dealNumber} 副还贡张数不对`);
+        for (const item of prepared.returns) {
+          const giver = plan.tributes.find((tribute) => tribute.to === item.from);
+          if (!giver || giver.from !== item.to) return yield fail(`第 ${dealNumber} 副还贡还错了人`);
+          const returnError = auditReturn(afterTribute[item.from], item.card, prepared.level);
           if (returnError) return yield fail(`第 ${dealNumber} 副还贡：${returnError}`);
         }
-        hands = completeTribute(dealt, plan, returns, level);
-        leader = plan.leader;
-      } catch (error) {
-        return yield fail(`第 ${dealNumber} 副进贡出错：${(error as Error).message}`);
+        if (prepared.start.leader !== plan.leader) return yield fail(`第 ${dealNumber} 副先出的人不对`);
+      } else if (plan) {
+        return yield fail('第一副不应进贡');
       }
+      start = prepared.start;
+    } catch (error) {
+      return yield fail(`第 ${dealNumber} 副进贡出错：${(error as Error).message}`);
     }
 
-    const report = playOut(createTableGame(seed, { level, hands, leader }));
+    const report = playOut(createTableGame(seed, start));
     const result = getDealResult(report.game.state);
     if (report.error || !result) return yield { ...report, error: `第 ${dealNumber} 副：${report.error ?? '没有名次'}`, dealNumber, plan, match };
     const advanced = advanceMatch(match, result);

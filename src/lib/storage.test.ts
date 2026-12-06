@@ -75,6 +75,12 @@ describe('versioned local data', () => {
     expect(stored.training.lessonsDone).toEqual(['power']);
   });
 
+  it('reads training data saved before whole matches existed, with no match in progress', () => {
+    values.set(DATA_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, savedAt: 1, training: { lessonsDone: ['power'], tables: {} } }));
+    expect(loadTraining().match).toBeNull();
+    expect(loadTraining().lessonsDone).toEqual(['power']);
+  });
+
   it('clears the current envelope and any Manus-era keys together', () => {
     values.set(DATA_KEY, '{}');
     values.set('guandan_stats_v1', '{}');

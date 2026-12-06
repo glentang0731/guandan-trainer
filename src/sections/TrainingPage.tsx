@@ -14,15 +14,17 @@ interface TrainingPageProps {
   onMemory: (levelKey: string) => void;
   onDecision: (levelKey: string) => void;
   onSimulation: () => void;
+  onMatch: () => void;
 }
 
-export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision, onSimulation }: TrainingPageProps) {
+export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision, onSimulation, onMatch }: TrainingPageProps) {
   const [activeTab, setActiveTab] = useState<ProblemType>('arrange');
   const progress = loadProgress();
   const training = loadTraining();
   const recommended = tierFor(training.abilities.arrange);
   const hasSavedTable = !!training.tables.free;
   const tableStats = training.tableStats;
+  const match = training.match && !training.match.match.winner ? training.match.match : null;
 
   const levels = getAllLevelConfigs().filter(l => l.type === activeTab);
 
@@ -43,24 +45,36 @@ export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision,
       <h2 className="text-xl font-bold text-white mb-1">训练中心</h2>
       <p className="text-sm text-gray-400 mb-4">每关的题都通过一次就解锁下一关；同一题连续答对三次算掌握。</p>
 
-      {/* Simulation Mode Card */}
-      <button
-        onClick={onSimulation}
-        type="button"
-        className="mb-4 flex w-full items-center gap-4 rounded-2xl border border-purple-500/30 bg-gradient-to-r from-purple-500/20 to-transparent p-5 text-left transition-transform active:scale-[0.98] hover:brightness-110"
-      >
-        <div className="bg-white/10 p-3 rounded-xl shrink-0">
-          <Gamepad2 className="w-7 h-7 text-purple-400" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <h3 className="text-lg font-bold text-white">教练牌桌</h3>
-            <span className="rounded-full border border-purple-500/20 bg-purple-500/20 px-2 py-0.5 text-[10px] text-purple-300">{hasSavedTable ? '有一副没打完' : '基础水平电脑'}</span>
+      {/* Coach table */}
+      <div className="mb-4 space-y-3 rounded-2xl border border-purple-500/30 bg-gradient-to-r from-purple-500/20 to-transparent p-4">
+        <div className="flex items-center gap-3">
+          <div className="shrink-0 rounded-xl bg-white/10 p-3">
+            <Gamepad2 className="h-7 w-7 text-purple-400" />
           </div>
-          <p className="text-sm text-gray-400">和三个电脑玩家打一副：不限时，可看能出什么、要提示，打完复盘{tableStats.games > 0 ? ` · 已打 ${tableStats.games} 副，头游 ${tableStats.wins} 副` : ''}</p>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-lg font-bold text-white">教练牌桌</h3>
+            <p className="text-sm text-gray-400">和三个基础水平的电脑玩家打：不限时，可看能出什么、要提示，打完复盘{tableStats.games > 0 ? ` · 已打 ${tableStats.games} 副，头游 ${tableStats.wins} 副` : ''}</p>
+          </div>
         </div>
-        <ArrowRight className="w-5 h-5 text-gray-500 shrink-0" />
-      </button>
+        <button type="button" onClick={onMatch}
+          className="flex min-h-14 w-full items-center gap-2 rounded-xl bg-purple-500 px-3 py-2 text-left text-white transition-transform active:scale-[0.98]">
+          <span className="min-w-0 flex-1">
+            <b className="block">{match ? '接着打整局' : '打整局'}</b>
+            <span className="block text-xs text-purple-100">
+              {match ? `第 ${match.dealNumber} 副 · 你们队 ${match.levels.us} 级，对手 ${match.levels.them} 级` : '从 2 打到过 A：进贡、还贡、升级都按规则来'}
+            </span>
+          </span>
+          <ArrowRight className="h-5 w-5 shrink-0" />
+        </button>
+        <button type="button" onClick={onSimulation}
+          className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-left text-white transition-transform active:scale-[0.98]">
+          <span className="min-w-0 flex-1">
+            <b className="block text-sm">{hasSavedTable ? '接着打那一副' : '只打一副'}</b>
+            <span className="block text-xs text-gray-300">随机级牌，不进贡，适合时间少的时候</span>
+          </span>
+          <ArrowRight className="h-5 w-5 shrink-0 text-gray-400" />
+        </button>
+      </div>
 
       {/* Mode tabs */}
       <div className="flex gap-2">

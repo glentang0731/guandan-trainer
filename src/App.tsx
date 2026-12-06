@@ -10,6 +10,7 @@ import { DecisionMode } from '@/sections/DecisionMode';
 import { DailyTraining } from '@/sections/DailyTraining';
 import { RandomArrangePractice } from '@/sections/RandomArrange';
 import { CoachTablePractice } from '@/sections/CoachTable';
+import { CoachMatch } from '@/sections/CoachMatch';
 import type { QuizTier } from '@/domain/quiz';
 
 type Tab = 'home' | 'training' | 'progress' | 'cheatsheet';
@@ -20,6 +21,7 @@ type SubPage =
   | { type: 'memory'; levelKey: string }
   | { type: 'decision'; levelKey: string }
   | { type: 'simulation' }
+  | { type: 'match' }
   | null;
 
 export default function App() {
@@ -41,6 +43,8 @@ export default function App() {
           return <DecisionMode levelKey={subPage.levelKey} onBack={() => setSubPage(null)} />;
         case 'simulation':
           return <CoachTablePractice onBack={() => setSubPage(null)} />;
+        case 'match':
+          return <CoachMatch onBack={() => setSubPage(null)} />;
       }
     }
     switch (tab) {
@@ -54,6 +58,7 @@ export default function App() {
             onMemory={(key) => setSubPage({ type: 'memory', levelKey: key })}
             onDecision={(key) => setSubPage({ type: 'decision', levelKey: key })}
             onSimulation={() => setSubPage({ type: 'simulation' })}
+            onMatch={() => setSubPage({ type: 'match' })}
           />
         );
       case 'progress':

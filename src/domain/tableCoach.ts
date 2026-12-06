@@ -166,6 +166,11 @@ function replay(game: TableGame, start: GameState): { replayed: ReplayedStep[]; 
   return { replayed, final: state };
 }
 
+/** 从开局按出牌记录重放到最后，得到应有的局面；记录走不通时抛错。 */
+export function replayFinalState(game: TableGame, start: GameState = openingState(game)): GameState {
+  return replay(game, start).final;
+}
+
 /** 只重放、不分析：每一步是谁、出了什么、是否领出。存档和种子对不上时抛错。 */
 export function replayDeal(game: TableGame, start: GameState = openingState(game)): ReviewStep[] {
   return replay(game, start).replayed.map(({ step }) => step);

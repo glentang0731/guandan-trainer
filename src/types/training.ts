@@ -1,5 +1,6 @@
 import type { QuizKind, QuizTier } from '@/domain/quiz';
 import type { LessonId } from '@/data/lessons';
+import type { MatchSave } from '@/domain/matchTable';
 import type { GameState } from './simulation';
 
 export type AbilityKey = QuizKind | 'arrange' | 'memory';
@@ -61,6 +62,8 @@ export interface TrainingData {
   /** 没打完的教练牌局，按入口存（单独练用 'free'，每日训练用课的 ID）。 */
   tables: Record<string, SavedTable>;
   tableStats: { games: number; wins: number };
+  /** 正在打的一整局（从 2 打到过 A）；没有为 null。 */
+  match: MatchSave | null;
 }
 
 export interface SavedTable {
