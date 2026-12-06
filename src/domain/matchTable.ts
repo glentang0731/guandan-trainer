@@ -1,6 +1,6 @@
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
-import { createTableGame, dealBySeed, getDealResult } from './guandanGame';
+import { createTableGame, dealBySeed, getDealResult, TURN_ORDER } from './guandanGame';
 import type { DealStart, TableGame } from './guandanGame';
 import {
   advanceMatch,
@@ -15,14 +15,14 @@ import {
   validateReturn,
 } from './guandanMatch';
 import type { CardTransfer, DealSettlement, MatchState, Team, TributePlan } from './guandanMatch';
-import { RULESET_ID } from './guandanRules';
+import { RULESET_ID, STANDARD_RANKS } from './guandanRules';
 import type { StandardRank } from './guandanRules';
 import { chooseReturnCard, chooseTributeCard } from './tableAI';
 import { replayFinalState } from './tableCoach';
 
 /** 你在这一副开打前要做的事；null 表示不用做或已经做完。 */
 export type PendingChoice =
-  | { kind: 'tribute'; to: PlayerPosition; candidates: Card[] }
+  | { kind: 'tribute'; to: PlayerPosition; candidates: Card[]; double: boolean }
   | { kind: 'return'; to: PlayerPosition; received: Card; hand: Card[] };
 
 export interface PreparedDeal {
@@ -64,7 +64,7 @@ export function prepareDeal(match: MatchState, seed: number, human: PlayerPositi
   const humanPicks = new Set(humanCandidates.map((card) => `${card.rank}|${card.suit}`)).size > 1;
   if (choices.tributeId && !humanPicks) throw new Error('这一副不用你挑贡牌');
   if (humanGives && humanPicks && !choices.tributeId) {
-    return { level, dealt, plan: null, returns: [], pending: { kind: 'tribute', to: humanGives.to, candidates: humanCandidates }, start: null };
+    return { level, dealt, plan: null, returns: [], pending: { kind: 'tribute', to: humanGives.to, candidates: humanCandidates, double: preview.kind === 'double' }, start: null };
   }
   const plan = choices.tributeId
     ? planTribute(previous, dealt, level, (giver, candidates) =>
@@ -124,8 +124,35 @@ export interface MatchView {
   game: TableGame | null;
 }
 
-/** 从存档重算当前局面；规则版本不对、选择不合规或出牌重放不通都会抛错。 */
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+const TEAMS: readonly (Team | null)[] = ['us', 'them', null];
+
+/** 本地存档可能被改坏：先核对结构和整局状态的基本不变量。 */
+function checkSaveShape(save: MatchSave): void {
+  if (!isObject(save)) throw new Error('整局存档格式不对');
+  const { match, choices, log } = save as unknown as Record<string, unknown>;
+  const ok = Number.isSafeInteger(save.seed)
+    && isObject(choices)
+    && Object.values(choices).every((id) => id === undefined || typeof id === 'string')
+    && Array.isArray(log)
+    && log.every((entry) => isObject(entry) && typeof entry.result === 'string' && typeof entry.settlement === 'string')
+    && (save.state === null || isObject(save.state))
+    && isObject(match)
+    && isObject(match.levels)
+    && STANDARD_RANKS.includes(match.levels.us as StandardRank)
+    && STANDARD_RANKS.includes(match.levels.them as StandardRank)
+    && TEAMS.includes(match.playedFor as Team | null)
+    && TEAMS.includes(match.winner as Team | null)
+    && Number.isSafeInteger(match.dealNumber) && (match.dealNumber as number) >= 1
+    && (match.previous === null) === (match.playedFor === null)
+    && (match.previous === null || (isObject(match.previous) && Array.isArray(match.previous.order)
+      && (match.previous.order as unknown[]).every((position) => TURN_ORDER.includes(position as PlayerPosition))));
+  if (!ok) throw new Error('整局存档格式不对');
+}
+
+/** 从存档重算当前局面；存档格式或规则版本不对、选择不合规、出牌重放不通都会抛错。 */
 export function resolveMatch(save: MatchSave): MatchView {
+  checkSaveShape(save);
   if (save.rulesetId !== RULESET_ID) throw new Error('整局存档的规则版本不一致');
   if (save.match.winner) return { save, prepared: null, game: null };
   const prepared = prepareDeal(save.match, save.seed, 'self', save.choices);
@@ -138,16 +165,18 @@ export function resolveMatch(save: MatchSave): MatchView {
   return { save, prepared, game };
 }
 
-/** 打开整局：存档能用就接着打；这一副对不上就保留级数、从这一副重新开始；整局都坏了才重开一局。 */
+/**
+ * 打开整局：存档能用就接着打；出牌进度对不上就保留进贡选择、从开打前重来；
+ * 选择也不合规就保留级数、从这一副开头重来；整局都坏了才重开一局。
+ */
 export function restoreMatch(saved: MatchSave | null | undefined, freshSeed: number): MatchView {
   if (saved) {
-    try {
-      return resolveMatch(saved);
-    } catch {
+    const attempts = [saved, { ...saved, state: null }, { ...saved, choices: {}, state: null }];
+    for (const attempt of attempts) {
       try {
-        return resolveMatch({ ...saved, choices: {}, state: null });
+        return resolveMatch(attempt);
       } catch {
-        // 整局状态也不可用，重开
+        // 退一步再试
       }
     }
   }

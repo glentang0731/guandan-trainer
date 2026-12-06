@@ -105,7 +105,8 @@ function BeforeDeal({ view, onSave }: { view: MatchView; onSave: (save: MatchSav
         {pending?.kind === 'tribute' && (
           <>
             <p className="text-sm text-gray-200">
-              你上一副是末游，要把手里最大的牌（红桃 {level} 除外）交给{POSITION_NAMES[pending.to]}。你有 {pending.candidates.length} 张一样大的，挑一张交出：
+              {pending.double ? '上一副你们队是双下（三游、末游），两人都要进贡；你' : '你上一副是末游，'}
+              要把手里最大的牌（红桃 {level} 除外）交给{POSITION_NAMES[pending.to]}。你有 {pending.candidates.length} 张一样大的，挑一张交出：
             </p>
             <div className="flex flex-wrap gap-2">
               {pending.candidates.map((card) => (
@@ -264,4 +265,3 @@ export function CoachMatch({ onBack }: { onBack: () => void }) {
     </div>
   );
 }
-

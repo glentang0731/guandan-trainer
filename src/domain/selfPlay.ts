@@ -1,7 +1,7 @@
 import { applyGameAction, createTableGame, getDealResult, PARTNER, TURN_ORDER } from './guandanGame';
 import type { DealResult, DealStart, TableGame } from './guandanGame';
-import { advanceMatch, moveCards, newMatch, TEAM_OF } from './guandanMatch';
-import type { DealSettlement, MatchState, TributePlan } from './guandanMatch';
+import { advanceMatch, newMatch, TEAM_OF } from './guandanMatch';
+import type { CardTransfer, DealSettlement, MatchState, TributePlan } from './guandanMatch';
 import { isWildCard, rankPower, STANDARD_RANKS } from './guandanRules';
 import { prepareDeal } from './matchTable';
 import { decideAction, isBombLike } from './tableAI';
@@ -122,6 +122,22 @@ function auditReturn(hand: Card[], card: Card, level: string): string | undefine
   return hand.some((item) => power(item, level) < power(card, level)) ? '没有 2–10 时应还最小的牌' : undefined;
 }
 
+type HandIds = Record<PlayerPosition, string[]>;
+
+/** 按牌 ID 自己重放进贡、还贡（不调用 moveCards / completeTribute）；交出的牌不在手里时返回原因。 */
+function replayTransfers(hands: HandIds, transfers: CardTransfer[]): HandIds | string {
+  const next = Object.fromEntries(TURN_ORDER.map((position) => [position, [...hands[position]]])) as HandIds;
+  for (const { from, to, card } of transfers) {
+    const index = next[from].indexOf(card.id as string);
+    if (index < 0) return `${from} 手里没有要交出的 ${card.rank}`;
+    next[from].splice(index, 1);
+    next[to].push(card.id as string);
+  }
+  return next;
+}
+
+const sameIds = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
+
 /** 直接按条文重算升级结果（不调用 settleDeal），逐项对照。 */
 function auditSettlement(before: MatchState, result: DealResult, after: MatchState): string | undefined {
   const winners = TEAM_OF[result.order[0]];
@@ -161,22 +177,34 @@ export function* selfPlayMatch(matchSeed: number, maxDeals = MAX_DEALS): Generat
       plan = prepared.plan;
       if (!prepared.start || prepared.pending) return yield fail(`第 ${dealNumber} 副没有人挑牌却停住了`);
       if (prepared.level !== (match.playedFor ? match.levels[match.playedFor] : '2')) return yield fail(`第 ${dealNumber} 副打错了级`);
+      if (prepared.start.level !== prepared.level) return yield fail(`第 ${dealNumber} 副开打的级牌不对`);
+      const dealtIds = Object.fromEntries(TURN_ORDER.map((position) => [position, prepared.dealt[position].map((card) => card.id as string)])) as HandIds;
+      let expected = dealtIds;
       if (match.previous) {
         if (!plan) return yield fail(`第 ${dealNumber} 副应该进贡`);
         const tributeError = auditTribute(match.previous, prepared.dealt, plan, prepared.level);
         if (tributeError) return yield fail(`第 ${dealNumber} 副进贡：${tributeError}`);
-        const afterTribute = moveCards(prepared.dealt, plan.tributes);
+        const afterTributeIds = replayTransfers(dealtIds, plan.tributes);
+        if (typeof afterTributeIds === 'string') return yield fail(`第 ${dealNumber} 副进贡：${afterTributeIds}`);
+        const byId = new Map(TURN_ORDER.flatMap((position) => prepared.dealt[position]).map((card) => [card.id as string, card]));
         if (prepared.returns.length !== plan.tributes.length) return yield fail(`第 ${dealNumber} 副还贡张数不对`);
         for (const item of prepared.returns) {
           const giver = plan.tributes.find((tribute) => tribute.to === item.from);
           if (!giver || giver.from !== item.to) return yield fail(`第 ${dealNumber} 副还贡还错了人`);
-          const returnError = auditReturn(afterTribute[item.from], item.card, prepared.level);
+          const hand = afterTributeIds[item.from].map((id) => byId.get(id) as Card);
+          const returnError = auditReturn(hand, item.card, prepared.level);
           if (returnError) return yield fail(`第 ${dealNumber} 副还贡：${returnError}`);
         }
+        const afterReturnIds = replayTransfers(afterTributeIds, prepared.returns);
+        if (typeof afterReturnIds === 'string') return yield fail(`第 ${dealNumber} 副还贡：${afterReturnIds}`);
+        expected = afterReturnIds;
         if (prepared.start.leader !== plan.leader) return yield fail(`第 ${dealNumber} 副先出的人不对`);
       } else if (plan) {
         return yield fail('第一副不应进贡');
       }
+      const opening = prepared.start;
+      const wrongHand = TURN_ORDER.find((position) => !sameIds(opening.hands[position].map((card) => card.id as string), expected[position]));
+      if (wrongHand) return yield fail(`第 ${dealNumber} 副开打时 ${wrongHand} 的手牌和进贡、还贡对不上`);
       start = prepared.start;
     } catch (error) {
       return yield fail(`第 ${dealNumber} 副进贡出错：${(error as Error).message}`);

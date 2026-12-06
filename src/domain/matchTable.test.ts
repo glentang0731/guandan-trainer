@@ -55,7 +55,7 @@ describe('整局开一副', () => {
     expect(done.returns.map((item) => [item.from, item.to])).toEqual([['enemy1', 'self']]);
     expect(done.start?.leader).toBe('self');
     expect(countIs27(done.start!.hands)).toBe(true);
-    const lowest = [...dealBySeed(seed).hands.self].find((card) => !candidates.includes(card));
+    const lowest = dealBySeed(seed).hands.self.find((card) => !candidates.some((item) => item.id === card.id));
     expect(() => prepareDeal(match, seed, 'self', { tributeId: lowest?.id })).toThrow('你交的不是手里最大的牌');
   });
 
@@ -97,6 +97,38 @@ describe('整局开一副', () => {
     expect(waiting.plan?.kind).toBe('double');
     expect(waiting.returns.map((item) => item.from)).toEqual(['teammate']);
     expect(waiting.pending?.kind).toBe('return');
+  });
+
+  it('双下你是二游：收较小的那张贡牌，还给进贡的人', () => {
+    const match = after(['teammate', 'self']);
+    const seed = findSeed((s) => jokers(s, ['enemy1', 'enemy2']) < 2);
+    const waiting = prepareDeal(match, seed, 'self');
+    expect(waiting.plan?.kind).toBe('double');
+    if (waiting.pending?.kind !== 'return') throw new Error('应等你还贡');
+    const toMe = waiting.plan!.tributes.find((item) => item.to === 'self')!;
+    expect(waiting.pending).toMatchObject({ to: toMe.from, received: toMe.card });
+    expect(waiting.returns.map((item) => [item.from, item.to])).toEqual([['teammate', waiting.plan!.tributes.find((item) => item.to === 'teammate')!.from]]);
+    const small = waiting.pending.hand.find((card) => ['3', '4', '6', '8', '9'].includes(card.rank))!;
+    const done = prepareDeal(match, seed, 'self', { returnId: small.id });
+    expect(done.returns).toContainEqual({ from: 'self', to: toMe.from, card: small });
+    expect(done.start?.hands[toMe.from].map((card) => card.id)).toContain(small.id);
+    expect(done.start?.hands.self.map((card) => card.id)).toContain(toMe.card.id);
+    expect(countIs27(done.start!.hands)).toBe(true);
+  });
+
+  it('你们双下、你有花色不同的一样大的牌：停下让你挑，并标明是双贡', () => {
+    const match = after(['enemy1', 'enemy2']);
+    const seed = findSeed((s) => jokers(s, ['self', 'teammate']) < 2 && faces(tributeCandidates(dealBySeed(s).hands.self, '7')) > 1);
+    const waiting = prepareDeal(match, seed, 'self');
+    if (waiting.pending?.kind !== 'tribute') throw new Error('应等你挑贡牌');
+    expect(waiting.pending.double).toBe(true);
+    const chosen = waiting.pending.candidates[waiting.pending.candidates.length - 1];
+    const done = prepareDeal(match, seed, 'self', { tributeId: chosen.id });
+    expect(done.plan?.kind).toBe('double');
+    expect(done.plan?.tributes.find((item) => item.from === 'self')?.card).toEqual(chosen);
+    expect(done.returns).toHaveLength(2);
+    expect(done.start?.hands.self.map((card) => card.id)).not.toContain(chosen.id);
+    expect(countIs27(done.start!.hands)).toBe(true);
   });
 
   it('抗贡：不用你做任何事，头游先出', () => {
@@ -179,6 +211,37 @@ describe('整局存档', () => {
     const restarted = restoreMatch(broken, 9);
     expect(restarted.save).toMatchObject({ seed: 5, state: null, choices: {}, match: { levels: { us: '8', them: '4' } } });
     expect(restoreMatch({ ...good, rulesetId: 'old' }, 9).save).toMatchObject({ seed: 9, log: [], match: { dealNumber: 1 } });
+  });
+
+  it('只是出牌进度坏了：保留你挑过的贡牌/还牌，回到开打前', () => {
+    const base: MatchSave = { ...newMatchSave(0), match: after(['self', 'enemy1', 'teammate', 'enemy2']) };
+    const seed = findSeed((s) => jokers(s, ['enemy2']) < 2);
+    const chosen = settleChoices({ ...base, seed });
+    expect(chosen.choices.returnId).toBeDefined();
+    const started = startPlay(chosen);
+    const broken = { ...started, state: { ...started.state!, history: [{ player: 'self' as const, action: 'pass' as const }] } };
+    const restored = restoreMatch(broken, 9);
+    expect(restored.save).toMatchObject({ seed, state: null, choices: chosen.choices });
+    expect(restored.prepared?.pending).toBeNull();
+  });
+
+  it('存档结构被改坏（缺记录、级数不认识、副数不对）：拒绝并重开一局，不会崩', () => {
+    const good = startPlay(newMatchSave(5));
+    const broken = [
+      { ...good, log: null },
+      { ...good, match: { ...good.match, levels: { us: 'Z', them: '2' } } },
+      { ...good, match: { ...good.match, dealNumber: 0 } },
+      { ...good, match: { ...good.match, playedFor: 'us' } },
+      { ...good, seed: 'x' },
+      null as unknown as MatchSave,
+    ] as unknown as MatchSave[];
+    for (const save of broken) {
+      if (save) expect(() => resolveMatch(save)).toThrow('整局存档格式不对');
+      expect(restoreMatch(save, 9).save).toMatchObject({ seed: 9, log: [], match: { dealNumber: 1 } });
+    }
+    const badChoice = { ...good, choices: { tributeId: 3 } } as unknown as MatchSave;
+    expect(() => resolveMatch(badChoice)).toThrow('整局存档格式不对');
+    expect(restoreMatch(badChoice, 9).save).toMatchObject({ seed: 5, choices: {}, state: null });
   });
 
   it('打完一副先给出升级结算，进下一副后存进记录', () => {
