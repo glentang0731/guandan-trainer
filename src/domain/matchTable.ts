@@ -169,11 +169,14 @@ function checkSaveShape(save: MatchSave): void {
   if (!ok) throw new Error('整局存档格式不对');
 }
 
-/** 训练页只读看一眼：有一局能接着打（存档完好、规则版本对、还没人过 A）就返回它的整局状态。 */
+/**
+ * 训练页只读看一眼：有一局能接着打（整局部分完好、规则版本对、还没人过 A）就返回它的整局状态。
+ * 只坏了选择或出牌进度时 restoreMatch 仍会接着这一局，所以这里不看这两项。
+ */
 export function peekActiveMatch(saved: MatchSave | null | undefined): MatchState | null {
   try {
     if (!saved) return null;
-    checkSaveShape(saved);
+    checkSaveShape({ ...saved, choices: {}, state: null });
     return saved.rulesetId === RULESET_ID && !saved.match.winner ? saved.match : null;
   } catch {
     return null;

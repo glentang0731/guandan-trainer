@@ -279,6 +279,9 @@ describe('整局存档', () => {
     for (const broken of [{}, { match: null }, { ...good, log: null }, 'x']) {
       expect(peekActiveMatch(broken as unknown as MatchSave)).toBeNull();
     }
+    const badState = { ...good, state: {} } as unknown as MatchSave;
+    expect(peekActiveMatch(badState)).toBe(good.match);
+    expect(restoreMatch(badState, 9).save.match).toBe(good.match);
   });
 
   it('空字符串也算做了选择；该你挑贡牌时先填还牌会被拒绝', () => {
