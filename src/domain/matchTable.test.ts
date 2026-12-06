@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Card } from '@/types/guandan';
 import type { PlayerPosition } from '@/types/simulation';
 import { createTableGame, dealBySeed, TURN_ORDER } from './guandanGame';
 import type { DealResult } from './guandanGame';
@@ -23,6 +24,8 @@ function after(order: PlayerPosition[]): MatchState {
 const jokers = (seed: number, positions: PlayerPosition[]) =>
   positions.reduce((sum, position) => sum + dealBySeed(seed).hands[position].filter((card) => card.rank === 'JK').length, 0);
 
+const faces = (cards: Card[]) => new Set(cards.map((card) => `${card.rank}|${card.suit}`)).size;
+
 function findSeed(test: (seed: number) => boolean): number {
   for (let seed = 1; seed < 2000; seed += 1) if (test(seed)) return seed;
   throw new Error('没找到合适的种子');
@@ -40,7 +43,7 @@ describe('整局开一副', () => {
 
   it('你是末游、有几张一样大的牌：先停下让你挑，挑别的牌会被拒绝', () => {
     const match = after(['enemy1', 'teammate', 'enemy2', 'self']);
-    const seed = findSeed((s) => jokers(s, ['self']) < 2 && tributeCandidates(dealBySeed(s).hands.self, '7').length > 1);
+    const seed = findSeed((s) => jokers(s, ['self']) < 2 && faces(tributeCandidates(dealBySeed(s).hands.self, '7')) > 1);
     const waiting = prepareDeal(match, seed, 'self');
     expect(waiting.pending?.kind).toBe('tribute');
     expect(waiting.start).toBeNull();
@@ -54,6 +57,20 @@ describe('整局开一副', () => {
     expect(countIs27(done.start!.hands)).toBe(true);
     const lowest = [...dealBySeed(seed).hands.self].find((card) => !candidates.includes(card));
     expect(() => prepareDeal(match, seed, 'self', { tributeId: lowest?.id })).toThrow('你交的不是手里最大的牌');
+  });
+
+  it('一样大的贡牌牌面完全相同（如两张小王）：不让你挑，直接替你交', () => {
+    const match = after(['enemy1', 'teammate', 'enemy2', 'self']);
+    const seed = findSeed((s) => {
+      const candidates = tributeCandidates(dealBySeed(s).hands.self, '7');
+      return jokers(s, ['self']) < 2 && candidates.length > 1 && faces(candidates) === 1;
+    });
+    const prepared = prepareDeal(match, seed, 'self');
+    expect(prepared.pending).toBeNull();
+    expect(prepared.plan?.tributes.map((item) => item.from)).toEqual(['self']);
+    expect(prepared.start?.leader).toBe('self');
+    const candidate = tributeCandidates(dealBySeed(seed).hands.self, '7')[0];
+    expect(() => prepareDeal(match, seed, 'self', { tributeId: candidate.id })).toThrow('这一副不用你挑贡牌');
   });
 
   it('你收贡：停下让你还，2–10 以外的牌被拒绝，还好后开打', () => {

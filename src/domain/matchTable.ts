@@ -45,6 +45,7 @@ export interface HumanChoices {
 /**
  * 按整局规则开一副：发牌 → 定进贡（或抗贡）→ 还贡 → 得到开打局面。
  * human 是由人来挑贡牌/还牌的座位（null 表示四家都是电脑）；人还没挑时停在 pending。
+ * 一样大的贡牌只有花色不同才让人挑；牌面完全相同（如两张小王）直接替他交。
  */
 export function prepareDeal(match: MatchState, seed: number, human: PlayerPosition | null, choices: HumanChoices = {}): PreparedDeal {
   const level = matchLevel(match);
@@ -60,8 +61,9 @@ export function prepareDeal(match: MatchState, seed: number, human: PlayerPositi
   const preview = planTribute(previous, dealt, level, aiPick);
   const humanGives = human ? preview.tributes.find((item) => item.from === human) : undefined;
   const humanCandidates = human && humanGives ? tributeCandidates(dealt[human], level) : [];
-  if (choices.tributeId && humanCandidates.length < 2) throw new Error('这一副不用你挑贡牌');
-  if (humanGives && humanCandidates.length > 1 && !choices.tributeId) {
+  const humanPicks = new Set(humanCandidates.map((card) => `${card.rank}|${card.suit}`)).size > 1;
+  if (choices.tributeId && !humanPicks) throw new Error('这一副不用你挑贡牌');
+  if (humanGives && humanPicks && !choices.tributeId) {
     return { level, dealt, plan: null, returns: [], pending: { kind: 'tribute', to: humanGives.to, candidates: humanCandidates }, start: null };
   }
   const plan = choices.tributeId

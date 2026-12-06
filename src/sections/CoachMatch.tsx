@@ -46,8 +46,8 @@ function MatchHeader({ save }: { save: MatchSave }) {
 
 function TransferRow({ item, kind, level }: { item: CardTransfer; kind: '进贡' | '还贡'; level: string }) {
   return (
-    <li className="flex items-center gap-2 text-sm text-gray-200">
-      <span className="w-32 shrink-0">{POSITION_NAMES[item.from]} → {POSITION_NAMES[item.to]}（{kind}）</span>
+    <li className="flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2 py-1 text-sm text-gray-200">
+      <span className="min-w-0"><b className="text-white">{kind}</b>：{POSITION_NAMES[item.from]} → {POSITION_NAMES[item.to]}</span>
       <CardView card={item.card} level={level as GameLevel} size="xs" />
     </li>
   );
@@ -62,6 +62,7 @@ function BeforeDeal({ view, onSave }: { view: MatchView; onSave: (save: MatchSav
   const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string } | null>(null);
   const last = save.log[save.log.length - 1];
   const hand = useMemo(() => (pending?.kind === 'return' ? sortByPower(pending.hand, level) : []), [pending, level]);
+  const openingHand = useMemo(() => (prepared.start ? sortByPower(prepared.start.hands.self, level) : []), [prepared.start, level]);
 
   const confirmTribute = () => {
     if (!picked) return;
@@ -157,6 +158,13 @@ function BeforeDeal({ view, onSave }: { view: MatchView; onSave: (save: MatchSav
         )}
       </div>
 
+      {openingHand.length > 0 && (
+        <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
+          <h3 className="text-sm font-bold text-gray-200">你开打时的手牌（{plan && plan.tributes.length > 0 ? '进贡、还贡之后，' : ''}{openingHand.length} 张）</h3>
+          <CardTable cards={openingHand} level={level as GameLevel} size="sm" />
+        </div>
+      )}
+
       {!pending && (
         <button type="button" onClick={() => onSave(startPlay(save))} className="min-h-11 w-full rounded-xl bg-yellow-500 font-bold text-black">
           开打（{POSITION_NAMES[prepared.start!.leader]}先出）
@@ -194,10 +202,11 @@ function MatchOver({ save, onRestart, onBack }: { save: MatchSave; onRestart: ()
   );
 }
 
-/** 整局教练牌：从 2 打到有一队过 A，每副先进贡、还贡再开打，每一步自动存档。 */
+/** 整局教练牌：从 2 打到有一队过 A，每副先进贡、还贡再开打，每一步自动存档。上一局已结束时直接开新局。 */
 export function CoachMatch({ onBack }: { onBack: () => void }) {
   const [view, setView] = useState<MatchView>(() => {
-    const restored = restoreMatch(loadTraining().match, randomSeed());
+    const saved = loadTraining().match;
+    const restored = restoreMatch(saved?.match.winner ? null : saved, randomSeed());
     persist(restored.save);
     return restored;
   });
