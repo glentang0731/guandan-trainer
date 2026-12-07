@@ -3,7 +3,7 @@ import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { applyGameAction, createTableGame, TURN_ORDER } from './guandanGame';
 import { isWildCard } from './guandanRules';
-import { generateReplay, memoryQuestion, REPLAY_PLAYS, TABLE_QUESTION_TYPES } from './memoryReplay';
+import { generateReplay, memoryQuestion, REPLAY_PLAYS, TABLE_QUESTION_TYPES, tableQuestion } from './memoryReplay';
 import type { MemoryQuestionType, MemoryReplay } from './memoryReplay';
 import { createRng } from './random';
 import type { QuizTier } from './quiz';
@@ -112,7 +112,16 @@ describe('记牌回放题', () => {
     expect(checked).toBe(5);
   });
 
-  it('牌桌随堂题不问剩几张牌（桌上看得到）', () => {
+  it('牌桌随堂题不问剩几张牌（桌上看得到），答案不是 0 的优先，同一局面同一种子出同一题', () => {
     expect(TABLE_QUESTION_TYPES).not.toContain('cardsLeft');
+    for (const replay of replays.filter((item) => item.tier === 3).slice(0, 15)) {
+      const state = replayState(replay);
+      const question = tableQuestion(state, replay.deal);
+      expect(TABLE_QUESTION_TYPES).toContain(question.type);
+      expect(tableQuestion(state, replay.deal)).toEqual(question);
+      const answers = TABLE_QUESTION_TYPES.map((type) => memoryQuestion(state, type, createRng(1)).answer);
+      if (answers.some((answer) => answer > 0)) expect(question.answer).toBeGreaterThan(0);
+      expect(question.answer).toBe(expected({ ...replay, question }, state));
+    }
   });
 });

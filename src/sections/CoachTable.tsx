@@ -14,7 +14,9 @@ import { decideAction } from '@/domain/tableAI';
 import { explainIllegal, legalOptions, playChoices, replayDeal, reviewDeal } from '@/domain/tableCoach';
 import type { DecisionReview, ReviewStep } from '@/domain/tableCoach';
 import { orderForPattern, sortByPower } from '@/lib/cardSort';
-import { recordTableResult } from '@/lib/dailyTraining';
+import { playCount, TABLE_QUIZ_EVERY, tableQuestion } from '@/domain/memoryReplay';
+import { recordPracticeResult, recordTableResult, tierFor } from '@/lib/dailyTraining';
+import { ChoiceQuizView } from './QuizViews';
 import { loadTraining, saveTraining } from '@/lib/storage';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { GameLevel } from '@/types/guandan';
@@ -187,7 +189,18 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   const [showAgreed, setShowAgreed] = useState(false);
   const [startedAt] = useState(() => performance.now());
   const { state, level } = game;
+  const plays = playCount(state);
+  const [quizOn, setQuizOn] = useState(() => loadTraining().tableQuiz !== false);
+  const [quizFrom, setQuizFrom] = useState(plays);
   const myTurn = state.table.phase === 'playing' && state.table.currentPlayer === 'self';
+  const quizDue = quizOn && myTurn && (plays >= quizFrom ? plays - quizFrom : plays) >= TABLE_QUIZ_EVERY;
+  const tableQuiz = useMemo(() => (quizDue ? tableQuestion(state, game.seed + plays) : null), [quizDue, state, game.seed, plays]);
+  const canAct = myTurn && !tableQuiz;
+  const switchQuiz = (on: boolean) => {
+    setQuizOn(on);
+    setQuizFrom(plays);
+    saveTraining({ ...loadTraining(), tableQuiz: on });
+  };
 
   useEffect(() => {
     if (state.table.phase !== 'playing' || state.table.currentPlayer === 'self') return undefined;
@@ -375,6 +388,24 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
 
       {!result && (
         <>
+          {tableQuiz && (
+            <div className="space-y-2 rounded-xl border border-blue-400/40 bg-blue-950/40 p-3">
+              <p className="text-xs font-bold text-blue-200">随堂记牌：先答一题再出牌</p>
+              <ChoiceQuizView key={plays} nextLabel="接着打" onDone={(answer) => {
+                recordPracticeResult('memory', answer.correct, answer.ms);
+                setQuizFrom(plays);
+              }} quiz={{
+                level,
+                tier: tierFor(loadTraining().abilities.memory),
+                prompt: tableQuiz.prompt,
+                groups: [],
+                options: tableQuiz.options,
+                correctIndex: tableQuiz.correctIndex,
+                explanation: tableQuiz.explanation,
+              }} />
+              <button type="button" onClick={() => switchQuiz(false)} className="min-h-11 w-full rounded-lg bg-white/5 text-sm text-gray-300">不想被打断：关掉随堂提问</button>
+            </div>
+          )}
           <p className="text-xs text-gray-300">
             你的手牌（{hand.length} 张）{round.self ? ` · 这一圈你${round.self.play ? `出了 ${describePattern(round.self.play.pattern)}` : '过了'}` : ''}
             {myTurn && <b className="ml-1 text-yellow-300">轮到你了</b>}
@@ -402,12 +433,12 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
           )}
 
           <div className="grid grid-cols-4 gap-2">
-            <button type="button" disabled={!myTurn} onClick={() => commit({ type: 'pass' })} className="min-h-11 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">过</button>
-            <button type="button" disabled={!myTurn} onClick={hint} className="flex min-h-11 items-center justify-center gap-1 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">
+            <button type="button" disabled={!canAct} onClick={() => commit({ type: 'pass' })} className="min-h-11 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">过</button>
+            <button type="button" disabled={!canAct} onClick={hint} className="flex min-h-11 items-center justify-center gap-1 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">
               <Lightbulb className="h-4 w-4 text-yellow-400" />提示
             </button>
-            <button type="button" disabled={!myTurn} aria-expanded={showOptions} onClick={() => setShowOptions((value) => !value)} className="min-h-11 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">能出什么</button>
-            <button type="button" disabled={!myTurn || selected.length === 0}
+            <button type="button" disabled={!canAct} aria-expanded={showOptions} onClick={() => setShowOptions((value) => !value)} className="min-h-11 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">能出什么</button>
+            <button type="button" disabled={!canAct || selected.length === 0}
               onClick={() => commit({ type: 'play', cardIds: selected, patternType: active?.type, wildAssignments: active?.wildAssignments })}
               className="min-h-11 rounded-xl bg-yellow-500 text-sm font-bold text-black disabled:opacity-30">
               {selected.length > 0 ? `出 ${selected.length} 张` : '出牌'}
@@ -433,6 +464,13 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
                 ))}
               <p className="text-[11px] text-gray-400">点一种就帮你选好牌，再按“出牌”。同样大小的出法只列一种。</p>
             </div>
+          )}
+
+          {!tableQuiz && (
+            <button type="button" aria-pressed={quizOn} onClick={() => switchQuiz(!quizOn)} className="min-h-11 w-full rounded-lg bg-white/5 px-3 text-left text-xs text-gray-300">
+              随堂记牌提问：<b className={quizOn ? 'text-blue-200' : 'text-gray-400'}>{quizOn ? '开' : '关'}</b>
+              {quizOn ? `（每打 ${TABLE_QUIZ_EVERY} 手左右、轮到你时问一题，点这里关掉）` : '（点这里打开）'}
+            </button>
           )}
         </>
       )}

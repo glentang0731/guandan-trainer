@@ -17,7 +17,7 @@ export interface StoredData {
 type StoredPatch = Partial<Pick<StoredData, 'stats' | 'progress' | 'drafts' | 'training'>>;
 
 export function defaultTrainingData(): TrainingData {
-  return { lessonsDone: [], abilities: {}, reviewQueue: [], recentSignatures: [], sessionCount: 0, session: null, tables: {}, tableStats: { games: 0, wins: 0 }, match: null };
+  return { lessonsDone: [], abilities: {}, reviewQueue: [], recentSignatures: [], sessionCount: 0, session: null, tables: {}, tableStats: { games: 0, wins: 0 }, match: null, tableQuiz: true };
 }
 
 export function getLocalDateKey(date: Date): string {

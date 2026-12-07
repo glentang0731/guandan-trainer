@@ -159,7 +159,17 @@ export function memoryQuestion(
     `两副牌一共 ${counted.total} 张。${seenText}；你手里 ${mine} 张。所以还剩 ${counted.total} − ${played} − ${mine} = ${outside} 张在别人手里。`);
 }
 
-const playCount = (state: GameState) => state.history.filter((entry) => entry.action === 'play').length;
+export const playCount = (state: GameState) => state.history.filter((entry) => entry.action === 'play').length;
+
+/** 牌桌随堂提问：距上次提问至少出了这么多手牌，且轮到你时才问。 */
+export const TABLE_QUIZ_EVERY = 12;
+
+/** 牌桌上问一道记牌题：题型随机，答案不是 0 的优先（0 容易蒙对）。 */
+export function tableQuestion(state: GameState, seed: number): MemoryQuestion {
+  const rng = createRng(seed);
+  const questions = shuffle(rng, TABLE_QUESTION_TYPES).map((type) => memoryQuestion(state, type, createRng(seed + 1)));
+  return questions.find((question) => question.answer > 0) ?? questions[0];
+}
 
 /** 电脑代四家把一副打到第 plays 手出牌为止；中途打完了返回 null。 */
 function playUntil(seed: number, plays: number): { state: GameState; opening: Card[] } | null {

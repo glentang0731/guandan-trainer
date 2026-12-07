@@ -65,6 +65,8 @@ export interface TrainingData {
   tableStats: { games: number; wins: number };
   /** 正在打的一整局（从 2 打到过 A）；没有为 null。 */
   match: MatchSave | null;
+  /** 教练牌桌上每打十来手问一道记牌题；false 为关掉。 */
+  tableQuiz: boolean;
 }
 
 export interface SavedTable {
