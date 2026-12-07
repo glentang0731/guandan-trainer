@@ -43,8 +43,8 @@ export function ReplayQuiz({ replay, onDone, nextLabel }: { replay: MemoryReplay
       <ChoiceQuizView nextLabel={nextLabel} onDone={onDone} quiz={{
         level: replay.level as GameLevel,
         tier: replay.tier,
-        prompt: replay.question.prompt,
-        groups: [{ label: '你现在的手牌', cards: replay.hand }],
+        groups: replay.hand.length > 0 ? [{ label: '你现在的手牌', cards: replay.hand }] : [],
+        prompt: replay.hand.length > 0 ? replay.question.prompt : `（你的牌已经出完了。）${replay.question.prompt}`,
         options: replay.question.options,
         correctIndex: replay.question.correctIndex,
         explanation: replay.question.explanation,
@@ -64,7 +64,7 @@ export function ReplayQuiz({ replay, onDone, nextLabel }: { replay: MemoryReplay
       {index < 0 ? (
         <div className="space-y-3 rounded-2xl bg-[#1a3d26] p-4">
           <p className="text-sm leading-relaxed text-gray-100">
-            接下来电脑替四家（包括你）打 {REPLAY_PLAYS[replay.tier]} 手牌，一手一手地放。注意看谁出了什么，尤其是大王、小王、级牌和炸弹。
+            接下来电脑替四家（包括你）打 {REPLAY_PLAYS[replay.tier]} 手牌，一手一手地放。注意看谁出了什么，尤其是大王、小王、级牌{replay.tier > 1 ? '和炸弹；每家开局 27 张，也留意各家出了几张' : ''}。
           </p>
           <p className="text-sm text-gray-300">放完以后问你一个问题，不能倒回去看；中途可以暂停。</p>
           <button type="button" onClick={() => setIndex(0)} className="min-h-11 w-full rounded-xl bg-yellow-500 font-bold text-black">开始回放</button>

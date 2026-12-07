@@ -32,7 +32,7 @@ export interface MatchQuiz extends ChoiceQuiz {
 }
 
 export const ANTI_OPTIONS = ['抗贡，不用进贡', '要进贡'];
-export const PASS_A_OPTIONS = ['过 A，整局获胜', '没过 A，下一副继续打 A', '没过 A，退回 2 重新打'];
+export const PASS_A_OPTIONS = ['过 A，整局获胜', '没过 A，下一副打 A', '没过 A，退回 2 重新打'];
 const name = (position: PlayerPosition) => POSITION_NAMES[position];
 const lastOf = (result: DealResult) => TURN_ORDER.find((position) => !result.order.slice(0, 3).includes(position)) as PlayerPosition;
 const bigJokers = (cards: Card[]) => cards.filter((card) => card.rank === 'JK').length;
@@ -108,7 +108,9 @@ function tributeWho(rng: Rng, base: Base): MatchQuiz | null {
   const correct = give(last, first);
   const distractors = [give(first, last), give(last, previous.order[1]), give(previous.order[2], first), give(last, PARTNER[last])];
   return quiz('tribute', base, `上一副：${orderText(previous)}。末游手里不到两张大王。这一副开打前，谁向谁进贡？`, correct, distractors, rng,
-    `${plan.text}${MATCH_RULES[3]}`, { type: 'who', previous, hands, level: base.level });
+    `${name(last)}是末游、${name(first)}是头游，末游不到两张大王，所以${correct}；还贡后${name(last)}先出。`
+      + `${PARTNER[last] === first ? '头游和末游是一队的也照样进贡。' : ''}${MATCH_RULES[3]}`,
+    { type: 'who', previous, hands, level: base.level });
 }
 
 /** 双下：头游收到谁的贡牌。 */
@@ -129,9 +131,13 @@ function tributeDouble(rng: Rng, base: Base, wantTricky: boolean): MatchQuiz | n
   return quiz('tribute', base,
     `上一副：${orderText(previous)}。这一副打 ${base.level}，${losers.map(describe).join('，')}（红桃 ${base.level} 不算）。头游（${name(first)}）收到谁的贡牌？`,
     correct, distractors, rng,
-    `${isTie(plan, base.level) ? '两张一样大，就各自交给自己的上家：头游收到的是坐在他下家的那个人交的牌。' : ''}${plan.text}${MATCH_RULES[4]}${plan.kind === 'anti' ? MATCH_RULES[5] : ''}`,
+    isTie(plan, base.level)
+      ? `两张一样大，就各自交给自己的上家。${name(first)}是${name(giverTo(plan, first))}的上家，所以收到${name(giverTo(plan, first))}交的那张。${plan.text}`
+      : `${plan.text}${MATCH_RULES[4]}${plan.kind === 'anti' ? MATCH_RULES[5] : ''}`,
     { type: 'double', previous, hands, level: base.level });
 }
+
+const giverTo = (plan: TributePlan, receiver: PlayerPosition) => plan.tributes.find((item) => item.to === receiver)!.from;
 
 function isTie(plan: TributePlan, level: string): boolean {
   return plan.kind === 'double' && power(plan.tributes[0].card, level) === power(plan.tributes[1].card, level);
@@ -152,9 +158,13 @@ function tributeAnti(rng: Rng, base: Base): MatchQuiz | null {
   for (const joker of jokers) hands[others[0]] = [...hands[others[0]], joker];
   const plan = planTribute(previous, hands, base.level);
   const holding = losers.map((position, index) => `${name(position)}有 ${counts[index]} 张大王`).join('，');
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  const why = plan.kind === 'anti'
+    ? plan.text
+    : `${losers.map(name).join('和')}${doubleDown ? '合起来' : ''}只有 ${total} 张大王，不到两张，不能抗贡，要进贡。`;
   return quiz('tribute', base, `上一副：${orderText(previous)}。这一副发完牌，${holding}。要不要进贡？`,
     plan.kind === 'anti' ? ANTI_OPTIONS[0] : ANTI_OPTIONS[1], [...ANTI_OPTIONS], rng,
-    `${plan.text}${MATCH_RULES[5]}`, { type: 'anti', previous, hands, level: base.level }, [], true);
+    `${why}${MATCH_RULES[5]}`, { type: 'anti', previous, hands, level: base.level }, [], true);
 }
 
 /** 你是末游：交哪一张。 */
@@ -192,7 +202,7 @@ function tributeReturn(rng: Rng, base: Base, mode: 'plain' | 'level' | 'none'): 
   const wrong = shuffle(rng, hand.filter((card) => !candidates.has(card.id))).map(cardText)
     .filter((text) => !hand.some((card) => candidates.has(card.id) && cardText(card) === text));
   const why = mode === 'none'
-    ? `你手里一张 2–10 都没有，只能还最小的一张：${correct}。`
+    ? `你手里一张 2–10 都没有，只能还最小的一张（按这一副的牌力比，级牌 ${base.level} 比 A 还大）：${correct}。`
     : `还贡要还牌面 2–10 的牌，${correct}可以还${mode === 'level' ? `（它是级牌，但牌面是 ${base.level}，一样能还）` : ''}；J、Q、K、A 和王都不行。`;
   return quiz('tribute', base, `你上一副是头游，收到了末游的贡牌。这一副打 ${base.level}，你手里是下面这些牌，下面哪一张可以还回去？`, correct, wrong, rng,
     `${why}${MATCH_RULES[6]}`, { type: 'return', hand, level: base.level }, [{ label: '你的牌', cards: hand }]);

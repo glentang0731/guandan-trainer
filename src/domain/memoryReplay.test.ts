@@ -78,7 +78,7 @@ describe('记牌回放题', () => {
 
   it('每个难度都出到了各自的题型，且多数题答案不是 0', () => {
     const expectedTypes: Record<QuizTier, MemoryQuestionType[]> = {
-      1: ['playedBigJoker', 'playedSmallJoker', 'playedLevel', 'bombs'],
+      1: ['playedBigJoker', 'playedSmallJoker', 'playedLevel'],
       2: ['outsideBigJoker', 'outsideSmallJoker', 'playedLevel', 'bombs', 'cardsLeft'],
       3: ['outsideLevel', 'outsideBigJoker', 'outsideSmallJoker', 'bombs', 'cardsLeft'],
     };

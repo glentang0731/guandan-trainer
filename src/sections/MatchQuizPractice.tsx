@@ -33,7 +33,7 @@ export function MatchQuizPractice({ kind, onBack }: { kind: MatchQuizKind; onBac
         </div>
       </div>
       {showLesson ? (
-        <LessonView lessonId={kind} onDone={() => { markLessonDone(kind); setShowLesson(false); }} />
+        <LessonView lessonId={kind} onDone={() => { markLessonDone(kind); setQuestion(nextQuestion(kind)); setShowLesson(false); }} />
       ) : (
         <>
           <ChoiceQuizView key={`${question.seed}-${question.tier}`} quiz={quiz} onDone={(answer) => {

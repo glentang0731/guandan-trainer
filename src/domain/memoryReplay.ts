@@ -54,10 +54,11 @@ export interface MemoryReplay {
 }
 
 /** 回放打到第几手出牌（“不要”不算）就停下来提问。 */
-export const REPLAY_PLAYS: Record<QuizTier, number> = { 1: 8, 2: 16, 3: 28 };
+export const REPLAY_PLAYS: Record<QuizTier, number> = { 1: 8, 2: 16, 3: 22 };
 
+/** 入门只打 8 手，几乎没人出炸弹，所以炸弹题从进阶开始。 */
 const REPLAY_TYPES: Record<QuizTier, MemoryQuestionType[]> = {
-  1: ['playedBigJoker', 'playedSmallJoker', 'playedLevel', 'bombs'],
+  1: ['playedBigJoker', 'playedSmallJoker', 'playedLevel'],
   2: ['outsideBigJoker', 'outsideSmallJoker', 'playedLevel', 'bombs', 'cardsLeft'],
   3: ['outsideLevel', 'outsideBigJoker', 'outsideSmallJoker', 'bombs', 'cardsLeft'],
 };
@@ -129,7 +130,7 @@ export function memoryQuestion(
   if (type === 'bombs') {
     const bombs = plays.filter((play) => play.pattern && isBombLike(play.pattern));
     const list = bombs.length > 0 ? bombs.map(playText).join('；') : '这一段没人出过炸弹';
-    return make('到现在为止，这一副一共出过几个炸弹？（四张以上同点、同花顺、四个王都算）', bombs.length, Math.max(4, bombs.length + 2), '个',
+    return make('到现在为止，这一副一共出过几个炸弹？（四张及以上的炸弹、同花顺、四大天王都算）', bombs.length, Math.max(4, bombs.length + 2), '个',
       `${list}。一共 ${bombs.length} 个。`);
   }
 
@@ -193,21 +194,23 @@ const ATTEMPTS = 20;
 
 /** 按种子出一道记牌回放题：四家都由电脑代打，看完回放再答。 */
 export function generateReplay(seed: number, tier: QuizTier): MemoryReplay {
-  const rng = createRng(Math.imul(seed ^ 0x5bd1e995, 31) + tier);
-  const type = pickOne(rng, REPLAY_TYPES[tier]);
-  let fallback: { deal: number; state: GameState; opening: Card[] } | null = null;
+  const types = shuffle(createRng(Math.imul(seed ^ 0x5bd1e995, 31) + tier), REPLAY_TYPES[tier]);
+  let chosen: { deal: number; state: GameState; opening: Card[]; question: MemoryQuestion } | null = null;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const deal = (Math.imul(seed, 2654435761) + attempt * 40503 + tier) >>> 0;
     const played = playUntil(deal, REPLAY_PLAYS[tier]);
     if (!played) continue;
-    fallback ??= { deal, ...played };
-    // 答案是 0 的题容易蒙对，尽量换一副有内容的。
-    if (memoryQuestion(played.state, type, createRng(deal)).answer === 0 && attempt < ATTEMPTS - 1 && rng() < 0.7) continue;
-    fallback = { deal, ...played };
-    break;
+    const questions = types.map((type) => memoryQuestion(played.state, type, createRng(deal)));
+    // 答案是 0 的题容易蒙对：同一副里先换题型，都是 0 才换一副。
+    const question = questions.find((item) => item.answer > 0);
+    chosen ??= { deal, ...played, question: questions[0] };
+    if (question) {
+      chosen = { deal, ...played, question };
+      break;
+    }
   }
-  if (!fallback) throw new Error(`种子 ${seed} 连续 ${ATTEMPTS} 次都在第 ${REPLAY_PLAYS[tier]} 手前打完了`);
-  const { deal, state, opening } = fallback;
+  if (!chosen) throw new Error(`种子 ${seed} 连续 ${ATTEMPTS} 次都在第 ${REPLAY_PLAYS[tier]} 手前打完了`);
+  const { deal, state, opening, question } = chosen;
   return {
     seed,
     tier,
@@ -221,6 +224,6 @@ export function generateReplay(seed: number, tier: QuizTier): MemoryReplay {
       label: entry.pattern ? patternLabel(entry.pattern) : undefined,
     })),
     hand: state.players.self.cards,
-    question: memoryQuestion(state, type, createRng(deal)),
+    question,
   };
 }

@@ -176,6 +176,18 @@ describe('整局判断题：覆盖与可重现', () => {
     expect(batch(generateTributeQuiz, 1).some((quiz) => quiz.scenario.type === 'who' && quiz.scenario.previous.partnerFinish === 4)).toBe(true);
   });
 
+  it('题干不给手牌的题（谁向谁进贡、要不要进贡），解析里也不说具体交哪张牌', () => {
+    for (const tier of QUIZ_TIERS) {
+      for (const quiz of batch(generateTributeQuiz, tier)) {
+        const answer = quiz.options[quiz.correctIndex];
+        const hidden = quiz.scenario.type === 'who' || (quiz.scenario.type === 'anti' && answer === ANTI_OPTIONS[1]);
+        if (hidden) expect(quiz.explanation, quiz.prompt).not.toMatch(/最大的 |大的 |小的 /);
+      }
+    }
+    const upgrade = batch(generateUpgradeQuiz, 3).filter((quiz) => quiz.scenario.type === 'passA' && quiz.scenario.playedFor !== quiz.scenario.previous.winners);
+    expect(upgrade.every((quiz) => quiz.options[quiz.correctIndex] === '没过 A，下一副打 A')).toBe(true);
+  });
+
   it('审查找到的反例：种子 10577 入门档不再让手握两张大王的末游进贡；种子 42 进阶档双贡只有一个对的选项', () => {
     for (const [seed, tier] of [[10577, 1], [42, 2]] as const) {
       const quiz = generateTributeQuiz(seed, tier);
