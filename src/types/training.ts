@@ -26,6 +26,7 @@ export type SessionItem =
   | { type: 'arrange'; problemId: string }
   | { type: 'randomArrange'; seed: number; tier: QuizTier }
   | { type: 'memory'; problemId: string }
+  | { type: 'replay'; seed: number; tier: QuizTier }
   | { type: 'table'; seed: number };
 
 export type SegmentKey = 'lesson' | 'warmup' | 'special' | 'practice';

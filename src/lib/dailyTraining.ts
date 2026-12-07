@@ -61,12 +61,15 @@ export function countedMs(item: SessionItem | undefined, ms: number): number {
 }
 /** 理牌日的理牌手数（10 分钟短节只理 1 手）：入门固定题没通过完时先出 1 道固定题，其余是随机牌。 */
 const ARRANGE_PER_SESSION = 2;
+/** 记牌日的题数（10 分钟短节只 1 题）：入门固定题没通过完时先出 1 道固定题，其余是看回放再答的记牌题。 */
+const REPLAYS_PER_SESSION = 2;
 
 /** 某一项属于哪个能力（随机理牌和入门理牌都算“理牌”）。 */
 export function abilityOf(item: SessionItem): AbilityKey | null {
   if (item.type === 'lesson' || item.type === 'table') return null;
   if (item.type === 'quiz') return item.kind;
   if (item.type === 'randomArrange') return 'arrange';
+  if (item.type === 'replay') return 'memory';
   return item.type;
 }
 
@@ -164,8 +167,11 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
       items.push({ segment: 'special', item: { type: 'randomArrange', seed: (options.seedBase + Math.imul(i + 1, 0x632be5ab)) >>> 0, tier } });
     }
   } else {
-    for (const problemId of pickIntroProblems('memory', options.progress, 2)) {
-      items.push({ segment: 'special', item: { type: 'memory', problemId } });
+    const intro = pickIntroProblems('memory', options.progress, 1).filter((id) => !isPassed(options.progress, id));
+    for (const problemId of intro) items.push({ segment: 'special', item: { type: 'memory', problemId } });
+    const tier = tierFor(data.abilities.memory);
+    for (let i = intro.length; i < (options.short ? 1 : REPLAYS_PER_SESSION); i += 1) {
+      items.push({ segment: 'special', item: { type: 'replay', seed: (options.seedBase + Math.imul(i + 1, 0x4f1bbcdd)) >>> 0, tier } });
     }
   }
 

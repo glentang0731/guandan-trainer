@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateQuiz, quizSignature } from '@/domain/quiz';
 import type { TrainingData } from '@/types/training';
-import { countedMs, planSession, recordItemResult, segmentProgress, summarizeSession, tierFor, unlockedKinds } from './dailyTraining';
+import { LESSON_ORDER } from '@/data/lessons';
+import { abilityOf, countedMs, planSession, recordItemResult, segmentProgress, summarizeSession, tierFor, unlockedKinds } from './dailyTraining';
 import { defaultTrainingData, getDefaultProgress, LEVEL_CONFIGS, loadTraining, saveTraining } from './storage';
 
 const progress = getDefaultProgress();
@@ -80,7 +81,29 @@ describe('每日训练排课', () => {
     const lessons = second.session!.items.filter(({ item }) => item.type === 'lesson');
     expect(lessons).toEqual([{ segment: 'lesson', item: { type: 'lesson', lessonId: 'wild' } }]);
     expect(second.session!.items.some(({ item }) => item.type === 'quiz' && item.kind === 'wild')).toBe(true);
-    expect(second.session!.items.filter(({ item }) => item.type === 'memory')).toHaveLength(2);
+    const special = second.session!.items.filter(({ segment }) => segment === 'special').map(({ item }) => item.type);
+    expect(special).toEqual(['memory', 'replay']);
+  });
+
+  it('记牌日：入门记牌题没通过完时先出 1 道，其余是看回放答题；都通过后全是回放题，难度跟着记牌正确率走', () => {
+    const memoryDay = { ...defaultTrainingData(), sessionCount: 1, lessonsDone: [...LESSON_ORDER] };
+    const passedAll = getDefaultProgress();
+    for (const level of LEVEL_CONFIGS.filter((item) => item.type === 'memory')) {
+      for (const id of level.problemIds) {
+        passedAll.problemMap[id] = { problemId: id, type: 'memory', status: 'passed', attempts: 1, correctStreak: 1, lastCorrectAt: 1, lastAttemptAt: 1 };
+      }
+    }
+    const stats = { attempts: 10, correct: 10, totalMs: 0, recent: Array(10).fill(1) };
+    const data = { ...memoryDay, abilities: { memory: stats } };
+    const special = planSession(data, { date: '2026-12-08', short: false, seedBase: 4, now: 0, progress: passedAll }).session!
+      .items.filter(({ segment }) => segment === 'special').map(({ item }) => item);
+    expect(special.map((item) => item.type)).toEqual(['replay', 'replay']);
+    expect(special.every((item) => item.type === 'replay' && item.tier === 2)).toBe(true);
+    expect(new Set(special.map((item) => (item.type === 'replay' ? item.seed : 0))).size).toBe(2);
+    const short = planSession(memoryDay, { date: '2026-12-08', short: true, seedBase: 4, now: 0, progress }).session!
+      .items.filter(({ segment }) => segment === 'special').map(({ item }) => item.type);
+    expect(short).toEqual(['memory']);
+    expect(abilityOf({ type: 'replay', seed: 1, tier: 1 })).toBe('memory');
   });
 
   it('连续开三节课，题目不重复', () => {
@@ -111,7 +134,7 @@ describe('每日训练排课', () => {
   it('只练 10 分钟：热身 10 题加一个专项，没有实战练习', () => {
     const data = finish(plan(defaultTrainingData(), 1));
     const segments = segmentProgress(plan(data, 2, true).session!).map((item) => [item.segment, item.total]);
-    expect(segments).toEqual([['lesson', 1], ['warmup', 10], ['special', 2]]);
+    expect(segments).toEqual([['lesson', 1], ['warmup', 10], ['special', 1]]);
   });
 
   it('答错的题下一节课优先复习；复习答对后移出复习队列', () => {

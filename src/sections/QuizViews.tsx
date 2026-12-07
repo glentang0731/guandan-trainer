@@ -41,7 +41,7 @@ function CardRow({ cards, level, label, pattern }: { cards: Card[]; level: strin
   );
 }
 
-function Feedback({ correct, text, onNext }: { correct: boolean; text: string; onNext: () => void }) {
+function Feedback({ correct, text, onNext, nextLabel = '下一题' }: { correct: boolean; text: string; onNext: () => void; nextLabel?: string }) {
   return (
     <div className="space-y-3">
       <div role="status" className={`rounded-xl border p-3 ${correct ? 'border-green-500/30 bg-green-900/30' : 'border-red-500/30 bg-red-900/30'}`}>
@@ -51,12 +51,15 @@ function Feedback({ correct, text, onNext }: { correct: boolean; text: string; o
         </p>
         <p className="text-sm leading-relaxed text-gray-200">{text}</p>
       </div>
-      <button type="button" onClick={onNext} className="min-h-11 w-full rounded-xl bg-yellow-500 font-bold text-black">下一题</button>
+      <button type="button" onClick={onNext} className="min-h-11 w-full rounded-xl bg-yellow-500 font-bold text-black">{nextLabel}</button>
     </div>
   );
 }
 
-export function ChoiceQuizView({ quiz, review, onDone }: QuizViewProps<ChoiceQuiz>) {
+/** 选择题界面需要的字段；记牌题等不在 quiz.ts 生成器里的题也用它。 */
+export type ChoiceQuestion = Pick<ChoiceQuiz, 'level' | 'tier' | 'prompt' | 'groups' | 'options' | 'correctIndex' | 'explanation'>;
+
+export function ChoiceQuizView({ quiz, review, onDone, nextLabel }: QuizViewProps<ChoiceQuestion> & { nextLabel?: string }) {
   const [startedAt] = useState(() => performance.now());
   const [answer, setAnswer] = useState<{ index: number; ms: number } | null>(null);
   const correct = answer?.index === quiz.correctIndex;
@@ -90,7 +93,7 @@ export function ChoiceQuizView({ quiz, review, onDone }: QuizViewProps<ChoiceQui
           );
         })}
       </div>
-      {answer && <Feedback correct={correct} text={quiz.explanation} onNext={() => onDone({ correct, ms: answer.ms })} />}
+      {answer && <Feedback correct={correct} text={quiz.explanation} nextLabel={nextLabel} onNext={() => onDone({ correct, ms: answer.ms })} />}
     </div>
   );
 }

@@ -18,6 +18,8 @@ import { ChoiceQuizView, FindQuizView } from './QuizViews';
 import { RandomArrange } from './RandomArrange';
 import { CoachTable } from './CoachTable';
 import { dealArrangeHand } from '@/domain/arrangeDeal';
+import { generateReplay } from '@/domain/memoryReplay';
+import { ReplayQuiz } from './MemoryReplay';
 
 function formatDuration(ms: number): string {
   const seconds = Math.floor(ms / 1000);
@@ -72,6 +74,7 @@ function ItemContent({ planned, saveKey, onResult, onPause }: {
   const { item } = planned;
   const quiz = useMemo(() => (item.type === 'quiz' ? generateQuiz(item.kind, item.seed, item.tier) : null), [item]);
   const deal = useMemo(() => (item.type === 'randomArrange' ? dealArrangeHand(item.seed, item.tier) : null), [item]);
+  const replay = useMemo(() => (item.type === 'replay' ? generateReplay(item.seed, item.tier) : null), [item]);
   switch (item.type) {
     case 'lesson':
       return <LessonView lessonId={item.lessonId} onDone={() => onResult(null, Date.now() - startedAt)} />;
@@ -84,6 +87,8 @@ function ItemContent({ planned, saveKey, onResult, onPause }: {
     case 'memory':
       return <MemoryMode levelKey={levelKeyForProblem(item.problemId)} problemId={item.problemId} onBack={onPause}
         onFinish={(correct) => onResult(correct, Date.now() - startedAt)} />;
+    case 'replay':
+      return <ReplayQuiz replay={replay!} onDone={(answer) => onResult(answer.correct, answer.ms)} />;
     case 'table':
       return <CoachTable seed={item.seed} saveKey={saveKey} onPause={onPause} finishLabel="继续今天的训练"
         onFinish={(won, ms) => onResult(won, ms)} />;
@@ -132,7 +137,7 @@ export function DailyTraining({ onExit }: { onExit: () => void }) {
   const onResult = (correct: boolean | null, ms: number) => {
     const next = recordItemResult(loadTraining(), { correct, ms }, Date.now());
     saveTraining(next);
-    if ((planned.item.type === 'quiz' || planned.item.type === 'randomArrange') && correct !== null) recordQuizAnswer(correct);
+    if (['quiz', 'randomArrange', 'replay'].includes(planned.item.type) && correct !== null) recordQuizAnswer(correct);
     setData(next);
     setItemStartedAt(Date.now());
     window.scrollTo({ top: 0 });

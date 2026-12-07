@@ -17,9 +17,10 @@ interface TrainingPageProps {
   onSimulation: () => void;
   onMatch: () => void;
   onMatchQuiz: (kind: 'tribute' | 'upgrade') => void;
+  onMemoryReplay: () => void;
 }
 
-export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision, onSimulation, onMatch, onMatchQuiz }: TrainingPageProps) {
+export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision, onSimulation, onMatch, onMatchQuiz, onMemoryReplay }: TrainingPageProps) {
   const [activeTab, setActiveTab] = useState<ProblemType>('arrange');
   const progress = loadProgress();
   const training = loadTraining();
@@ -135,6 +136,17 @@ export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision,
             ))}
           </div>
         </div>
+      )}
+
+      {activeTab === 'memory' && (
+        <button type="button" onClick={onMemoryReplay}
+          className="flex min-h-14 w-full items-center gap-2 rounded-2xl border border-blue-500/30 bg-blue-900/10 p-4 text-left">
+          <span className="min-w-0 flex-1">
+            <b className="block text-white">看回放答题</b>
+            <span className="block text-xs text-gray-400">电脑打一段，看完问你大王、级牌、炸弹还剩多少。每次都是新的一副，难度：{TIER_NAMES[tierFor(training.abilities.memory)]}。下面固定关卡是入门题。</span>
+          </span>
+          <ArrowRight className="h-5 w-5 shrink-0 text-blue-300" />
+        </button>
       )}
 
       {/* Levels */}

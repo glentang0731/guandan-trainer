@@ -13,6 +13,7 @@ import { CoachTablePractice } from '@/sections/CoachTable';
 import { CoachMatch } from '@/sections/CoachMatch';
 import { MatchQuizPractice } from '@/sections/MatchQuizPractice';
 import type { MatchQuizKind } from '@/sections/MatchQuizPractice';
+import { MemoryReplayPractice } from '@/sections/MemoryReplay';
 import type { QuizTier } from '@/domain/quiz';
 
 type Tab = 'home' | 'training' | 'progress' | 'cheatsheet';
@@ -25,6 +26,7 @@ type SubPage =
   | { type: 'simulation' }
   | { type: 'match' }
   | { type: 'matchQuiz'; kind: MatchQuizKind }
+  | { type: 'memoryReplay' }
   | null;
 
 export default function App() {
@@ -50,6 +52,8 @@ export default function App() {
           return <CoachMatch onBack={() => setSubPage(null)} />;
         case 'matchQuiz':
           return <MatchQuizPractice key={subPage.kind} kind={subPage.kind} onBack={() => setSubPage(null)} />;
+        case 'memoryReplay':
+          return <MemoryReplayPractice onBack={() => setSubPage(null)} />;
       }
     }
     switch (tab) {
@@ -65,6 +69,7 @@ export default function App() {
             onSimulation={() => setSubPage({ type: 'simulation' })}
             onMatch={() => setSubPage({ type: 'match' })}
             onMatchQuiz={(kind) => setSubPage({ type: 'matchQuiz', kind })}
+            onMemoryReplay={() => setSubPage({ type: 'memoryReplay' })}
           />
         );
       case 'progress':
