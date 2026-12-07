@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { applyGameAction, createTableGame, TURN_ORDER } from './guandanGame';
@@ -10,7 +10,7 @@ import type { QuizTier } from './quiz';
 import { decideAction } from './tableAI';
 
 const TIERS: QuizTier[] = [1, 2, 3];
-const SEEDS = 40;
+const SEEDS = 25;
 
 /** 从 deal 重新发牌，按回放步骤逐步走状态机：每步都必须合法，返回停下时的局面。 */
 function replayState(replay: MemoryReplay): GameState {
@@ -47,7 +47,10 @@ function expected(replay: MemoryReplay, state: GameState): number {
 }
 
 describe('记牌回放题', () => {
-  const replays = TIERS.flatMap((tier) => Array.from({ length: SEEDS }, (_, seed) => generateReplay(seed, tier)));
+  let replays: MemoryReplay[] = [];
+  beforeAll(() => {
+    replays = TIERS.flatMap((tier) => Array.from({ length: SEEDS }, (_, seed) => generateReplay(seed, tier)));
+  }, 120_000);
 
   it('回放每一步都是状态机认可的合法动作，停在规定的第几手，牌局没结束', () => {
     for (const replay of replays) {

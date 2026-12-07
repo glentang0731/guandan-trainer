@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { BookOpen, ChevronDown, ChevronUp, Crown, Heart, Eye, Layers3 } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronUp, Crown, Heart, Eye, Layers3, MessageCircleQuestion } from 'lucide-react';
 import { PATTERN_GUIDE, RULESET_CONFIG, RULES_OVERVIEW } from '@/domain/guandanRules';
+import { HOUSE_RULES } from '@/data/houseRules';
 
 const decisionPrompts = [
   { title: '先看局面', description: '确认谁领出、牌型、谁快出完，以及队友和对手的剩牌。' },
@@ -19,6 +20,25 @@ export function CheatsheetPage() {
         <h2 className="text-xl font-bold text-white">规则速查</h2>
         <p className="mt-1 text-sm text-gray-400">按竞技掼蛋规则（2022 版）· {RULES_OVERVIEW.deck}</p>
       </div>
+
+      <Section
+        title="开打前和朋友对一下规则"
+        icon={<MessageCircleQuestion className="w-5 h-5 text-sky-300" />}
+        isOpen={openSection === 'house'}
+        onToggle={() => toggle('house')}
+      >
+        <div className="space-y-2 text-sm">
+          <p className="text-xs leading-relaxed text-gray-400">掼蛋各地、各桌的打法有差别。下面每条先写训练器怎么打，再写可能不一样的地方。开打前挑几条问一句，免得打到一半才发现规则不同。</p>
+          {HOUSE_RULES.map((rule) => (
+            <div key={rule.id} className="space-y-1 rounded-lg bg-[#0f2818] p-3">
+              <div className="font-bold text-white">{rule.topic}</div>
+              <p className="text-gray-300"><span className="text-green-300">训练器里：</span>{rule.trainer}</p>
+              <p className="text-gray-300"><span className="text-yellow-300">可能不一样：</span>{rule.maybe}</p>
+              <p className="text-sky-200">开打前问一句：“{rule.ask}”</p>
+            </div>
+          ))}
+        </div>
+      </Section>
 
       <Section
         title="牌力与炸弹层级"
