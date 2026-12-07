@@ -11,6 +11,8 @@ import { DailyTraining } from '@/sections/DailyTraining';
 import { RandomArrangePractice } from '@/sections/RandomArrange';
 import { CoachTablePractice } from '@/sections/CoachTable';
 import { CoachMatch } from '@/sections/CoachMatch';
+import { MatchQuizPractice } from '@/sections/MatchQuizPractice';
+import type { MatchQuizKind } from '@/sections/MatchQuizPractice';
 import type { QuizTier } from '@/domain/quiz';
 
 type Tab = 'home' | 'training' | 'progress' | 'cheatsheet';
@@ -22,6 +24,7 @@ type SubPage =
   | { type: 'decision'; levelKey: string }
   | { type: 'simulation' }
   | { type: 'match' }
+  | { type: 'matchQuiz'; kind: MatchQuizKind }
   | null;
 
 export default function App() {
@@ -45,6 +48,8 @@ export default function App() {
           return <CoachTablePractice onBack={() => setSubPage(null)} />;
         case 'match':
           return <CoachMatch onBack={() => setSubPage(null)} />;
+        case 'matchQuiz':
+          return <MatchQuizPractice key={subPage.kind} kind={subPage.kind} onBack={() => setSubPage(null)} />;
       }
     }
     switch (tab) {
@@ -59,6 +64,7 @@ export default function App() {
             onDecision={(key) => setSubPage({ type: 'decision', levelKey: key })}
             onSimulation={() => setSubPage({ type: 'simulation' })}
             onMatch={() => setSubPage({ type: 'match' })}
+            onMatchQuiz={(kind) => setSubPage({ type: 'matchQuiz', kind })}
           />
         );
       case 'progress':

@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Layers, Brain, Swords, ArrowRight, Lock, CheckCircle2, Star, Gamepad2 } from 'lucide-react';
+import { Layers, Brain, Swords, ArrowRight, Lock, CheckCircle2, Star, Gamepad2, ListChecks } from 'lucide-react';
 import { getAllLevelConfigs, loadProgress, loadTraining } from '@/lib/storage';
 import { tierFor } from '@/lib/dailyTraining';
 import { ARRANGE_WILDS } from '@/domain/arrangeDeal';
 import { peekActiveMatch } from '@/domain/matchTable';
-import { QUIZ_TIERS, TIER_NAMES } from '@/domain/quiz';
+import { QUIZ_KIND_NAMES, QUIZ_TIERS, TIER_NAMES } from '@/domain/quiz';
 import type { QuizTier } from '@/domain/quiz';
 import type { ProblemType } from '@/types/guandan';
 import { QUESTION_BANK_STATUS } from '@/data/questionBankStatus';
@@ -16,9 +16,10 @@ interface TrainingPageProps {
   onDecision: (levelKey: string) => void;
   onSimulation: () => void;
   onMatch: () => void;
+  onMatchQuiz: (kind: 'tribute' | 'upgrade') => void;
 }
 
-export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision, onSimulation, onMatch }: TrainingPageProps) {
+export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision, onSimulation, onMatch, onMatchQuiz }: TrainingPageProps) {
   const [activeTab, setActiveTab] = useState<ProblemType>('arrange');
   const progress = loadProgress();
   const training = loadTraining();
@@ -75,6 +76,25 @@ export function TrainingPage({ onArrange, onRandomArrange, onMemory, onDecision,
           </span>
           <ArrowRight className="h-5 w-5 shrink-0 text-gray-400" />
         </button>
+      </div>
+
+      <div className="space-y-2 rounded-2xl border border-emerald-500/30 bg-emerald-900/10 p-4">
+        <div className="flex items-center gap-2">
+          <ListChecks className="h-5 w-5 text-emerald-300" />
+          <h3 className="font-bold text-white">整局流程题</h3>
+        </div>
+        <p className="text-xs text-gray-400">谁向谁进贡、还什么牌、抗不抗贡、升几级、算不算过 A。没学过的先上一节短课。</p>
+        <div className="grid grid-cols-2 gap-2">
+          {(['tribute', 'upgrade'] as const).map((kind) => (
+            <button key={kind} type="button" onClick={() => onMatchQuiz(kind)}
+              className="min-h-14 rounded-xl bg-white/10 px-2 py-2 text-sm font-bold text-white">
+              {QUIZ_KIND_NAMES[kind]}
+              <span className="block text-[11px] font-normal text-gray-300">
+                {training.lessonsDone.includes(kind) ? `难度：${TIER_NAMES[tierFor(training.abilities[kind])]}` : '先上短课'}
+              </span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Mode tabs */}

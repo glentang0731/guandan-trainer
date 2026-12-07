@@ -25,6 +25,8 @@ export const KIND_PREREQUISITES: Record<QuizKind, LessonId[]> = {
   beat: ['power', 'basic', 'sequence', 'bombs', 'follow'],
   find: ['power', 'basic', 'sequence', 'bombs', 'follow'],
   wild: ['wild'],
+  tribute: ['tribute'],
+  upgrade: ['upgrade'],
 };
 
 export const ABILITY_NAMES: Record<AbilityKey, string> = { ...QUIZ_KIND_NAMES, arrange: '理牌', memory: '记牌' };
@@ -36,7 +38,7 @@ export const SEGMENT_NAMES: Record<SegmentKey, string> = {
   practice: '实战练习',
 };
 
-const WARMUP_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wild'];
+const WARMUP_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wild', 'tribute', 'upgrade'];
 /** practice 是“找出能压的牌”的题数；tables 是实战段打几副教练牌（牌桌开放后才排）。 */
 export const SESSION_SIZES = {
   full: { warmup: 16, practice: 2, tables: 1 },
@@ -211,6 +213,12 @@ function updateAbility(stats: AbilityStats | undefined, correct: boolean, ms: nu
     totalMs: base.totalMs + Math.min(ms, MAX_COUNTED_MS),
     recent: [...base.recent, correct ? 1 : 0].slice(-20),
   };
+}
+
+/** 在每日训练以外学完一节短课（如单独练整局题前先上的课）。 */
+export function markLessonDone(lessonId: LessonId): void {
+  const data = loadTraining();
+  if (!data.lessonsDone.includes(lessonId)) saveTraining({ ...data, lessonsDone: [...data.lessonsDone, lessonId] });
 }
 
 /** 不在每日训练里、单独练的一题：同样计入能力统计和连续天数。 */

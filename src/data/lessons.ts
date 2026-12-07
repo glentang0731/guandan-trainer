@@ -1,9 +1,10 @@
 import { PATTERN_GUIDE, RULES_OVERVIEW } from '@/domain/guandanRules';
 import type { PatternType } from '@/domain/guandanRules';
 import { PLAY_FLOW_RULES } from '@/domain/guandanGame';
+import { MATCH_RULES } from '@/domain/guandanMatch';
 import type { Card, GameLevel, Suit } from '@/types/guandan';
 
-export type LessonId = 'power' | 'basic' | 'sequence' | 'bombs' | 'follow' | 'wild';
+export type LessonId = 'power' | 'basic' | 'sequence' | 'bombs' | 'follow' | 'wild' | 'tribute' | 'upgrade';
 
 export interface LessonExample {
   caption: string;
@@ -11,6 +12,8 @@ export interface LessonExample {
   cards: string[];
   /** 规则引擎应判出的最大牌型；'invalid' 表示不成牌型；null 表示只是展示。由测试逐条核对。 */
   expect: PatternType | 'invalid' | null;
+  /** 整局示例：这几张里该进贡的（give）或能还贡的（returnable），写牌的代码，由测试用整局规则核对。 */
+  match?: { give: string[] } | { returnable: string[] };
 }
 
 export interface LessonPage {
@@ -127,6 +130,56 @@ export const LESSONS: Lesson[] = [
           { caption: '打 7：配当黑桃 10，凑成同花顺', level: '7', cards: ['7h', '8s', '9s', 'Js', 'Qs'], expect: 'straightFlush' },
           { caption: '配不能当王', level: '7', cards: ['7h', 'JK'], expect: 'invalid' },
         ],
+      },
+    ],
+  },
+  {
+    id: 'tribute',
+    title: '进贡、还贡、抗贡',
+    pages: [
+      {
+        title: '进贡：上一副的末游交出最大的牌',
+        points: [
+          MATCH_RULES[3],
+          MATCH_RULES[4],
+          '“最大”按这一副的牌力算：大王 > 小王 > 级牌 > A > K …。红桃级牌是逢人配，不用交。',
+          '上游和下游是搭档时也照样进贡（Glen 已确认按原文）。',
+        ],
+        examples: [
+          { caption: '打 7：级牌比 A 大，红桃 7 是配不能交，要交 ♠7', level: '7', cards: ['7h', '7s', 'As', 'Kd', '3c'], expect: null, match: { give: ['7s'] } },
+          { caption: '打 9：有小王就交小王', level: '9', cards: ['jk', '9s', 'Ah', '9h'], expect: null, match: { give: ['jk'] } },
+        ],
+      },
+      {
+        title: '抗贡、还贡、谁先出',
+        points: [MATCH_RULES[5], MATCH_RULES[6], MATCH_RULES[7]],
+        examples: [
+          { caption: '打 J：要还贡时，8 和 4 都能还，Q、K、A 不行', level: 'J', cards: ['Qs', 'Kd', '8c', '4h', 'As'], expect: null, match: { returnable: ['8c', '4h'] } },
+          { caption: '打 5：级牌 5 的牌面是 5，也能还', level: '5', cards: ['5s', 'Ks', 'Ah'], expect: null, match: { returnable: ['5s'] } },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'upgrade',
+    title: '升级与过 A',
+    pages: [
+      {
+        title: '谁升级、升几级',
+        points: [
+          MATCH_RULES[0],
+          MATCH_RULES[1],
+          '例：你头游、队友三游，你们队升 2 级；对手拿头游，只有对手升级，你们的级不动。',
+        ],
+        examples: [],
+      },
+      {
+        title: '过 A 才算赢一整局',
+        points: [
+          MATCH_RULES[2],
+          '训练器里的“打整局”从两队都是 2 打起，打到有一队过 A 为止。',
+        ],
+        examples: [],
       },
     ],
   },
