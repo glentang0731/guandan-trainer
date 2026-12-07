@@ -5,7 +5,7 @@ import { generateReplay, REPLAY_PLAYS } from '@/domain/memoryReplay';
 import type { MemoryReplay } from '@/domain/memoryReplay';
 import { TIER_NAMES } from '@/domain/quiz';
 import type { QuizTier } from '@/domain/quiz';
-import { sortByPower } from '@/lib/cardSort';
+import { orderForPattern, sortByPower } from '@/lib/cardSort';
 import { recordPracticeResult, tierFor } from '@/lib/dailyTraining';
 import { loadTraining } from '@/lib/storage';
 import { POSITION_NAMES } from '@/types/simulation';
@@ -83,7 +83,7 @@ export function ReplayQuiz({ replay, onDone, nextLabel }: { replay: MemoryReplay
             </p>
             {step?.cards && (
               <div className="flex flex-wrap justify-center gap-1.5">
-                {sortByPower(step.cards, replay.level).map((card) => <CardView key={card.id} card={card} level={level} size="sm" />)}
+                {(step.pattern ? orderForPattern(step.cards, step.pattern, replay.level) : sortByPower(step.cards, replay.level)).map((card) => <CardView key={card.id} card={card} level={level} size="sm" />)}
               </div>
             )}
           </div>

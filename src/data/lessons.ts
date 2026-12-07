@@ -143,7 +143,7 @@ export const LESSONS: Lesson[] = [
           MATCH_RULES[3],
           MATCH_RULES[4],
           '“最大”按这一副的牌力算：大王 > 小王 > 级牌 > A > K …。红桃级牌是逢人配，不用交。',
-          '上游和下游是搭档时也照样进贡（Glen 已确认按原文）。',
+          '头游和末游是一队的也照样进贡：末游把贡牌交给自己的搭档。',
         ],
         examples: [
           { caption: '打 7：级牌比 A 大，红桃 7 是配不能交，要交 ♠7', level: '7', cards: ['7h', '7s', 'As', 'Kd', '3c'], expect: null, match: { give: ['7s'] } },
