@@ -3,7 +3,7 @@ import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { applyGameAction, createTableGame, TURN_ORDER } from './guandanGame';
 import { isWildCard } from './guandanRules';
-import { generateReplay, memoryQuestion, REPLAY_PLAYS, TABLE_QUESTION_TYPES, tableQuestion } from './memoryReplay';
+import { generateReplay, lastQuizMark, memoryQuestion, REPLAY_PLAYS, TABLE_QUESTION_TYPES, TABLE_QUIZ_EVERY, tableQuestion } from './memoryReplay';
 import type { MemoryQuestionType, MemoryReplay } from './memoryReplay';
 import { createRng } from './random';
 import type { QuizTier } from './quiz';
@@ -113,6 +113,16 @@ describe('记牌回放题', () => {
       }
     }
     expect(checked).toBe(5);
+  });
+
+  it('随堂提问按固定节点：退出时出了 11 手，回来后第 12 手就问；答过第 12 手那题，下一题要到第 24 手', () => {
+    expect(TABLE_QUIZ_EVERY).toBe(12);
+    expect(lastQuizMark(0)).toBe(0);
+    expect(lastQuizMark(11)).toBe(0);
+    expect(12 - lastQuizMark(11)).toBeGreaterThanOrEqual(TABLE_QUIZ_EVERY);
+    expect(lastQuizMark(14)).toBe(12);
+    expect(23 - lastQuizMark(14)).toBeLessThan(TABLE_QUIZ_EVERY);
+    expect(24 - lastQuizMark(14)).toBeGreaterThanOrEqual(TABLE_QUIZ_EVERY);
   });
 
   it('牌桌随堂题不问剩几张牌（桌上看得到），答案不是 0 的优先，同一局面同一种子出同一题', () => {

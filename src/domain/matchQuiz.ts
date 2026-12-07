@@ -33,8 +33,6 @@ export interface MatchQuiz extends ChoiceQuiz {
 
 export const ANTI_OPTIONS = ['抗贡，不用进贡', '要进贡'];
 export const PASS_A_OPTIONS = ['过 A，整局获胜', '没过 A，下一副继续打 A', '没过 A，退回 2 重新打'];
-export const DOUBLE_TIE_OPTION = '两人各自交给自己的上家';
-
 const name = (position: PlayerPosition) => POSITION_NAMES[position];
 const lastOf = (result: DealResult) => TURN_ORDER.find((position) => !result.order.slice(0, 3).includes(position)) as PlayerPosition;
 const bigJokers = (cards: Card[]) => cards.filter((card) => card.rank === 'JK').length;
@@ -126,13 +124,12 @@ function tributeDouble(rng: Rng, base: Base, wantTricky: boolean): MatchQuiz | n
     const jokers = bigJokers(hands[position]);
     return `${name(position)}手里最大的是${tributeLabel(top, base.level)}${top.rank === 'JK' ? `（${jokers} 张）` : ''}`;
   };
-  const correct = plan.kind === 'anti'
-    ? ANTI_OPTIONS[0]
-    : isTie(plan, base.level) ? DOUBLE_TIE_OPTION : `${name(plan.tributes.find((item) => item.to === first)!.from)}交的那张`;
-  const distractors = [...losers.map((position) => `${name(position)}交的那张`), DOUBLE_TIE_OPTION, ANTI_OPTIONS[0]];
+  const correct = plan.kind === 'anti' ? ANTI_OPTIONS[0] : `${name(plan.tributes.find((item) => item.to === first)!.from)}交的那张`;
+  const distractors = [...losers.map((position) => `${name(position)}交的那张`), ANTI_OPTIONS[0]];
   return quiz('tribute', base,
     `上一副：${orderText(previous)}。这一副打 ${base.level}，${losers.map(describe).join('，')}（红桃 ${base.level} 不算）。头游（${name(first)}）收到谁的贡牌？`,
-    correct, distractors, rng, `${plan.text}${MATCH_RULES[4]}${plan.kind === 'anti' ? MATCH_RULES[5] : ''}`,
+    correct, distractors, rng,
+    `${isTie(plan, base.level) ? '两张一样大，就各自交给自己的上家：头游收到的是坐在他下家的那个人交的牌。' : ''}${plan.text}${MATCH_RULES[4]}${plan.kind === 'anti' ? MATCH_RULES[5] : ''}`,
     { type: 'double', previous, hands, level: base.level });
 }
 
@@ -164,6 +161,8 @@ function tributeAnti(rng: Rng, base: Base): MatchQuiz | null {
 function tributeCard(rng: Rng, base: Base, withWild: boolean): MatchQuiz | null {
   const deck = shuffle(rng, createDeck().filter((card) => (rng() < 0.75 ? card.rank !== 'JK' && card.rank !== 'jk' : true)));
   const hand = deck.slice(0, 12);
+  // 两张大王就抗贡了，不该问交哪张。
+  if (bigJokers(hand) >= 2) return null;
   if (withWild && !hand.some((card) => isWildCard(card, base.level))) {
     const wild = createDeck().find((card) => isWildCard(card, base.level) && !hand.some((item) => item.id === card.id))!;
     hand[0] = wild;

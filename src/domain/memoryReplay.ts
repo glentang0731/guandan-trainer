@@ -164,6 +164,9 @@ export const playCount = (state: GameState) => state.history.filter((entry) => e
 /** 牌桌随堂提问：距上次提问至少出了这么多手牌，且轮到你时才问。 */
 export const TABLE_QUIZ_EVERY = 12;
 
+/** 不超过 plays 的最近一个提问节点（0、12、24…）。 */
+export const lastQuizMark = (plays: number) => plays - (plays % TABLE_QUIZ_EVERY);
+
 /** 牌桌上问一道记牌题：题型随机，答案不是 0 的优先（0 容易蒙对）。 */
 export function tableQuestion(state: GameState, seed: number): MemoryQuestion {
   const rng = createRng(seed);

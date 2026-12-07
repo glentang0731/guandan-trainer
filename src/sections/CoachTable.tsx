@@ -14,7 +14,7 @@ import { decideAction } from '@/domain/tableAI';
 import { explainIllegal, legalOptions, playChoices, replayDeal, reviewDeal } from '@/domain/tableCoach';
 import type { DecisionReview, ReviewStep } from '@/domain/tableCoach';
 import { orderForPattern, sortByPower } from '@/lib/cardSort';
-import { playCount, TABLE_QUIZ_EVERY, tableQuestion } from '@/domain/memoryReplay';
+import { lastQuizMark, playCount, TABLE_QUIZ_EVERY, tableQuestion } from '@/domain/memoryReplay';
 import { recordPracticeResult, recordTableResult, tierFor } from '@/lib/dailyTraining';
 import { ChoiceQuizView } from './QuizViews';
 import { loadTraining, saveTraining } from '@/lib/storage';
@@ -191,14 +191,15 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   const { state, level } = game;
   const plays = playCount(state);
   const [quizOn, setQuizOn] = useState(() => loadTraining().tableQuiz !== false);
-  const [quizFrom, setQuizFrom] = useState(plays);
+  // 按第 12、24、36… 手这些固定节点提问，退出再进来不会把计数清零。
+  const [quizFrom, setQuizFrom] = useState(() => lastQuizMark(plays));
   const myTurn = state.table.phase === 'playing' && state.table.currentPlayer === 'self';
-  const quizDue = quizOn && myTurn && (plays >= quizFrom ? plays - quizFrom : plays) >= TABLE_QUIZ_EVERY;
+  const quizDue = quizOn && myTurn && plays - quizFrom >= TABLE_QUIZ_EVERY;
   const tableQuiz = useMemo(() => (quizDue ? tableQuestion(state, game.seed + plays) : null), [quizDue, state, game.seed, plays]);
   const canAct = myTurn && !tableQuiz;
   const switchQuiz = (on: boolean) => {
     setQuizOn(on);
-    setQuizFrom(plays);
+    setQuizFrom(lastQuizMark(plays));
     saveTraining({ ...loadTraining(), tableQuiz: on });
   };
 
@@ -393,7 +394,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
               <p className="text-xs font-bold text-blue-200">随堂记牌：先答一题再出牌</p>
               <ChoiceQuizView key={plays} nextLabel="接着打" onDone={(answer) => {
                 recordPracticeResult('memory', answer.correct, answer.ms);
-                setQuizFrom(plays);
+                setQuizFrom(lastQuizMark(plays));
               }} quiz={{
                 level,
                 tier: tierFor(loadTraining().abilities.memory),

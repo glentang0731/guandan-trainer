@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { POSITION_NAMES } from '@/types/simulation';
+import type { PlayerPosition } from '@/types/simulation';
 import type { CardRank } from '@/types/guandan';
-import { cardText, planTribute, returnCandidates, settleDeal, TEAM_NAMES, tributeCandidates } from './guandanMatch';
+import { TURN_ORDER } from './guandanGame';
+import { cardText, planTribute, returnCandidates, settleDeal, TEAM_NAMES, TEAM_OF, tributeCandidates } from './guandanMatch';
 import { isWildCard, rankPower } from './guandanRules';
 import {
   ANTI_OPTIONS,
-  DOUBLE_TIE_OPTION,
   generateTributeQuiz,
   generateUpgradeQuiz,
   orderText,
@@ -32,12 +33,17 @@ function expected(quiz: MatchQuiz): string | ((option: string) => boolean) {
       return `${POSITION_NAMES[tribute.from]}进贡给${POSITION_NAMES[tribute.to]}`;
     }
     case 'double': {
-      const plan = planTribute(scenario.previous, scenario.hands, scenario.level);
-      if (plan.kind === 'anti') return ANTI_OPTIONS[0];
-      const [a, b] = plan.tributes.map((item) => rankPower(item.card.rank as CardRank, scenario.level));
-      if (a === b) return DOUBLE_TIE_OPTION;
-      const toFirst = plan.tributes.find((item) => item.to === scenario.previous.order[0])!;
-      return `${POSITION_NAMES[toFirst.from]}交的那张`;
+      // 按座位和牌面推：两人合起来两张大王抗贡；否则大的给头游，一样大时头游收到“上家是头游”的那个人的牌。
+      const first = scenario.previous.order[0];
+      const losers = TURN_ORDER.filter((position) => TEAM_OF[position] !== TEAM_OF[first]);
+      const jokers = losers.reduce((sum, position) => sum + scenario.hands[position].filter((card) => card.rank === 'JK').length, 0);
+      if (jokers >= 2) return ANTI_OPTIONS[0];
+      const best = (position: PlayerPosition) => Math.max(...scenario.hands[position]
+        .filter((card) => !isWildCard(card, scenario.level)).map((card) => rankPower(card.rank as CardRank, scenario.level)));
+      const [a, b] = losers.map(best);
+      const upper = (position: PlayerPosition) => TURN_ORDER[(TURN_ORDER.indexOf(position) + 3) % 4];
+      const giver = a === b ? losers.find((position) => upper(position) === first)! : a > b ? losers[0] : losers[1];
+      return `${POSITION_NAMES[giver]}交的那张`;
     }
     case 'anti':
       return planTribute(scenario.previous, scenario.hands, scenario.level).kind === 'anti' ? ANTI_OPTIONS[0] : ANTI_OPTIONS[1];
@@ -84,6 +90,7 @@ describe('整局判断题：按条文直接核对（不调用被测的出题代�
       for (const quiz of batch(generateTributeQuiz, tier)) {
         if (quiz.scenario.type !== 'card') continue;
         const { hand, level } = quiz.scenario;
+        expect(hand.filter((card) => card.rank === 'JK').length, '两张大王该抗贡，不该问交哪张').toBeLessThan(2);
         expect(quiz.options[quiz.correctIndex]).not.toContain('配');
         const order = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'].filter((rank) => rank !== level);
         const strength = (rank: string) => (rank === 'JK' ? 100 : rank === 'jk' ? 99 : rank === level ? 98 : order.indexOf(rank));
@@ -100,8 +107,14 @@ describe('整局判断题：按条文直接核对（不调用被测的出题代�
       for (const quiz of batch(generateTributeQuiz, tier)) {
         if (quiz.scenario.type !== 'return') continue;
         const answer = quiz.scenario.hand.find((card) => cardText(card) === quiz.options[quiz.correctIndex])!;
-        if (quiz.scenario.hand.some((card) => SMALL.has(card.rank))) expect(SMALL.has(answer.rank)).toBe(true);
-        else none += 1;
+        const { hand, level } = quiz.scenario;
+        if (hand.some((card) => SMALL.has(card.rank))) {
+          expect(SMALL.has(answer.rank)).toBe(true);
+        } else {
+          const weakest = Math.min(...hand.map((card) => rankPower(card.rank as CardRank, level)));
+          expect(rankPower(answer.rank as CardRank, level)).toBe(weakest);
+          none += 1;
+        }
       }
     }
     expect(none).toBeGreaterThan(0);
@@ -148,12 +161,28 @@ describe('整局判断题：覆盖与可重现', () => {
   it('挑战档出到：双贡一样大、抗贡两种结果、在对手的级上到 A、升到 A 封顶、上游和下游是搭档', () => {
     const tribute = batch(generateTributeQuiz, 3);
     const upgrade = batch(generateUpgradeQuiz, 3);
-    expect(tribute.some((quiz) => quiz.options[quiz.correctIndex] === DOUBLE_TIE_OPTION)).toBe(true);
+    const ties = tribute.filter((quiz) => {
+      if (quiz.scenario.type !== 'double') return false;
+      const plan = planTribute(quiz.scenario.previous, quiz.scenario.hands, quiz.scenario.level);
+      const level = quiz.scenario.level;
+      return plan.kind === 'double' && rankPower(plan.tributes[0].card.rank as CardRank, level) === rankPower(plan.tributes[1].card.rank as CardRank, level);
+    });
+    expect(ties.length).toBeGreaterThan(0);
+    expect(ties.every((quiz) => quiz.explanation.startsWith('两张一样大'))).toBe(true);
     expect(tribute.some((quiz) => quiz.scenario.type === 'anti' && quiz.correctIndex === quiz.options.indexOf(ANTI_OPTIONS[0]))).toBe(true);
     expect(tribute.some((quiz) => quiz.scenario.type === 'anti' && quiz.correctIndex === quiz.options.indexOf(ANTI_OPTIONS[1]))).toBe(true);
     expect(upgrade.some((quiz) => quiz.scenario.type === 'passA' && quiz.scenario.playedFor !== quiz.scenario.previous.winners)).toBe(true);
     expect(upgrade.some((quiz) => quiz.scenario.type === 'next' && quiz.options[quiz.correctIndex] === 'A')).toBe(true);
     expect(batch(generateTributeQuiz, 1).some((quiz) => quiz.scenario.type === 'who' && quiz.scenario.previous.partnerFinish === 4)).toBe(true);
+  });
+
+  it('审查找到的反例：种子 10577 入门档不再让手握两张大王的末游进贡；种子 42 进阶档双贡只有一个对的选项', () => {
+    for (const [seed, tier] of [[10577, 1], [42, 2]] as const) {
+      const quiz = generateTributeQuiz(seed, tier);
+      checkOne(quiz);
+      if (quiz.scenario.type === 'card') expect(quiz.scenario.hand.filter((card) => card.rank === 'JK').length).toBeLessThan(2);
+      expect(quiz.options).not.toContain('两人各自交给自己的上家');
+    }
   });
 
   it('同一种子出同一道题；不同种子基本不重样；走 generateQuiz 入口也一样', () => {

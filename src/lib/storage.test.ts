@@ -81,6 +81,25 @@ describe('versioned local data', () => {
     expect(loadTraining().lessonsDone).toEqual(['power']);
   });
 
+  it('reads a full schema-2 save from before the in-table quiz switch: everything kept, quiz switch defaults to on', () => {
+    const before = {
+      lessonsDone: ['power', 'tribute'],
+      abilities: { memory: { attempts: 3, correct: 2, totalMs: 9000, recent: [1, 0, 1] } },
+      reviewQueue: [{ kind: 'tribute', seed: 5, tier: 1 }],
+      recentSignatures: ['x'],
+      sessionCount: 4,
+      session: { id: 's', date: '2026-12-07', short: false, items: [{ segment: 'special', item: { type: 'memory', problemId: 'm1-v2' } }], index: 0, results: [], startedAt: 1 },
+      tables: { free: { seed: 9, state: null } },
+      tableStats: { games: 4, wins: 2 },
+      match: null,
+    };
+    values.set(DATA_KEY, JSON.stringify({ schemaVersion: 2, savedAt: 1, training: before }));
+    expect(loadTraining()).toEqual({ ...before, tableQuiz: true });
+    saveTraining({ ...loadTraining(), tableQuiz: false });
+    expect(loadTraining().tableQuiz).toBe(false);
+    expect(loadTraining().sessionCount).toBe(4);
+  });
+
   it('clears the current envelope and any Manus-era keys together', () => {
     values.set(DATA_KEY, '{}');
     values.set('guandan_stats_v1', '{}');
