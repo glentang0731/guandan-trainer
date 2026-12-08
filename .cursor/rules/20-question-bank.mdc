@@ -11,5 +11,7 @@ alwaysApply: false
 - 记牌题（`memoryQuestions.ts`）：题干和解析由 `renderCountQuestion` 从结构化场景生成，答案由数据复算，不允许手写与数据脱节的文字。
 - 新题或改题 → 新 ID（`xx-v3`），并更新 `storage.ts` 的 `LEVEL_CONFIGS`；旧 ID 的成绩不得“继承”到新题。
 - 现有关卡规则（阶段 1 起只保留给 12 道入门题，其余改为每日训练排程）：每关所有题至少通过一次才解锁下一关；单题连续答对 3 次才为“掌握”，答错清零并降级；统计用本机自然日（`getLocalDateKey`）。
-- 本地数据存在单个 key `guandan_trainer_data`，信封带 `schemaVersion`。从现在起修改数据形状：升级 `SCHEMA_VERSION`、写迁移、补 `storage.test.ts` 的旧版本 fixture，保证 Glen 的进度不丢。
+- 本地数据存在单个 key `guandan_trainer_data`，信封带 `schemaVersion`。改数据形状时保证 Glen 的进度不丢（Glen 2026-12-08 确认）：
+  - 只加新字段：不升 `SCHEMA_VERSION`，在默认值里给新字段一个值（读取时与默认值合并），并在 `storage.test.ts` 加一条完整旧存档的读取测试。升版本号会让手机上还没更新的旧版把新存档当成不认识的版本、下次保存时清空进度。
+  - 改名、删字段、改含义等破坏性变化：升级 `SCHEMA_VERSION`、写迁移、补旧版本 fixture。
 - 改完运行：`pnpm run validate:data`，再 `pnpm run build`。
