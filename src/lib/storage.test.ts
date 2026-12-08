@@ -94,7 +94,7 @@ describe('versioned local data', () => {
       match: null,
     };
     values.set(DATA_KEY, JSON.stringify({ schemaVersion: 2, savedAt: 1, training: before }));
-    expect(loadTraining()).toEqual({ ...before, tableQuiz: true });
+    expect(loadTraining()).toEqual({ ...before, tableQuiz: true, daily: {} });
     saveTraining({ ...loadTraining(), tableQuiz: false });
     expect(loadTraining().tableQuiz).toBe(false);
     expect(loadTraining().sessionCount).toBe(4);

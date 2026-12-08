@@ -9,9 +9,11 @@ import type { ProblemType, UserProgress } from '@/types/guandan';
 import type {
   AbilityKey,
   AbilityStats,
+  DayStats,
   ItemResult,
   PlannedItem,
   QuizRef,
+  ReviewRef,
   SegmentKey,
   SessionItem,
   SessionState,
@@ -50,6 +52,9 @@ const FIRST_SESSION_LESSONS = 5;
 const LATER_SESSION_LESSONS = 1;
 const REVIEW_LIMIT = 5;
 const REVIEW_QUEUE_LIMIT = 30;
+/** 错题答错后隔几天再出；隔 1 天那次答对改隔 3 天，那次也答对就不再出，中间答错从隔 1 天重来。 */
+export const REVIEW_GAPS = { 1: 1, 2: 3 } as const;
+const DAILY_DAYS_KEPT = 60;
 const RECENT_LIMIT = 600;
 const MAX_COUNTED_MS = 120_000;
 /** 一副教练牌正常要打好几分钟，计时上限单独放宽。 */
@@ -148,7 +153,7 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
     return { type: 'quiz', kind, seed, tier };
   };
 
-  const reviews = data.reviewQueue.filter((ref) => kinds.includes(ref.kind)).slice(0, REVIEW_LIMIT);
+  const reviews = data.reviewQueue.filter((ref) => kinds.includes(ref.kind) && isDue(ref, options.date)).slice(0, REVIEW_LIMIT);
   for (const ref of reviews) items.push({ segment: 'warmup', item: { type: 'quiz', kind: ref.kind, seed: ref.seed, tier: ref.tier, review: true } });
   const warmupKinds = WARMUP_KINDS.filter((kind) => kinds.includes(kind));
   const weighted = warmupKinds.flatMap((kind) => (isWeak(data.abilities[kind]) ? [kind, kind] : [kind]));
@@ -227,11 +232,50 @@ export function markLessonDone(lessonId: LessonId): void {
   if (!data.lessonsDone.includes(lessonId)) saveTraining({ ...data, lessonsDone: [...data.lessonsDone, lessonId] });
 }
 
+/** 把一题记进当天的统计，只留最近 60 天。 */
+export function addDailyResult(daily: Record<string, DayStats>, date: string, ability: AbilityKey, correct: boolean, ms: number): Record<string, DayStats> {
+  const day = daily[date] ?? {};
+  const base = day[ability] ?? { answered: 0, correct: 0, totalMs: 0 };
+  const next = {
+    ...daily,
+    [date]: { ...day, [ability]: { answered: base.answered + 1, correct: base.correct + (correct ? 1 : 0), totalMs: base.totalMs + Math.min(ms, MAX_COUNTED_MS) } },
+  };
+  const kept = Object.keys(next).sort().slice(-DAILY_DAYS_KEPT);
+  return Object.fromEntries(kept.map((key) => [key, next[key]]));
+}
+
+function addResult(data: TrainingData, ability: AbilityKey, correct: boolean, ms: number, now: number): TrainingData {
+  return {
+    ...data,
+    abilities: { ...data.abilities, [ability]: updateAbility(data.abilities[ability], correct, ms) },
+    daily: addDailyResult(data.daily, getLocalDateKey(new Date(now)), ability, correct, ms),
+  };
+}
+
 /** 不在每日训练里、单独练的一题：同样计入能力统计和连续天数。 */
 export function recordPracticeResult(ability: AbilityKey, correct: boolean, ms: number): void {
-  const data = loadTraining();
-  saveTraining({ ...data, abilities: { ...data.abilities, [ability]: updateAbility(data.abilities[ability], correct, ms) } });
+  saveTraining(addResult(loadTraining(), ability, correct, ms, Date.now()));
   recordQuizAnswer(correct);
+}
+
+/** 本地日期往后推几天。 */
+export function addDays(date: string, days: number): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return getLocalDateKey(new Date(year, month - 1, day + days));
+}
+
+function isDue(ref: ReviewRef, date: string): boolean {
+  return !ref.due || ref.due <= date;
+}
+
+/** 答完一道判断题后更新复习队列（date 是答题那天）。 */
+export function updateReviewQueue(queue: readonly ReviewRef[], ref: QuizRef, correct: boolean, date: string): ReviewRef[] {
+  const others = queue.filter((entry) => !sameRef(entry, ref));
+  const queued = queue.find((entry) => sameRef(entry, ref));
+  if (!correct) return [...others, { ...ref, due: addDays(date, REVIEW_GAPS[1]), step: 1 as const }].slice(-REVIEW_QUEUE_LIMIT);
+  if (!queued || !isDue(queued, date)) return [...queue];
+  if ((queued.step ?? 1) === 1) return queue.map((entry) => (entry === queued ? { ...entry, due: addDays(date, REVIEW_GAPS[2]), step: 2 as const } : entry));
+  return others;
 }
 
 function addTableResult(stats: TrainingData['tableStats'], won: boolean): TrainingData['tableStats'] {
@@ -269,15 +313,10 @@ export function recordItemResult(data: TrainingData, result: ItemResult, now: nu
   }
   if (item.type === 'table') return { ...next, tableStats: addTableResult(next.tableStats, result.correct === true) };
   const correct = result.correct === true;
-  const ability = abilityOf(item)!;
-  next.abilities = { ...next.abilities, [ability]: updateAbility(next.abilities[ability], correct, result.ms) };
-  if (item.type === 'quiz') {
-    const ref: QuizRef = { kind: item.kind, seed: item.seed, tier: item.tier };
-    const queued = next.reviewQueue.some((entry) => sameRef(entry, ref));
-    if (!correct && !queued) next.reviewQueue = [...next.reviewQueue, ref].slice(-REVIEW_QUEUE_LIMIT);
-    if (correct && queued) next.reviewQueue = next.reviewQueue.filter((entry) => !sameRef(entry, ref));
-  }
-  return next;
+  const answered = addResult(next, abilityOf(item)!, correct, result.ms, now);
+  if (item.type !== 'quiz') return answered;
+  const ref: QuizRef = { kind: item.kind, seed: item.seed, tier: item.tier };
+  return { ...answered, reviewQueue: updateReviewQueue(answered.reviewQueue, ref, correct, getLocalDateKey(new Date(now))) };
 }
 
 export interface SegmentProgress {
@@ -344,7 +383,7 @@ export function summarizeSession(session: SessionState, lessonsDone: readonly Le
   const weakest = candidates.sort((a, b) => a.correct / a.answered - b.correct / b.answered)[0] ?? null;
   const nextLesson = LESSON_ORDER.find((id) => !lessonsDone.includes(id));
   const tomorrow = [
-    weakest ? `明天先多练「${weakest.name}」，今天答错的题会再出现。` : '今天答得都挺稳，明天继续保持。',
+    weakest ? `明天先多练「${weakest.name}」，今天答错的题明天会再出，答对后隔 3 天再考一次。` : '今天答得都挺稳，明天继续保持。',
     nextLesson ? `下一节新课：${getLesson(nextLesson).title}。` : '',
   ].join('');
   return {

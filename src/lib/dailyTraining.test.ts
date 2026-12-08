@@ -1,8 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateQuiz, quizSignature } from '@/domain/quiz';
-import type { TrainingData } from '@/types/training';
+import type { AbilityKey, SessionItem, TrainingData } from '@/types/training';
 import { LESSON_ORDER } from '@/data/lessons';
-import { abilityOf, countedMs, planSession, recordItemResult, segmentProgress, summarizeSession, tierFor, unlockedKinds } from './dailyTraining';
+import {
+  abilityOf,
+  addDailyResult,
+  addDays,
+  countedMs,
+  planSession,
+  recordItemResult,
+  recordPracticeResult,
+  segmentProgress,
+  summarizeSession,
+  tierFor,
+  unlockedKinds,
+  updateReviewQueue,
+} from './dailyTraining';
 import { defaultTrainingData, getDefaultProgress, LEVEL_CONFIGS, loadTraining, saveTraining } from './storage';
 
 const progress = getDefaultProgress();
@@ -137,17 +150,84 @@ describe('每日训练排课', () => {
     expect(segments).toEqual([['lesson', 1], ['warmup', 10], ['special', 1]]);
   });
 
-  it('答错的题下一节课优先复习；复习答对后移出复习队列', () => {
-    let data = plan(defaultTrainingData(), 1);
-    const firstQuiz = data.session!.items.findIndex(({ item }) => item.type === 'quiz');
-    data = finish(data, (index) => index !== firstQuiz);
-    const wrong = data.session!.items[firstQuiz].item;
-    expect(data.reviewQueue).toEqual([{ kind: (wrong as { kind: string }).kind, seed: (wrong as { seed: number }).seed, tier: 1 }]);
-    data = plan(data, 2);
-    const firstWarmup = data.session!.items.find(({ segment }) => segment === 'warmup')!.item;
-    expect(firstWarmup).toEqual({ ...wrong, review: true });
-    data = finish(data);
+  it('答错的题隔 1 天再出；那次答对隔 3 天再出一次，也答对才移出；中间答错从隔 1 天重来', () => {
+    const noon = (date: string) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d, 12).getTime(); };
+    const planOn = (data: TrainingData, date: string, seedBase: number) => planSession(data, { date, short: false, seedBase, now: noon(date), progress });
+    const answerOn = (data: TrainingData, date: string, answer: (item: SessionItem) => boolean) => {
+      let next = data;
+      while (next.session && next.session.index < next.session.items.length) {
+        const { item } = next.session.items[next.session.index];
+        next = recordItemResult(next, { correct: item.type === 'lesson' ? null : answer(item), ms: 4000 }, noon(date));
+      }
+      return next;
+    };
+    const reviewsIn = (data: TrainingData) => data.session!.items.filter(({ item }) => item.type === 'quiz' && item.review).map(({ item }) => item);
+
+    let data = planOn(defaultTrainingData(), '2026-12-01', 1);
+    const wrong = data.session!.items.find(({ item }) => item.type === 'quiz')!.item as Extract<SessionItem, { type: 'quiz' }>;
+    const isWrong = (item: SessionItem) => item.type === 'quiz' && item.kind === wrong.kind && item.seed === wrong.seed;
+    data = answerOn(data, '2026-12-01', (item) => !isWrong(item));
+    expect(data.reviewQueue).toEqual([{ kind: wrong.kind, seed: wrong.seed, tier: 1, due: '2026-12-02', step: 1 }]);
+
+    expect(reviewsIn(planOn(data, '2026-12-01', 2))).toEqual([]);
+    data = planOn(data, '2026-12-02', 3);
+    expect(data.session!.items.find(({ segment }) => segment === 'warmup')!.item).toEqual({ ...wrong, review: true });
+    data = answerOn(data, '2026-12-02', () => true);
+    expect(data.reviewQueue).toEqual([{ kind: wrong.kind, seed: wrong.seed, tier: 1, due: '2026-12-05', step: 2 }]);
+
+    for (const date of ['2026-12-03', '2026-12-04']) expect(reviewsIn(planOn(data, date, 4))).toEqual([]);
+    data = planOn(data, '2026-12-05', 5);
+    expect(reviewsIn(data)).toEqual([{ ...wrong, review: true }]);
+    data = answerOn(data, '2026-12-05', (item) => !isWrong(item));
+    expect(data.reviewQueue).toEqual([{ kind: wrong.kind, seed: wrong.seed, tier: 1, due: '2026-12-06', step: 1 }]);
+
+    data = answerOn(planOn(data, '2026-12-06', 6), '2026-12-06', () => true);
+    expect(data.reviewQueue[0]).toMatchObject({ due: '2026-12-09', step: 2 });
+    data = planOn(data, '2026-12-10', 7);
+    expect(reviewsIn(data)).toHaveLength(1);
+    data = answerOn(data, '2026-12-10', () => true);
     expect(data.reviewQueue).toEqual([]);
+  });
+
+  it('复习队列：旧数据里没有日期的错题当作已到期；还没到期时碰巧答对不算数；跨月跨年推日期正确', () => {
+    const old = { kind: 'beat' as const, seed: 3, tier: 1 as const };
+    const data = { ...defaultTrainingData(), sessionCount: 1, lessonsDone: [...LESSON_ORDER], reviewQueue: [old] };
+    const first = planSession(data, { date: '2026-12-08', short: false, seedBase: 1, now: 0, progress }).session!.items;
+    expect(first.find(({ segment }) => segment === 'warmup')!.item).toEqual({ type: 'quiz', ...old, review: true });
+    expect(updateReviewQueue([old], old, true, '2026-12-08')).toEqual([{ ...old, due: '2026-12-11', step: 2 }]);
+    const waiting = [{ ...old, due: '2026-12-11', step: 2 as const }];
+    expect(updateReviewQueue(waiting, old, true, '2026-12-09')).toEqual(waiting);
+    expect(updateReviewQueue(waiting, old, false, '2026-12-09')).toEqual([{ ...old, due: '2026-12-10', step: 1 }]);
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2027-02-27', 3)).toBe('2027-03-02');
+  });
+
+  it('每天的答题情况按能力记下来（每日训练和单独练都算），只留最近 60 天', () => {
+    const now = new Date(2026, 11, 8, 9).getTime();
+    let data = planSession(defaultTrainingData(), { date: '2026-12-08', short: false, seedBase: 2, now, progress });
+    while (data.session!.index < data.session!.items.length) {
+      const { item } = data.session!.items[data.session!.index];
+      data = recordItemResult(data, { correct: item.type === 'lesson' ? null : data.session!.index % 2 === 0, ms: 200_000 }, now);
+    }
+    const day = data.daily['2026-12-08'];
+    const answered = Object.values(day).reduce((sum, line) => sum + line!.answered, 0);
+    expect(answered).toBe(data.session!.items.filter(({ item }) => item.type !== 'lesson' && item.type !== 'table').length);
+    for (const [key, line] of Object.entries(day)) {
+      expect(line!.answered).toBe(data.abilities[key as AbilityKey]!.attempts);
+      expect(line!.correct).toBe(data.abilities[key as AbilityKey]!.correct);
+      expect(line!.totalMs).toBe(line!.answered * 120_000);
+    }
+    let daily = {};
+    for (let i = 0; i < 70; i += 1) daily = addDailyResult(daily, addDays('2026-10-01', i), 'beat', true, 1000);
+    expect(Object.keys(daily)).toHaveLength(60);
+    expect(Object.keys(daily).sort()[0]).toBe(addDays('2026-10-01', 10));
+
+    saveTraining(defaultTrainingData());
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 9, 8));
+    recordPracticeResult('memory', true, 5000);
+    vi.useRealTimers();
+    expect(loadTraining().daily).toEqual({ '2026-12-09': { memory: { answered: 1, correct: 1, totalMs: 5000 } } });
   });
 
   it('中途关掉再打开，从断开的那一题继续，题目一模一样', () => {

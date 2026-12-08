@@ -20,6 +20,22 @@ export interface QuizRef {
   tier?: QuizTier;
 }
 
+/** 复习队列里的一道错题：到 due 那天（本地日期 YYYY-MM-DD）才再出；旧数据没有 due，当作已到期。 */
+export interface ReviewRef extends QuizRef {
+  due?: string;
+  /** 1 = 隔 1 天那次，2 = 隔 3 天那次；旧数据没有，按 1 处理。 */
+  step?: 1 | 2;
+}
+
+/** 某一天某项能力的答题情况。 */
+export interface DayAbility {
+  answered: number;
+  correct: number;
+  totalMs: number;
+}
+
+export type DayStats = Partial<Record<AbilityKey, DayAbility>>;
+
 export type SessionItem =
   | { type: 'lesson'; lessonId: LessonId }
   | { type: 'quiz'; kind: QuizKind; seed: number; tier?: QuizTier; review?: boolean }
@@ -56,7 +72,7 @@ export interface SessionState {
 export interface TrainingData {
   lessonsDone: LessonId[];
   abilities: Partial<Record<AbilityKey, AbilityStats>>;
-  reviewQueue: QuizRef[];
+  reviewQueue: ReviewRef[];
   recentSignatures: string[];
   sessionCount: number;
   session: SessionState | null;
@@ -67,6 +83,8 @@ export interface TrainingData {
   match: MatchSave | null;
   /** 教练牌桌上每打十来手问一道记牌题；false 为关掉。 */
   tableQuiz: boolean;
+  /** 按本地日期记的每天答题情况（只留最近 60 天），进度页画趋势用。 */
+  daily: Record<string, DayStats>;
 }
 
 export interface SavedTable {

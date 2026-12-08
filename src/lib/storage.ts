@@ -17,7 +17,7 @@ export interface StoredData {
 type StoredPatch = Partial<Pick<StoredData, 'stats' | 'progress' | 'drafts' | 'training'>>;
 
 export function defaultTrainingData(): TrainingData {
-  return { lessonsDone: [], abilities: {}, reviewQueue: [], recentSignatures: [], sessionCount: 0, session: null, tables: {}, tableStats: { games: 0, wins: 0 }, match: null, tableQuiz: true };
+  return { lessonsDone: [], abilities: {}, reviewQueue: [], recentSignatures: [], sessionCount: 0, session: null, tables: {}, tableStats: { games: 0, wins: 0 }, match: null, tableQuiz: true, daily: {} };
 }
 
 export function getLocalDateKey(date: Date): string {
@@ -50,6 +50,24 @@ function writeData(patch: StoredPatch): void {
     training: patch.training ?? current.training ?? defaultTrainingData(),
   };
   localStorage.setItem(DATA_KEY, JSON.stringify(next));
+}
+
+/** 本机的完整数据（导出备份用）；没有数据时给空白的一份。 */
+export function readStoredData(): StoredData {
+  const current = readData();
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    savedAt: current.savedAt ?? Date.now(),
+    stats: current.stats ?? getDefaultStats(),
+    progress: current.progress ?? getDefaultProgress(),
+    drafts: current.drafts ?? {},
+    training: current.training ?? defaultTrainingData(),
+  };
+}
+
+/** 用一份已校验过的数据整份替换本机数据（导入备份用）。 */
+export function replaceStoredData(data: StoredData): void {
+  localStorage.setItem(DATA_KEY, JSON.stringify(data));
 }
 
 export function loadTraining(): TrainingData {
