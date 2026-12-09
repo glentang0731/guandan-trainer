@@ -3,65 +3,44 @@
 @tailwind utilities;
 
 @layer base {
+  /* 阶段 6 方案 B：浅色清爽；牌桌/牌面区用 --felt */
   :root {
-    --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
+    --background: 80 14% 95%;
+    --foreground: 150 16% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
+    --card-foreground: 150 16% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
-    --primary: 240 5.9% 10%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 240 5.9% 10%;
-    --radius: 0.625rem;
-    --sidebar-background: 0 0% 98%;
-    --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-primary: 240 5.9% 10%;
-    --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 240 4.8% 95.9%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
-  }
+    --popover-foreground: 150 16% 11%;
+    --primary: 151 60% 30%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 100 14% 93%;
+    --secondary-foreground: 150 16% 11%;
+    --muted: 100 14% 93%;
+    --muted-foreground: 145 8% 39%;
+    --accent: 151 55% 94%;
+    --accent-foreground: 151 60% 26%;
+    --destructive: 5 63% 53%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 150 12% 86%;
+    --input: 150 12% 86%;
+    --ring: 151 60% 30%;
+    --radius: 0.875rem;
 
-  .dark {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 10% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 240 5.9% 10%;
-    --secondary: 240 3.7% 15.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 240 3.7% 15.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 240 4.9% 83.9%;
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 224.3 76.3% 48%;
+    --ok: 148 63% 33%;
+    --ok-foreground: 148 63% 26%;
+    --felt: 151 61% 23%;
+    --felt-foreground: 0 0% 100%;
+    --warning: 42 90% 45%;
+    --warning-foreground: 38 80% 22%;
+
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 150 16% 11%;
+    --sidebar-primary: 151 60% 30%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-accent: 100 14% 93%;
+    --sidebar-accent-foreground: 150 16% 11%;
+    --sidebar-border: 150 12% 86%;
+    --sidebar-ring: 151 60% 30%;
   }
 }
 
@@ -70,6 +49,32 @@
     @apply border-border;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Segoe UI", sans-serif;
+  }
+}
+
+@layer utilities {
+  .text-caption {
+    @apply text-xs font-medium tracking-wide;
+  }
+  .text-body {
+    @apply text-sm leading-relaxed;
+  }
+  .text-title {
+    @apply text-base font-semibold;
+  }
+  .text-display {
+    @apply text-2xl font-bold tracking-tight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

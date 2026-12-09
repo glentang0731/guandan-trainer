@@ -38,6 +38,18 @@ module.exports = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        ok: {
+          DEFAULT: "hsl(var(--ok))",
+          foreground: "hsl(var(--ok-foreground))",
+        },
+        felt: {
+          DEFAULT: "hsl(var(--felt))",
+          foreground: "hsl(var(--felt-foreground))",
+        },
+        warning: {
+          DEFAULT: "hsl(var(--warning))",
+          foreground: "hsl(var(--warning-foreground))",
+        },
         sidebar: {
           DEFAULT: "hsl(var(--sidebar-background))",
           foreground: "hsl(var(--sidebar-foreground))",
@@ -58,6 +70,7 @@ module.exports = {
       },
       boxShadow: {
         xs: "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+        soft: "0 1px 2px rgba(20, 40, 28, 0.05), 0 6px 20px rgba(20, 40, 28, 0.06)",
       },
       keyframes: {
         "accordion-down": {

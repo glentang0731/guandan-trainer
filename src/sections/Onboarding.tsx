@@ -1,0 +1,45 @@
+import { useState } from 'react';
+import { AppButton } from '@/components/app';
+import { markOnboardingDone } from '@/lib/uiPrefs';
+
+const PAGES = [
+  {
+    title: '每天一节就够',
+    body: '首页点「开始今天的训练」，大约 25 分钟：短课、判断题、理牌或记牌，再打一副。时间少就选「只练 10 分钟」。',
+  },
+  {
+    title: '想单独练，去「训练」',
+    body: '上桌打整局或只打一副；专项里有随机理牌、回放记牌、进贡升级题。固定关卡收在「入门关卡」里。',
+  },
+  {
+    title: '数据只在这台手机',
+    body: '没有账号、不能云同步。建议偶尔到「进度」页导出备份。想把网页加到主屏幕：用 Safari 打开后点分享 → 添加到主屏幕。',
+  },
+] as const;
+
+export function Onboarding({ onDone }: { onDone: () => void }) {
+  const [index, setIndex] = useState(0);
+  const page = PAGES[index];
+  const last = index === PAGES.length - 1;
+
+  const finish = () => {
+    markOnboardingDone();
+    onDone();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-4 sm:items-center">
+      <div role="dialog" aria-modal="true" aria-labelledby="onboarding-title" className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-soft">
+        <p className="text-xs font-semibold text-primary">欢迎 · {index + 1}/{PAGES.length}</p>
+        <h2 id="onboarding-title" className="mt-2 text-xl font-bold text-foreground">{page.title}</h2>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{page.body}</p>
+        <div className="mt-6 flex gap-2">
+          <AppButton variant="ghost" className="flex-1" onClick={finish}>跳过</AppButton>
+          <AppButton className="flex-[2]" onClick={() => (last ? finish() : setIndex((value) => value + 1))}>
+            {last ? '开始用' : '下一页'}
+          </AppButton>
+        </div>
+      </div>
+    </div>
+  );
+}

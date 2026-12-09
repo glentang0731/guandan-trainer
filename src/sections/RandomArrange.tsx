@@ -135,7 +135,7 @@ export function RandomArrange({ deal, onBack, onFinish, finishLabel }: RandomArr
   };
 
   return (
-    <div className="space-y-3">
+    <div className="-mx-4 min-h-[calc(100vh-2rem)] space-y-3 bg-[#0f2818] px-4 py-3 text-white">
       <div className="flex items-center gap-2">
         <button type="button" onClick={onBack} aria-label="返回" className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2">
           <ArrowLeft className="h-5 w-5" />

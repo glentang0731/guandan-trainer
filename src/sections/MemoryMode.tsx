@@ -54,7 +54,7 @@ export function MemoryMode({ levelKey, onBack, problemId, onFinish }: MemoryMode
   const levelStatus = progress.levels[levelKey];
 
   return (
-    <div className="space-y-4">
+    <div className="-mx-4 min-h-[calc(100vh-2rem)] space-y-4 bg-[#0f2818] px-4 py-3 text-white">
       <div className="flex items-center gap-3">
         <button type="button" onClick={onBack} aria-label={onFinish ? '暂停，回到首页' : '返回训练中心'} className="min-h-11 min-w-11 p-2 rounded-lg bg-white/10 hover:bg-white/20 transition-colors shrink-0">
           <ArrowLeft className="w-5 h-5" />

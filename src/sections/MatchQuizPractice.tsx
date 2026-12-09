@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen } from 'lucide-react';
+import { BookOpen } from 'lucide-react';
+import { AppButton, SubHeader } from '@/components/app';
 import { generateQuiz, QUIZ_KIND_NAMES } from '@/domain/quiz';
 import type { ChoiceQuiz } from '@/domain/quiz';
 import { markLessonDone, recordPracticeResult, tierFor } from '@/lib/dailyTraining';
@@ -23,15 +24,12 @@ export function MatchQuizPractice({ kind, onBack }: { kind: MatchQuizKind; onBac
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <button type="button" onClick={onBack} aria-label="返回训练中心" className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2">
-          <ArrowLeft className="h-5 w-5" />
-        </button>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-base font-bold text-white">整局流程题 · {QUIZ_KIND_NAMES[kind]}</h2>
-          <p className="text-xs text-gray-300">{score.answered > 0 ? `这次答了 ${score.answered} 题，对 ${score.correct} 题` : '一题接一题，想停就点左上角返回'}</p>
-        </div>
-      </div>
+      <SubHeader
+        title={`整局流程题 · ${QUIZ_KIND_NAMES[kind]}`}
+        meta={score.answered > 0 ? `这次答了 ${score.answered} 题，对 ${score.correct} 题` : '一题接一题，想停就点左上角返回'}
+        onClose={onBack}
+        closeLabel="返回训练"
+      />
       {showLesson ? (
         <LessonView lessonId={kind} onDone={() => { markLessonDone(kind); setQuestion(nextQuestion(kind)); setShowLesson(false); }} />
       ) : (
@@ -42,9 +40,9 @@ export function MatchQuizPractice({ kind, onBack }: { kind: MatchQuizKind; onBac
             setQuestion(nextQuestion(kind));
             window.scrollTo({ top: 0 });
           }} />
-          <button type="button" onClick={() => setShowLesson(true)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-white/5 text-sm text-gray-200">
+          <AppButton variant="ghost" block onClick={() => setShowLesson(true)}>
             <BookOpen className="h-4 w-4" />再看一遍短课「{getLesson(kind).title}」
-          </button>
+          </AppButton>
         </>
       )}
     </div>

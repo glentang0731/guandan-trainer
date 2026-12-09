@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Pause } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
+import { AppButton, AppCard, SegmentBars, SubHeader } from '@/components/app';
 import { generateQuiz } from '@/domain/quiz';
 import {
   countedMs,
@@ -37,30 +38,21 @@ function SessionHeader({ session, startedAt, onPause }: { session: SessionState;
     return () => clearInterval(timer);
   }, []);
   const current = session.items[session.index]?.segment;
+  const segments = segmentProgress(session).map((segment) => ({
+    key: segment.segment,
+    label: SEGMENT_NAMES[segment.segment],
+    done: segment.done,
+    total: segment.total,
+    current: segment.segment === current,
+  }));
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-bold text-white">{session.short ? '今天的 10 分钟' : '今天的训练'}</h2>
-          <p className="text-xs text-gray-400">已练 {formatDuration(completedMs(session) + countedMs(session.items[session.index]?.item, now - startedAt))} · 第 {session.index + 1}/{session.items.length} 项</p>
-        </div>
-        <button type="button" onClick={onPause} className="flex min-h-11 items-center gap-1 rounded-lg bg-white/10 px-3 text-sm text-gray-200">
-          <Pause className="h-4 w-4" />暂停
-        </button>
-      </div>
-      <div className="flex gap-1.5" aria-label="训练进度">
-        {segmentProgress(session).map((segment) => (
-          <div key={segment.segment} className="flex-1">
-            <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-              <div className="h-full rounded-full bg-yellow-400" style={{ width: `${(segment.done / segment.total) * 100}%` }} />
-            </div>
-            <p className={`mt-1 text-[11px] ${segment.segment === current ? 'font-bold text-yellow-300' : 'text-gray-400'}`}>
-              {SEGMENT_NAMES[segment.segment]} {segment.done}/{segment.total}
-            </p>
-          </div>
-        ))}
-      </div>
-    </div>
+    <SubHeader
+      title={session.short ? '今天的 10 分钟' : '今天的训练'}
+      meta={`已练 ${formatDuration(completedMs(session) + countedMs(session.items[session.index]?.item, now - startedAt))} · 第 ${session.index + 1}/${session.items.length} 项`}
+      onClose={onPause}
+      closeLabel="暂停"
+      progress={<SegmentBars segments={segments} />}
+    />
   );
 }
 
@@ -103,25 +95,35 @@ function SummaryView({ data, onExit }: { data: TrainingData; onExit: () => void 
   const summary = summarizeSession(data.session!, data.lessonsDone);
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-green-500/30 bg-green-900/20 p-4">
-        <p className="flex items-center gap-2 text-lg font-bold text-green-300"><CheckCircle2 className="h-6 w-6" />今天练完了</p>
-        <p className="mt-1 text-sm text-gray-200">
+      <AppCard className="border-ok/25 bg-ok/10">
+        <p className="flex items-center gap-2 text-lg font-bold text-ok-foreground">
+          <CheckCircle2 className="h-6 w-6" />今天练完了
+        </p>
+        <p className="mt-1 text-sm text-foreground/90">
           答对 {summary.correct}/{summary.answered} 题 · 用时约 {Math.max(1, Math.round(summary.totalMs / 60000))} 分钟
         </p>
-        {summary.lessons.length > 0 && <p className="mt-1 text-sm text-gray-300">学了：{summary.lessons.join('、')}</p>}
-        {summary.tables.played > 0 && <p className="mt-1 text-sm text-gray-300">教练牌桌打了 {summary.tables.played} 副，你们队头游 {summary.tables.won} 副。</p>}
-      </div>
-      <div className="space-y-2 rounded-xl bg-[#1a3d26] p-4">
-        <h3 className="text-sm font-bold text-gray-300">各项表现</h3>
-        {summary.byAbility.map((line) => (
-          <div key={line.key} className="flex justify-between text-sm">
-            <span className="text-gray-200">{line.name}{summary.weakest?.key === line.key ? '（最需要加强）' : ''}</span>
-            <span className="text-gray-300">{line.correct}/{line.answered}</span>
-          </div>
-        ))}
-      </div>
-      <p className="rounded-xl border border-yellow-500/30 bg-yellow-900/20 p-3 text-sm text-yellow-100">{summary.tomorrow}</p>
-      <button type="button" onClick={onExit} className="min-h-11 w-full rounded-xl bg-yellow-500 font-bold text-black">回到首页</button>
+        {summary.lessons.length > 0 && <p className="mt-1 text-sm text-muted-foreground">学了：{summary.lessons.join('、')}</p>}
+        {summary.tables.played > 0 && (
+          <p className="mt-1 text-sm text-muted-foreground">
+            教练牌桌打了 {summary.tables.played} 副，你们队头游 {summary.tables.won} 副。
+          </p>
+        )}
+      </AppCard>
+      <AppCard>
+        <h3 className="text-sm font-bold text-muted-foreground">各项表现</h3>
+        <div className="mt-2 space-y-2">
+          {summary.byAbility.map((line) => (
+            <div key={line.key} className="flex justify-between text-sm">
+              <span className="text-foreground">{line.name}{summary.weakest?.key === line.key ? '（最需要加强）' : ''}</span>
+              <span className="text-muted-foreground">{line.correct}/{line.answered}</span>
+            </div>
+          ))}
+        </div>
+      </AppCard>
+      <AppCard className="border-warning/25 bg-warning/10">
+        <p className="text-sm text-warning-foreground">{summary.tomorrow}</p>
+      </AppCard>
+      <AppButton block onClick={onExit}>回到首页</AppButton>
     </div>
   );
 }

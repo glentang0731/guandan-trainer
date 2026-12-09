@@ -182,7 +182,7 @@ function BeforeDeal({ view, onSave }: { view: MatchView; onSave: (save: MatchSav
 function MatchOver({ save, onRestart, onBack }: { save: MatchSave; onRestart: () => void; onBack: () => void }) {
   const winner = save.match.winner!;
   return (
-    <div className="space-y-3">
+    <div className="-mx-4 min-h-[calc(100vh-2rem)] space-y-3 bg-[#0f2818] px-4 py-3 text-white">
       <div className={`rounded-xl border p-4 ${winner === 'us' ? 'border-green-500/30 bg-green-900/30' : 'border-yellow-500/30 bg-yellow-900/20'}`}>
         <p className={`flex items-center gap-2 text-lg font-bold ${winner === 'us' ? 'text-green-300' : 'text-yellow-200'}`}>
           <Trophy className="h-5 w-5" />{TEAM_NAMES[winner]}过 A，这一局{winner === 'us' ? '你们赢了' : '对手赢了'}！
@@ -250,7 +250,7 @@ export function CoachMatch({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <div className="space-y-3">
+    <div className="-mx-4 min-h-[calc(100vh-2rem)] space-y-3 bg-[#0f2818] px-4 py-3 text-white">
       <div className="flex items-center gap-2">
         <button type="button" onClick={onBack} aria-label="暂停，回到上一页" className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2">
           <ArrowLeft className="h-5 w-5" />

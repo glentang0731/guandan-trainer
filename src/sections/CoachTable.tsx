@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { ArrowLeft, CheckCircle2, Lightbulb, ListChecks, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Lightbulb, ListChecks, Settings2, XCircle } from 'lucide-react';
 import { CardTable } from '@/components/CardTable';
 import { CardView } from '@/components/CardView';
 import { applyGameAction, createTableGame, FINISH_NAMES, getDealResult } from '@/domain/guandanGame';
@@ -185,6 +185,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   const [chosen, setChosen] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string } | null>(null);
   const [showOptions, setShowOptions] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
   const [showAgreed, setShowAgreed] = useState(false);
   const [startedAt] = useState(() => performance.now());
@@ -269,7 +270,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   const lastPlay = last?.pattern ? { cards: last.cards, pattern: last.pattern } : null;
 
   return (
-    <div className="space-y-3">
+    <div className="-mx-4 min-h-[calc(100vh-2rem)] space-y-3 bg-[#0f2818] px-4 py-3 text-white">
       <div className="flex items-center gap-2">
         <button type="button" onClick={onPause} aria-label="暂停，回到上一页" className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2">
           <ArrowLeft className="h-5 w-5" />
@@ -278,7 +279,31 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
           <h2 className="text-base font-bold text-white">{title ?? '教练牌桌 · 基础水平电脑'}</h2>
           <div className="text-xs text-yellow-200">{subtitle ?? `打 ${level} · 红桃 ${level} 是配 · 不限时，退出后可接着打`}</div>
         </div>
+        {!result && (
+          <button
+            type="button"
+            aria-expanded={showSettings}
+            aria-label="牌桌设置"
+            onClick={() => setShowSettings((value) => !value)}
+            className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2"
+          >
+            <Settings2 className="h-5 w-5" />
+          </button>
+        )}
       </div>
+
+      {showSettings && !result && (
+        <div className="space-y-2 rounded-xl border border-white/10 bg-[#1a3d26] p-3">
+          <p className="text-xs font-bold text-gray-300">牌桌设置</p>
+          <button type="button" aria-pressed={quizOn} onClick={() => switchQuiz(!quizOn)} className="flex min-h-11 w-full items-center justify-between rounded-lg bg-white/5 px-3 text-sm text-gray-100">
+            <span>随堂记牌提问</span>
+            <b className={quizOn ? 'text-yellow-300' : 'text-gray-400'}>{quizOn ? '开' : '关'}</b>
+          </button>
+          <p className="text-[11px] text-gray-400">
+            {quizOn ? `大约每 ${TABLE_QUIZ_EVERY} 手、轮到你时问一题记牌。` : '打开后，打牌中间会穿插记牌小问。'}
+          </p>
+        </div>
+      )}
 
       <div className="flex gap-1.5">
         {(['enemy2', 'teammate', 'enemy1'] as PlayerPosition[]).map((position) => (
@@ -411,10 +436,13 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
             你的手牌（{hand.length} 张）{round.self ? ` · 这一圈你${round.self.play ? `出了 ${describePattern(round.self.play.pattern)}` : '过了'}` : ''}
             {myTurn && <b className="ml-1 text-yellow-300">轮到你了</b>}
           </p>
-          <CardTable cards={hand} level={level as GameLevel} onCardClick={toggle} selectedIndices={selectedIndices} size="sm" />
+          <CardTable cards={hand} level={level as GameLevel} onCardClick={toggle} selectedIndices={selectedIndices} size="sm" layout="fan" />
 
           {message && (
-            <p role="status" className={`rounded-lg p-2.5 text-sm ${message.tone === 'error' ? 'border border-red-500/30 bg-red-900/20 text-red-100' : 'border border-yellow-500/30 bg-yellow-900/20 text-yellow-100'}`}>
+            <p
+              role="status"
+              className={`animate-in fade-in zoom-in-95 rounded-lg p-2.5 text-sm duration-200 motion-reduce:animate-none ${message.tone === 'error' ? 'border border-red-500/30 bg-red-900/20 text-red-100' : 'border border-yellow-500/30 bg-yellow-900/20 text-yellow-100'}`}
+            >
               {message.text}
             </p>
           )}
@@ -433,17 +461,22 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
             </div>
           )}
 
-          <div className="grid grid-cols-4 gap-2">
-            <button type="button" disabled={!canAct} onClick={() => commit({ type: 'pass' })} className="min-h-11 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">过</button>
-            <button type="button" disabled={!canAct} onClick={hint} className="flex min-h-11 items-center justify-center gap-1 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">
-              <Lightbulb className="h-4 w-4 text-yellow-400" />提示
-            </button>
-            <button type="button" disabled={!canAct} aria-expanded={showOptions} onClick={() => setShowOptions((value) => !value)} className="min-h-11 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">能出什么</button>
-            <button type="button" disabled={!canAct || selected.length === 0}
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={!canAct || selected.length === 0}
               onClick={() => commit({ type: 'play', cardIds: selected, patternType: active?.type, wildAssignments: active?.wildAssignments })}
-              className="min-h-11 rounded-xl bg-yellow-500 text-sm font-bold text-black disabled:opacity-30">
-              {selected.length > 0 ? `出 ${selected.length} 张` : '出牌'}
+              className="min-h-12 w-full rounded-xl bg-yellow-500 text-base font-bold text-black disabled:opacity-30"
+            >
+              {selected.length > 0 ? `出这 ${selected.length} 张` : '出牌'}
             </button>
+            <div className="grid grid-cols-3 gap-2">
+              <button type="button" disabled={!canAct} onClick={() => commit({ type: 'pass' })} className="min-h-11 rounded-xl bg-white/15 text-sm font-semibold text-white disabled:opacity-30">过</button>
+              <button type="button" disabled={!canAct} onClick={hint} className="flex min-h-11 items-center justify-center gap-1 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">
+                <Lightbulb className="h-4 w-4 text-yellow-400" />提示
+              </button>
+              <button type="button" disabled={!canAct} aria-expanded={showOptions} onClick={() => setShowOptions((value) => !value)} className="min-h-11 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">能出什么</button>
+            </div>
           </div>
 
           {myTurn && showOptions && (
@@ -465,13 +498,6 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
                 ))}
               <p className="text-[11px] text-gray-400">点一种就帮你选好牌，再按“出牌”。同样大小的出法只列一种。</p>
             </div>
-          )}
-
-          {!tableQuiz && (
-            <button type="button" aria-pressed={quizOn} onClick={() => switchQuiz(!quizOn)} className="min-h-11 w-full rounded-lg bg-white/5 px-3 text-left text-xs text-gray-300">
-              随堂记牌提问：<b className={quizOn ? 'text-blue-200' : 'text-gray-400'}>{quizOn ? '开' : '关'}</b>
-              {quizOn ? `（每打 ${TABLE_QUIZ_EVERY} 手左右、轮到你时问一题，点这里关掉）` : '（点这里打开）'}
-            </button>
           )}
         </>
       )}

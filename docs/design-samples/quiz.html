@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>样稿 · 答题</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<script>document.body.className = new URLSearchParams(location.search).get('v') || 'a';</script>
+<main class="screen">
+  <div class="topbar">
+    <button class="icon-btn" aria-label="退出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    <div class="topbar-main">
+      <div class="row between"><span class="topbar-title">热身 · 第 6 / 16 题</span><span class="topbar-meta">已练 3:12</span></div>
+      <div class="segments">
+        <div style="flex:16"><i style="width:31%"></i></div>
+        <div style="flex:2"></div>
+        <div style="flex:3"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="chips">
+    <span class="chip key">本题打 3 · 红桃 3 是配</span>
+    <span class="chip">能不能压 · 进阶</span>
+  </div>
+
+  <div class="question">下家出了这手三带二，你这手能不能压住？</div>
+
+  <div class="felt">
+    <div class="felt-label">桌上 · <b>下家</b>出的</div>
+    <div class="cards">
+      <div class="pcard black"><div class="r">7</div><div class="s">♠</div><div class="big">♠</div></div>
+      <div class="pcard red"><div class="r">7</div><div class="s">♥</div><div class="big">♥</div></div>
+      <div class="pcard red"><div class="r">7</div><div class="s">♦</div><div class="big">♦</div></div>
+      <div class="pcard black"><div class="r">5</div><div class="s">♣</div><div class="big">♣</div></div>
+      <div class="pcard red"><div class="r">5</div><div class="s">♦</div><div class="big">♦</div></div>
+    </div>
+  </div>
+  <div class="felt">
+    <div class="felt-label">你想出的</div>
+    <div class="cards">
+      <div class="pcard black"><div class="r">8</div><div class="s">♣</div><div class="big">♣</div></div>
+      <div class="pcard red"><div class="r">8</div><div class="s">♥</div><div class="big">♥</div></div>
+      <div class="pcard black"><div class="r">8</div><div class="s">♠</div><div class="big">♠</div></div>
+      <div class="pcard red"><div class="r">3</div><div class="s">♥</div><div class="big">♥</div><span class="badge wild">配</span></div>
+      <div class="pcard red"><div class="r">3</div><div class="s">♦</div><div class="big">♦</div><span class="badge level">级</span></div>
+    </div>
+  </div>
+
+  <div class="options">
+    <button class="opt right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>能压</button>
+    <button class="opt dim">压不住</button>
+  </div>
+
+  <div class="feedback">
+    <div class="feedback-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>答对了</div>
+    <p>都是三带二，只比三张的点数：8 比 7 大，所以能压。带的对子是什么都不影响。</p>
+  </div>
+</main>
+
+<div class="bottom-cta"><button class="btn btn-primary">下一题</button></div>
+</body>
+</html>
