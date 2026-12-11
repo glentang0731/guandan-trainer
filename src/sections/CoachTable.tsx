@@ -436,7 +436,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
             你的手牌（{hand.length} 张）{round.self ? ` · 这一圈你${round.self.play ? `出了 ${describePattern(round.self.play.pattern)}` : '过了'}` : ''}
             {myTurn && <b className="ml-1 text-yellow-300">轮到你了</b>}
           </p>
-          <CardTable cards={hand} level={level as GameLevel} onCardClick={toggle} selectedIndices={selectedIndices} size="sm" layout="fan" />
+          <CardTable cards={hand} level={level as GameLevel} onCardClick={toggle} selectedIndices={selectedIndices} size="sm" />
 
           {message && (
             <p
