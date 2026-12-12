@@ -43,9 +43,10 @@ describe('口诀目录', () => {
     }
   });
 
-  it('牌型说法与规则基线一致：顺子是五张，小王不是最小的牌', () => {
+  it('审查找到的说法不再出现：把经验写成禁令、无条件的“走不掉/拦不住/收不回”、错的牌型张数', () => {
     const texts = SAYINGS.map(allText).join('\n');
-    expect(texts).not.toMatch(/三张以上的牌|连续的三张/);
-    expect(texts).not.toMatch(/小王（最小/);
+    for (const banned of ['不能出单张', '不能出对子', '也走不掉', '也拦不住', '收不回来', '能把出牌权收回来', '得拆牌才接得上', '剩 2 张同理', '三张以上', '最小的牌', '没人管时']) {
+      expect(texts, banned).not.toContain(banned);
+    }
   });
 });

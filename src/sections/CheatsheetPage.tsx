@@ -47,7 +47,7 @@ export function CheatsheetPage() {
         onToggle={() => toggle('sayings')}
       >
         <div className="space-y-3">
-          <p className="text-xs leading-relaxed text-muted-foreground">{SAYINGS_INTRO}口诀各地说法不一样，朋友说的和这里不同很正常。</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">口诀各地说法不一样，朋友说的和这里不同很正常。{SAYINGS_INTRO}</p>
           {(Object.keys(SAYING_GROUP_NAMES) as SayingGroup[]).map((group) => (
             <div key={group} className="space-y-2">
               <h4 className="text-sm font-bold text-foreground">{SAYING_GROUP_NAMES[group]}</h4>

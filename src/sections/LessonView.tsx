@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { AppButton, AppCard, Chip, Felt } from '@/components/app';
 import { CardView } from '@/components/CardView';
@@ -19,16 +19,28 @@ function verdict(example: LessonExample, prefix: string): string {
 export function LessonView({ lessonId, onDone }: { lessonId: LessonId; onDone: () => void }) {
   const lesson = getLesson(lessonId);
   const [pageIndex, setPageIndex] = useState(0);
+  const top = useRef<HTMLDivElement>(null);
+  const pageTitle = useRef<HTMLHeadingElement>(null);
+  const turned = useRef(false);
+  useEffect(() => {
+    if (!turned.current) return;
+    top.current?.scrollIntoView({ block: 'start' });
+    pageTitle.current?.focus({ preventScroll: true });
+  }, [pageIndex]);
+  const turnTo = (index: number) => {
+    turned.current = true;
+    setPageIndex(index);
+  };
   const page = lesson.pages[pageIndex];
   const last = pageIndex === lesson.pages.length - 1;
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
+      <div ref={top} className="flex scroll-mt-4 items-center gap-2">
         <Chip tone="primary"><BookOpen className="mr-1 inline h-3.5 w-3.5" />短课</Chip>
         <h2 className="text-title text-foreground">{lesson.title}</h2>
       </div>
       <AppCard>
-        <h3 className="font-bold text-foreground">{page.title}</h3>
+        <h3 ref={pageTitle} tabIndex={-1} className="font-bold text-foreground outline-none">{page.title}</h3>
         <ul className="mt-3 space-y-2 text-sm leading-relaxed text-foreground/90">
           {page.points.map((point) => (
             <li key={point} className="flex gap-2">
@@ -68,9 +80,9 @@ export function LessonView({ lessonId, onDone }: { lessonId: LessonId; onDone: (
       )}
       <div className="flex gap-2">
         {pageIndex > 0 && (
-          <AppButton variant="secondary" className="flex-1" onClick={() => setPageIndex(pageIndex - 1)}>上一页</AppButton>
+          <AppButton variant="secondary" className="flex-1" onClick={() => turnTo(pageIndex - 1)}>上一页</AppButton>
         )}
-        <AppButton className="flex-1" onClick={() => (last ? onDone() : setPageIndex(pageIndex + 1))}>
+        <AppButton className="flex-1" onClick={() => (last ? onDone() : turnTo(pageIndex + 1))}>
           {last ? '学完了，继续' : '下一页'}
         </AppButton>
       </div>
