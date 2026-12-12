@@ -53,16 +53,27 @@ describe('口诀短课', () => {
     }
   });
 
-  it('只展示的示例：说“两手出完”的，用最少手数求解器核对正好两手', () => {
-    const hands: Record<string, number> = {
-      '剩 7 张：一手顺子加一对，两手出完': 2,
-      '剩 9 张：一个炸弹加一手三带二': 2,
+  it('只展示的示例：用最少手数求解器核对正好分成说明里的那两手', () => {
+    const hands: Record<string, string[]> = {
+      '剩 7 张：一手顺子加一对，两手出完': ['pair', 'straight'],
+      '剩 9 张：一个炸弹加一手三带二': ['bomb', 'tripleWithPair'],
     };
     const shown = sayingLessons.flatMap((lesson) => lesson.pages.flatMap((page) => page.examples.filter((example) => example.expect === null)));
     expect(shown.map((example) => example.caption).sort()).toEqual(Object.keys(hands).sort());
     shown.forEach((example, index) => {
-      expect(solveHand(exampleCards(example, `shown-${index}`), example.level).plays.length, example.caption).toBe(hands[example.caption]);
+      const types = solveHand(exampleCards(example, `shown-${index}`), example.level).plays.map((play) => play.pattern.type).sort();
+      expect(types, example.caption).toEqual(hands[example.caption]);
     });
+  });
+
+  it('口诀短课的要点和示例说明也不写“最优”“保证”，“最少手数”只用在“一种最少手数的分法”里', () => {
+    for (const lesson of sayingLessons) {
+      const texts = [lesson.title, ...lesson.pages.flatMap((page) => [page.title, ...page.points, ...page.examples.map((example) => example.caption)])];
+      for (const text of texts) {
+        for (const banned of ['最优', '保证', '必胜', '正确打法']) expect(text, banned).not.toContain(banned);
+        expect(text.replaceAll('一种最少手数的分法', ''), text).not.toContain('最少手数');
+      }
+    }
   });
 
   it('只有口诀短课的页面带口诀', () => {
