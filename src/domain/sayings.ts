@@ -1,0 +1,145 @@
+/**
+ * 掼蛋口诀：老牌友总结的经验，不是规则。文案以 docs/阶段7-口诀训练-设计与计划.md 第 4 节为准，改措辞先问 Glen。
+ * 名词：夯 = 三带二，枪 = 炸弹，鬼 = 大小王，对家 = 队友。
+ */
+
+export type SayingId =
+  | 'bomb5not4' | 'lead5pair' | 'six' | 'lead78' | 'bomb7not8' | 'lead9single10pair'
+  | 'unclearPair' | 'jokerSingle' | 'smallSingles' | 'firstStraight'
+  | 'partner' | 'lastOneTwo';
+
+export type SayingGroup = 'count' | 'lead' | 'team';
+
+export interface Saying {
+  id: SayingId;
+  name: string;
+  aliases: string[];
+  group: SayingGroup;
+  meaning: string;
+  why: string;
+  except: string;
+}
+
+export const SAYING_GROUP_NAMES: Record<SayingGroup, string> = {
+  count: '看对手剩几张',
+  lead: '轮到你领出',
+  team: '配合与防守',
+};
+
+export const SAYINGS_INTRO = '口诀是老牌友总结的经验，大多数时候照做不吃亏；但它不是规则，也不是每次都对。';
+
+/** 顺序就是短课和速查表的显示顺序。 */
+export const SAYINGS: readonly Saying[] = [
+  {
+    id: 'bomb5not4',
+    name: '炸五不炸四',
+    aliases: ['枪不打四'],
+    group: 'count',
+    meaning: '对手出完这手只剩 5 张，你要拦住他，压不住就用炸弹；他只剩 4 张时，别用炸弹压。',
+    why: '5 张常常一手就能出完（顺子、三带二、同花顺、五张炸弹）。4 张可能正好是一个炸弹：你炸完再出牌，他用炸弹压上来就出完了，你的炸弹白用。',
+    except: '炸完你自己再出一手就能出完时，剩 4 张也照炸；记牌看得出他剩的是散牌时，不必急着炸。',
+  },
+  {
+    id: 'lead5pair',
+    name: '逢五出二',
+    aliases: [],
+    group: 'count',
+    meaning: '对手只剩 5 张、轮到你领出时，出对子。',
+    why: '5 张如果是一手顺子或三带二，他接不了对子，只能拆牌或用炸弹；你出顺子、三带二，他有更大的就一手出完。',
+    except: '手里的对子只能靠拆炸弹凑时不用硬出；队友只剩一两张时，先送队友。',
+  },
+  {
+    id: 'six',
+    name: '逢六出三',
+    aliases: ['六必治'],
+    group: 'count',
+    meaning: '对手只剩 6 张：轮到你领出，出三张或三带二；他出牌而你压得住，就压住他。',
+    why: '6 张常见是“炸弹加一对”“三带二加一张单”、钢板或连对。你出对子、单张，可能正好让他把零牌顺掉，只剩一手；三张他多半接不了。',
+    except: '记牌看得出他是散牌，可以放一放；没有现成的三张，不用拆炸弹去凑。',
+  },
+  {
+    id: 'lead78',
+    name: '七张八张正常出夯',
+    aliases: [],
+    group: 'count',
+    meaning: '对手剩 7、8 张时，你照常出三带二、顺子就行，不用像他剩 5、6 张时那样特意改牌型。',
+    why: '7、8 张一般还要两三手才出得完，你出一手五张的牌，他就算接上也走不掉。',
+    except: '你这手太小、他一接就只剩最后一手时，换大一点的出。',
+  },
+  {
+    id: 'bomb7not8',
+    name: '打七不打八',
+    aliases: ['炸七不炸八'],
+    group: 'count',
+    meaning: '对手出完这手剩 7 张，可以用炸弹拦；剩 8 张，先不急着炸。',
+    why: '7 张多半是两手牌，放他再出一手就只剩最后一手。8 张常要三手，也可能是两个炸弹，这时炸了也拦不住，炸弹留到下一轮更有用。',
+    except: '炸完你自己很快能出完就炸；队友在你后面还能管时，可以先看队友。',
+  },
+  {
+    id: 'lead9single10pair',
+    name: '九张打一张，十张打两张',
+    aliases: [],
+    group: 'count',
+    meaning: '对手剩 9 张、轮到你领出，出单张；剩 10 张，出对子。',
+    why: '9 张常见是“一个炸弹加一手五张的牌”，10 张常见是两手五张的牌。这时出三带二、顺子，容易让他顺走一手；出单张、对子，他得拆牌才接得上。',
+    except: '你自己再出一两手就能出完时，按自己的牌走。',
+  },
+  {
+    id: 'unclearPair',
+    name: '情况不明，对子先行',
+    aliases: [],
+    group: 'lead',
+    meaning: '刚开局、还看不出各家牌路时，领出先出对子。',
+    why: '对子几乎家家都有：队友容易接上，你也能从谁接、谁不要里看出各家的牌路，相对稳妥。',
+    except: '手里有明显该先走的牌（比如两张以上小单张）就先走那些。“有鬼打一张，没鬼打一夯”是另一种开局说法，两条说得不一样，都只是经验。',
+  },
+  {
+    id: 'jokerSingle',
+    name: '有鬼打一张，没鬼打一夯',
+    aliases: ['有王打一张，无王打一夯'],
+    group: 'lead',
+    meaning: '开局领出时，手里有王就先出小单张；没有王就先出三带二。',
+    why: '出单张，别人会用大单张压；你有王，能把出牌权收回来。没有王收不回来，就走三带二，一手带走五张小牌。',
+    except: '只有小王而大王还没出时，不一定收得回；没有现成的三带二，不用硬拆。',
+  },
+  {
+    id: 'smallSingles',
+    name: '两个小单张，不打不健康',
+    aliases: [],
+    group: 'lead',
+    meaning: '手里有两张以上小单张时，拿到出牌权先把小单张出掉。',
+    why: '小单张最难走，留到最后会卡在手里；出牌权在自己手上时是走掉它们的机会。',
+    except: '对手只剩 1 张时不能出单张（见“报单不出单”）。这里的小单张按一种最少手数的分法算，换一种分法可能不一样。',
+  },
+  {
+    id: 'firstStraight',
+    name: '枪打头一顺，轻易不主顺',
+    aliases: [],
+    group: 'lead',
+    meaning: '对手出的第一手顺子，你这边没有更大的顺子压时，用炸弹压；自己没把握收回出牌权时，不先出顺子。',
+    why: '顺子一手走 5 张。对手先出小顺子，往往后面还有顺子要接着走，早点打断比让他连走两手划算。自己先出顺子，对手有更大的顺子就顺势走牌。',
+    except: '上家出的顺子，队友在你后面还有机会管，可以先看队友。也有“顺子、钢板这种长牌早点出”的说法，两种说法相反，看手里有没有牌收回来。',
+  },
+  {
+    id: 'partner',
+    name: '对家的牌不压、不炸',
+    aliases: [],
+    group: 'team',
+    meaning: '队友出的牌没人管时，你过，让他接着出。',
+    why: '出牌权已经在你们这边，你压上去只是从自己人手里抢，还多花一手大牌。',
+    except: '你压上去正好能出完；或者下家快出完、需要你出大牌挡一下时。',
+  },
+  {
+    id: 'lastOneTwo',
+    name: '报单不出单，报双不出对',
+    aliases: [],
+    group: 'team',
+    meaning: '对手只剩 1 张时别出单张，只剩 2 张时别出对子。',
+    why: '他剩 1 张，你出单张，他只要比你大就出完了；剩 2 张同理。',
+    except: '手里只能出单张（或对子）时，出最大的那一手顶住。',
+  },
+];
+
+export function getSaying(id: SayingId): Saying {
+  return SAYINGS.find((saying) => saying.id === id)!;
+}

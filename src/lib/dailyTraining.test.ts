@@ -58,7 +58,7 @@ describe('每日训练排课', () => {
     expect(session.items.filter(({ item }) => item.type === 'randomArrange')).toHaveLength(1);
   });
 
-  it('学完原来 6 节课的人：下一节课是“进贡、还贡、抗贡”，学完才出进贡还贡题；两节整局课都学完，热身里两类整局题都会出', () => {
+  it('学完原来 6 节课的人：下一节课是“进贡、还贡、抗贡”，学完才出进贡还贡题；两节整局课都学完，热身里两类整局题都会出，接着排口诀课', () => {
     const six = { ...defaultTrainingData(), sessionCount: 3, lessonsDone: ['power', 'basic', 'sequence', 'bombs', 'follow', 'wild'] } as TrainingData;
     const kindsOf = (data: TrainingData) => new Set(data.session!.items.flatMap(({ item }) => (item.type === 'quiz' ? [item.kind] : [])));
     const first = plan(six, 5);
@@ -66,7 +66,7 @@ describe('每日训练排课', () => {
     expect(kindsOf(first).has('tribute')).toBe(true);
     expect(kindsOf(first).has('upgrade')).toBe(false);
     const both = plan({ ...six, lessonsDone: [...six.lessonsDone, 'tribute', 'upgrade'] }, 6);
-    expect(both.session!.items.some(({ item }) => item.type === 'lesson')).toBe(false);
+    expect(both.session!.items.filter(({ item }) => item.type === 'lesson').map(({ item }) => item)).toEqual([{ type: 'lesson', lessonId: 'sayCount' }]);
     expect(kindsOf(both).has('tribute') && kindsOf(both).has('upgrade')).toBe(true);
     expect(unlockedKinds(['power'])).not.toContain('tribute');
   });

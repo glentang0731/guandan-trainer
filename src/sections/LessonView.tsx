@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { AppButton, AppCard, Chip, Felt } from '@/components/app';
 import { CardView } from '@/components/CardView';
+import { SayingCard } from '@/components/SayingCard';
 import { classifyHand, getPreferredPattern } from '@/domain/guandanRules';
 import { describePattern } from '@/domain/quiz';
+import { getSaying } from '@/domain/sayings';
 import { exampleCards, getLesson } from '@/data/lessons';
 import type { LessonExample, LessonId } from '@/data/lessons';
 
@@ -36,6 +38,11 @@ export function LessonView({ lessonId, onDone }: { lessonId: LessonId; onDone: (
           ))}
         </ul>
       </AppCard>
+      {page.sayings && page.sayings.length > 0 && (
+        <div className="space-y-2">
+          {page.sayings.map((id) => <SayingCard key={id} saying={getSaying(id)} />)}
+        </div>
+      )}
       {page.examples.length > 0 && (
         <div className="space-y-3">
           {page.examples.map((example, index) => {
