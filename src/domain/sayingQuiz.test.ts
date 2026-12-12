@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { applyGameAction, PARTNER, TURN_ORDER } from './guandanGame';
 import { classifyHand } from './guandanRules';
+import { solveHand } from './handSolver';
 import { generateQuiz, quizSignature } from './quiz';
 import { generateSayingQuiz, SAYING_BRANCHES } from './sayingQuiz';
 import type { SayingBranch, SayingQuiz } from './sayingQuiz';
@@ -60,9 +62,9 @@ function ruleFor(state: GameState): Rule {
   if (last.player === 'teammate') return 'pass';
   const partner = last.player === 'enemy1' ? 'enemy2' : 'enemy1';
   const taker = state.players[last.player].isOut ? partner : last.player;
-  if (last.pattern?.type === 'straight') return 'stop';
-  const rule = FOLLOW_BY_COUNT[state.players[taker].cardCount];
+  const rule = last.pattern?.type === 'straight' ? 'stop' : FOLLOW_BY_COUNT[state.players[taker].cardCount];
   expect(rule).toBeTruthy();
+  if (rule === 'stop') expect(last.player, '要拦的题：队友已经在你前面过了，不会在你后面再管').toBe('enemy1');
   return rule;
 }
 
@@ -83,9 +85,11 @@ function checkCommon(quiz: SayingQuiz): void {
   expect(new Set(quiz.options).size).toBe(quiz.options.length);
   expect(quiz.correctIndex).toBeGreaterThanOrEqual(0);
   expect(quiz.prompt).toMatch(/按口诀|按这条口诀/);
-  for (const banned of ['应该', '正确打法', '最优', '必胜']) {
+  for (const banned of ['应该', '正确打法', '最优', '必胜', '保证']) {
     expect(quiz.prompt + quiz.explanation, banned).not.toContain(banned);
   }
+  expect(quiz.prompt, '最少手数').not.toContain('最少手数');
+  expect(quiz.explanation.replaceAll('一种最少手数的分法', ''), '最少手数').not.toContain('最少手数');
   expect(quiz.explanation).toContain('别照搬');
 }
 
@@ -94,9 +98,27 @@ function checkState(quiz: SayingQuiz): Rule {
   const ids = allCardIds(state);
   expect(new Set(ids).size, '实体牌不重复').toBe(ids.length);
   for (const player of Object.values(state.players)) expect(player.cardCount).toBe(player.cards.length);
+  const last = state.table.lastHand;
+  if (last) {
+    const after = TURN_ORDER.slice(TURN_ORDER.indexOf(last.player) + 1).filter((seat) => !state.players[seat].isOut);
+    const tail = state.history.slice(state.history.map((entry) => entry.action).lastIndexOf('play') + 1);
+    expect(tail, '出牌那家之后、轮到你之前的人都过了').toEqual(after.map((seat) => ({ player: seat, action: 'pass' })));
+    expect(state.table.passCount).toBe(after.length);
+    const taker = state.players[last.player].isOut ? PARTNER[last.player] : last.player;
+    let replay = applyGameAction(state, 'self', { type: 'pass' });
+    expect(replay.valid).toBe(true);
+    for (let step = 0; step < 3 && replay.state.table.lastHand; step += 1) {
+      replay = applyGameAction(replay.state, replay.state.table.currentPlayer, { type: 'pass' });
+      expect(replay.valid).toBe(true);
+    }
+    expect(replay.state.table.lastHand, '你过以后，其余的人过完一圈就清桌').toBeNull();
+    expect(replay.state.table.currentPlayer).toBe(taker);
+  }
   const scenes = matchSayings(state, 'self');
   expect(scenes.map((scene) => scene.id), quiz.prompt).toEqual([quiz.saying]);
-  return ruleFor(state);
+  const rule = ruleFor(state);
+  if (rule === 'stop' && !state.players.teammate.isOut) expect(quiz.prompt).toContain('队友已经过了');
+  return rule;
 }
 
 describe('口诀题（每档 1000 道）', () => {
@@ -176,8 +198,22 @@ function checkChallenge(quiz: SayingQuiz, branches: Set<SayingBranch>): void {
     expect(play.cards.length).toBeLessThan(hand.length);
     expect(classifyHand(play.cards, level, play.pattern.wildAssignments).patterns.some((pattern) => pattern.type === play.pattern.type)).toBe(true);
   }
+  plays.forEach((play, index) => {
+    if (play?.pattern.type === 'tripleWithPair') expect(quiz.options[index]).toMatch(/^三带二（三张 \S+ 带一对 \S+）/);
+    if (play && play.pattern.wildAssignments.some((item) => !item.natural)) expect(quiz.options[index]).toContain('逢人配当作');
+  });
   const types = plays.filter((play) => play).map((play) => play!.pattern.type);
   expect(new Set(types).size).toBe(types.length);
+  if (!state.table.lastHand) {
+    const plan = solveHand(hand, level).plays;
+    const bombIds = new Set(plan.filter((play) => BOMB_TYPES.includes(play.pattern.type)).flatMap((play) => play.cards.map((card) => card.id)));
+    for (const play of plays) expect(play!.cards.some((card) => bombIds.has(card.id)), `${quiz.prompt} 选项拆了炸弹`).toBe(false);
+    if (rule === 'leadSmall') {
+      const answer = plays[quiz.correctIndex]!;
+      const plannedSingles = plan.filter((play) => play.pattern.type === 'single').map((play) => play.cards[0].id);
+      expect(plannedSingles, '小单张要是分法里的单张').toContain(answer.cards[0].id);
+    }
+  }
   const matches = plays.map((play) => {
     const type = play?.pattern.type;
     switch (rule) {

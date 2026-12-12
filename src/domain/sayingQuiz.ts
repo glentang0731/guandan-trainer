@@ -3,15 +3,16 @@ import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 import { createDeck, isWildCard, RULESET_ID, STANDARD_RANKS } from './guandanRules';
 import type { PatternType, StandardRank } from './guandanRules';
+import { TURN_ORDER } from './guandanGame';
 import { generatePlays } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { createRng, pickOne, randomInt, randomLevel, shuffle } from './random';
 import type { Rng } from './random';
 import type { ChoiceQuiz, QuizTier } from './quiz';
-import { describePattern } from './quiz';
-import { adviceText, followsSaying, getSaying, matchSayings, sceneText, smallSingleCount } from './sayings';
+import { describePattern, describeWild } from './quiz';
+import { adviceText, followsSaying, getSaying, isSmallSingle, matchSayings, sceneText, smallSingleCount } from './sayings';
 import type { SayingAdvice, SayingId, SayingScene } from './sayings';
-import { isBombLike } from './tableAI';
+import { isBombLike, planHand } from './tableAI';
 
 /**
  * 口诀题：只问“认不认得出场景、记不记得口诀怎么说”，不判这手牌打得好不好。
@@ -53,7 +54,7 @@ const BRANCHES: Record<SayingBranch, BranchSpec> = {
   lead9: { saying: 'lead9single10pair', advice: { kind: 'lead', types: ['single'] }, count: 9 },
   lead10: { saying: 'lead9single10pair', advice: { kind: 'lead', types: ['pair'] }, count: 10 },
   unclearPair: { saying: 'unclearPair', advice: { kind: 'lead', types: ['pair'] } },
-  'jokerSingle-joker': { saying: 'jokerSingle', advice: { kind: 'lead', types: ['single'] } },
+  'jokerSingle-joker': { saying: 'jokerSingle', advice: { kind: 'lead', types: ['single'], smallOnly: true } },
   'jokerSingle-none': { saying: 'jokerSingle', advice: { kind: 'lead', types: ['tripleWithPair'] } },
   smallSingles: { saying: 'smallSingles', advice: { kind: 'lead', types: ['single'], smallOnly: true } },
   firstStraight: { saying: 'firstStraight', advice: { kind: 'stop' }, follow: true },
@@ -183,7 +184,8 @@ function buildScene(rng: Rng, branch: SayingBranch): Built | null {
     counts.enemy1 = 7 + randomInt(rng, 12);
     counts.enemy2 = pickOne(rng, OTHER_COUNTS);
   } else if (spec.follow) {
-    player = pickOne(rng, ENEMIES);
+    // “拦住他”的题只让下家出牌：队友已经过了，不会出现“队友在你后面还能管”的例外。
+    player = spec.advice.kind === 'stop' ? 'enemy1' : pickOne(rng, ENEMIES);
     const other = player === 'enemy1' ? 'enemy2' : 'enemy1';
     const count = spec.count ?? pickOne(rng, [3, 9, 10, 11, 12, 13, 14, 15]);
     if (rng() < 0.2) {
@@ -210,6 +212,7 @@ function buildScene(rng: Rng, branch: SayingBranch): Built | null {
   const history: GameState['history'] = [{ player: 'self', action: 'play', cards: earlier, pattern: generatePlays(earlier, level)[0]?.pattern }];
 
   let lastHand: GameState['table']['lastHand'] = null;
+  let passCount = 0;
   if (spec.follow) {
     const type: PatternType = branch === 'firstStraight' ? 'straight' : pickOne(rng, ['single', 'pair', 'pair', 'triple', 'tripleWithPair'] as PatternType[]);
     const candidates = generatePlays(pool, level).filter((play) => play.pattern.type === type);
@@ -217,6 +220,11 @@ function buildScene(rng: Rng, branch: SayingBranch): Built | null {
     const table = candidates[candidates.length - 1 - randomInt(rng, Math.min(3, candidates.length))];
     lastHand = { cards: table.cards, player, type: table.pattern.type, pattern: table.pattern };
     history.push({ player, action: 'play', cards: table.cards, pattern: table.pattern });
+    for (const seat of TURN_ORDER.slice(TURN_ORDER.indexOf(player) + 1)) {
+      if (hands[seat].length === 0) continue;
+      history.push({ player: seat, action: 'pass' });
+      passCount += 1;
+    }
   }
 
   const players = Object.fromEntries((Object.keys(hands) as PlayerPosition[]).map((position) => [position, {
@@ -236,7 +244,7 @@ function buildScene(rng: Rng, branch: SayingBranch): Built | null {
       lastHand,
       lastValidPlayer: lastHand ? player : 'self',
       roundStarter: lastHand ? player : 'self',
-      passCount: 0,
+      passCount,
       level,
     },
     history,
@@ -259,11 +267,22 @@ function countsLine(state: GameState): string {
 
 function situation(state: GameState, scene: SayingScene): string {
   if (state.table.lastHand) {
-    const partnerNote = scene.id === 'partner' ? `。下家${remaining(state.players.enemy1.cardCount)}` : '';
-    return `${sceneText(state, scene)}${partnerNote}`;
+    const teammatePassed = scene.id !== 'partner' && state.history.some((entry) => entry.player === 'teammate' && entry.action === 'pass');
+    const note = scene.id === 'partner' ? `。下家${remaining(state.players.enemy1.cardCount)}` : teammatePassed ? '。队友已经过了' : '';
+    return `${sceneText(state, scene)}${note}`;
   }
   const small = scene.id === 'smallSingles' ? `，你手里有 ${smallSingleCount(state.players.self.cards, state.table.level)} 张小单张` : '';
   return `${countsLine(state)}。轮到你领出${small}`;
+}
+
+/** 挑战档选项：三带二写明带哪一对，用了逢人配的写明当作哪张。 */
+function optionLabel(play: Play): string {
+  const { pattern } = play;
+  const wild = describeWild(pattern);
+  if (pattern.type !== 'tripleWithPair') return `${describePattern(pattern)}${wild}`;
+  const asRank = new Map(pattern.wildAssignments.map((item) => [item.cardId, item.asRank as string]));
+  const pairRank = play.cards.map((card) => asRank.get(card.id ?? '') ?? card.rank).find((rank) => rank !== pattern.mainRank);
+  return `三带二（三张 ${pattern.mainRank} 带一对 ${pairRank}）${wild}`;
 }
 
 function sceneQuiz(rng: Rng, seed: number, tier: 2 | 3, branch: SayingBranch): SayingQuiz | null {
@@ -287,15 +306,21 @@ function sceneQuiz(rng: Rng, seed: number, tier: 2 | 3, branch: SayingBranch): S
   if (spec.follow) {
     const bomb = generatePlays(hand, level, state.table.lastHand!.pattern).filter((play) => isBombLike(play.pattern))[0];
     const plays: (Play | null)[] = [null, bomb];
-    const options = [PASS_OPTION, `用 ${describePattern(bomb.pattern)} 压`];
+    const options = [PASS_OPTION, `用 ${optionLabel(bomb)} 压`];
     const correct = plays.findIndex((play) => followsSaying(scene, play ?? undefined, hand.length, level) === true);
     return { ...base, mode: 'choice', prompt: `${situation(state, scene)}。按口诀，过还是用炸弹压？`, groups, options, correctIndex: correct, optionPlays: plays, explanation: explain(spec.saying, lead) };
   }
 
   const avoid = scene.advice.kind === 'avoid';
-  const all = generatePlays(hand, level).filter((play) => !isBombLike(play.pattern) && play.cards.length < hand.length);
+  const plan = planHand(hand, level);
+  const bombIds = new Set(plan.filter((play) => isBombLike(play.pattern)).flatMap((play) => play.cards.map((card) => card.id)));
+  const loose = hand.filter((card) => !bombIds.has(card.id));
+  const all = generatePlays(loose, level).filter((play) => !isBombLike(play.pattern) && play.cards.length < hand.length);
   const follows = (play: Play) => followsSaying(scene, play, hand.length, level) === true;
-  const targets = all.filter((play) => (avoid ? !follows(play) : follows(play)));
+  const smallSingleIds = new Set(plan.filter((play) => isSmallSingle(play, level)).flatMap((play) => play.cards.map((card) => card.id)));
+  const targets = scene.advice.kind === 'lead' && scene.advice.smallOnly
+    ? plan.filter((play) => smallSingleIds.has(play.cards[0].id))
+    : all.filter((play) => (avoid ? !follows(play) : follows(play)));
   if (targets.length === 0) return null;
   const target = pickOne(rng, targets);
   const usedTypes = new Set<PatternType>([target.pattern.type]);
@@ -309,13 +334,13 @@ function sceneQuiz(rng: Rng, seed: number, tier: 2 | 3, branch: SayingBranch): S
   }
   if (others.length < 3) return null;
   const plays = shuffle(rng, [target, ...others]);
-  const note = '口诀只管出哪种牌型；同一种牌型里出哪一手，看你自己的牌。';
+  const note = '口诀只管出哪种牌型；同一种牌型里出哪一手，看你自己的牌。几个选项都没拆你手里的炸弹。';
   return {
     ...base,
     mode: 'choice',
     prompt: `${situation(state, scene)}。按口诀，下面哪一手${avoid ? '先别出' : '该先出'}？`,
     groups,
-    options: plays.map((play) => describePattern(play.pattern)),
+    options: plays.map(optionLabel),
     correctIndex: plays.indexOf(target),
     optionPlays: plays,
     explanation: explain(spec.saying, lead, note),

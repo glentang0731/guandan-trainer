@@ -130,7 +130,7 @@ export function describePattern(pattern: HandPattern): string {
   return `${name} ${rankName(pattern.mainRank)}`;
 }
 
-function describeWild(pattern: HandPattern): string {
+export function describeWild(pattern: HandPattern): string {
   const substitutions = pattern.wildAssignments.filter((item) => !item.natural);
   if (substitutions.length === 0) return '';
   return `（逢人配当作 ${substitutions.map((item) => `${SUIT_SYMBOLS[item.asSuit]}${item.asRank}`).join('、')}）`;

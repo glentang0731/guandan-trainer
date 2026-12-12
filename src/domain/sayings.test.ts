@@ -195,8 +195,12 @@ describe('场景判定：轮到你领出', () => {
     const opening = matchSayings(table({ me: PLAIN(), counts: { enemy1: 27, enemy2: 27 }, opening: true }), 'self');
     expect(ids(opening)).toEqual(['jokerSingle', 'unclearPair']);
     expect(find(opening, 'jokerSingle')[0].advice).toEqual({ kind: 'lead', types: ['tripleWithPair'] });
-    const withJoker = matchSayings(table({ me: [...PLAIN(), ...cards('jk:joker')], counts: { enemy1: 27, enemy2: 27 }, opening: true }), 'self');
-    expect(find(withJoker, 'jokerSingle')[0].advice).toEqual({ kind: 'lead', types: ['single'] });
+    const withJoker = matchSayings(table({ me: [...PLAIN(), ...cards('jk:joker', '4:clubs')], counts: { enemy1: 27, enemy2: 27 }, opening: true }), 'self');
+    expect(find(withJoker, 'jokerSingle')[0].advice).toEqual({ kind: 'lead', types: ['single'], smallOnly: true });
+    expect(followsSaying(find(withJoker, 'jokerSingle')[0], play(cards('jk:joker'), 'single'), PLAIN().length + 2, '2')).toBe(false);
+    expect(followsSaying(find(withJoker, 'jokerSingle')[0], play(cards('4:clubs'), 'single'), PLAIN().length + 2, '2')).toBe(true);
+    const jokerNoSmall = matchSayings(table({ me: [...PLAIN(), ...cards('jk:joker')], counts: { enemy1: 27, enemy2: 27 }, opening: true }), 'self');
+    expect(ids(jokerNoSmall)).toEqual(['unclearPair']);
     expect(ids(matchSayings(table({ me: PLAIN(), counts: { enemy1: 27, enemy2: 11 }, opening: true }), 'self'))).toContain('unclearPair');
     expect(ids(matchSayings(table({ me: PLAIN(), counts: { enemy1: 27, enemy2: 10 }, opening: true }), 'self'))).not.toContain('unclearPair');
     expect(ids(matchSayings(table({ me: PLAIN(), counts: { enemy1: 27, enemy2: 27 } }), 'self'))).toEqual([]);
@@ -226,6 +230,14 @@ describe('场景判定：跟牌', () => {
     for (const count of [3, 9]) {
       expect(matchSayings(table({ me: WITH_BOMB(), counts: { enemy1: count }, last: { player: 'enemy1', play: pairA() } }), 'self')).toEqual([]);
     }
+  });
+
+  it('“炸完再一手出完”要试每一种实体炸法：红桃 Q 补梅花 4 成同花顺，剩下黑桃 4–7 加方块 3 正好是顺子', () => {
+    const me = cards('4:spades', '5:spades', '6:spades', '7:spades', '3:clubs', '5:clubs', '6:clubs', '7:clubs', '3:diamonds', 'Q:hearts');
+    const pair = play(cards('A:clubs', 'A:diamonds'), 'pair', 'Q');
+    expect(matchSayings(table({ me, counts: { enemy1: 4 }, last: { player: 'enemy1', play: pair }, level: 'Q' }), 'self')).toEqual([]);
+    const noFinish = cards('4:spades', '5:spades', '6:spades', '7:spades', '3:clubs', '5:clubs', '6:clubs', '9:clubs', '3:diamonds', 'Q:hearts');
+    expect(ids(matchSayings(table({ me: noFinish, counts: { enemy1: 4 }, last: { player: 'enemy1', play: pair }, level: 'Q' }), 'self'))).toEqual(['bomb5not4']);
   });
 
   it('逢六出三的跟牌一半：剩 6 张、压得住就要拦，普通牌能压也算', () => {
@@ -263,7 +275,7 @@ describe('场景判定：跟牌', () => {
     const state = table({ me: WITH_BOMB(), counts: { enemy1: 0, enemy2: 5 }, last: { player: 'enemy1', play: pairA() } });
     const scenes = matchSayings(state, 'self');
     expect(scenes).toEqual([{ id: 'bomb5not4', advice: { kind: 'stop' }, seats: ['enemy1'], count: 5, onlyBomb: true }]);
-    expect(sceneText(state, scenes[0])).toBe('下家出了 对子 A 后已出完，不压就由上家接风，他只剩 5 张，你只有炸弹压得住');
+    expect(sceneText(state, scenes[0])).toBe('下家出了 对子 A 后已出完，没人压就由上家接风，他只剩 5 张，你只有炸弹压得住');
     const bombOnly = cards('6:clubs', '6:diamonds', '6:spades', '6:hearts');
     expect(matchSayings(table({ me: bombOnly, counts: { enemy1: 5 }, last: { player: 'enemy1', play: pairA() } }), 'self')).toEqual([]);
   });

@@ -1,10 +1,11 @@
-import type { PatternType } from './guandanRules';
+import { canBeat, classifyHand, isWildCard, RULESET_CONFIG, STANDARD_RANKS, SUITS } from './guandanRules';
+import type { HandPattern, PatternType, StandardRank } from './guandanRules';
 import { PARTNER, TURN_ORDER } from './guandanGame';
 import { generatePlays } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { describePattern, typeLabel } from './quiz';
 import { DANGER_CARDS, isBombLike, planHand, threatOf } from './tableAI';
-import type { Card } from '@/types/guandan';
+import type { Card, GameLevel, Suit } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 
@@ -243,12 +244,84 @@ function leadScenes(state: GameState, me: PlayerPosition, hand: Card[], plan: Pl
   if (isOpening(state, me, opponents)) {
     if (ready.has('pair')) scenes.push({ id: 'unclearPair', advice: { kind: 'lead', types: ['pair'] }, seats: [] });
     if (hand.some((card) => card.rank === 'JK' || card.rank === 'jk')) {
-      scenes.push({ id: 'jokerSingle', advice: { kind: 'lead', types: ['single'] }, seats: [] });
+      if (plan.some((play) => isSmallSingle(play, level))) {
+        scenes.push({ id: 'jokerSingle', advice: { kind: 'lead', types: ['single'], smallOnly: true }, seats: [] });
+      }
     } else if (ready.has('tripleWithPair')) {
       scenes.push({ id: 'jokerSingle', advice: { kind: 'lead', types: ['tripleWithPair'] }, seats: [] });
     }
   }
   return scenes;
+}
+
+function combinations<T>(items: T[], size: number): T[][] {
+  if (size === 0) return [[]];
+  if (items.length < size) return [];
+  const [first, ...rest] = items;
+  return [...combinations(rest, size - 1).map((combo) => [first, ...combo]), ...combinations(rest, size)];
+}
+
+const FIVE_WINDOWS: StandardRank[][] = [
+  ['A', '2', '3', '4', '5'],
+  ...STANDARD_RANKS.slice(0, STANDARD_RANKS.length - 4).map((_, start) => STANDARD_RANKS.slice(start, start + 5) as StandardRank[]),
+];
+
+/**
+ * 手里每一种炸弹类的实体组合（generatePlays 同牌力只给一种，这里不去重）：
+ * 用哪几张同点数的牌、逢人配补哪个位置，都会影响剩下的牌能不能一手出完。
+ */
+function bombVariants(hand: Card[], level: string): Play[] {
+  const wilds = hand.filter((card) => isWildCard(card, level));
+  const naturals = hand.filter((card) => card.suit !== null && !isWildCard(card, level));
+  const plays: Play[] = [];
+  const attempt = (natural: Card[], needs: { asRank: StandardRank; asSuit: Suit }[]) => {
+    const used = wilds.slice(0, needs.length);
+    const declarations = used.map((card, index) => ({
+      cardId: card.id ?? '',
+      asRank: needs[index].asRank as GameLevel,
+      asSuit: needs[index].asSuit,
+      natural: needs[index].asRank === card.rank && needs[index].asSuit === card.suit,
+    }));
+    const cards = [...natural, ...used];
+    const pattern = classifyHand(cards, level, declarations.length > 0 ? declarations : undefined).patterns.find(isBombLike);
+    if (pattern) plays.push({ cards, pattern });
+  };
+  for (const rank of STANDARD_RANKS) {
+    const same = naturals.filter((card) => card.rank === rank);
+    for (let wild = 0; wild <= wilds.length; wild += 1) {
+      for (let size = Math.max(0, RULESET_CONFIG.minBombSize - wild); size <= Math.min(same.length, RULESET_CONFIG.maxBombSize - wild); size += 1) {
+        for (const natural of combinations(same, size)) attempt(natural, Array.from({ length: wild }, () => ({ asRank: rank, asSuit: 'hearts' as Suit })));
+      }
+    }
+  }
+  for (const ranks of FIVE_WINDOWS) {
+    for (const suit of SUITS) {
+      const present = ranks.map((rank) => naturals.find((card) => card.suit === suit && card.rank === rank));
+      const missing = ranks.filter((_, index) => !present[index]);
+      if (missing.length > wilds.length) continue;
+      const presentRanks = ranks.filter((_, index) => present[index]);
+      for (let extra = 0; extra <= wilds.length - missing.length; extra += 1) {
+        for (const replaced of combinations(presentRanks, extra)) {
+          const natural = present.filter((card): card is Card => !!card && !replaced.includes(card.rank as StandardRank));
+          attempt(natural, [...missing, ...replaced].map((rank) => ({ asRank: rank, asSuit: suit })));
+        }
+      }
+    }
+  }
+  const big = hand.filter((card) => card.rank === 'JK');
+  const small = hand.filter((card) => card.rank === 'jk');
+  if (big.length === 2 && small.length === 2) attempt([...big, ...small], []);
+  return plays;
+}
+
+/** 有没有一种炸法压得住桌上的牌、炸完剩下的牌一手就能出完。 */
+function canBombThenFinish(hand: Card[], level: string, previous: HandPattern): boolean {
+  if (planHand(hand, level).length > 2) return false;
+  return bombVariants(hand, level).some((bomb) => {
+    if (!canBeat(bomb.pattern, previous, level)) return false;
+    const used = new Set(bomb.cards.map((card) => card.id));
+    return planHand(hand.filter((card) => !used.has(card.id)), level).length <= 1;
+  });
 }
 
 function followScenes(state: GameState, me: PlayerPosition, hand: Card[]): SayingScene[] {
@@ -272,10 +345,7 @@ function followScenes(state: GameState, me: PlayerPosition, hand: Card[]): Sayin
   const { count } = threat;
   const seats = [last.player];
   const scenes: SayingScene[] = [];
-  const bombThenFinish = () => bombs.some((bomb) => {
-    const used = new Set(bomb.cards.map((card) => card.id));
-    return planHand(hand.filter((card) => !used.has(card.id)), level).length <= 1;
-  });
+  const bombThenFinish = () => canBombThenFinish(hand, level, previous);
   if (count === 5) scenes.push({ id: 'bomb5not4', advice: { kind: 'stop' }, seats, count, onlyBomb });
   if (count === 4 && bombs.length > 0 && !bombThenFinish()) scenes.push({ id: 'bomb5not4', advice: { kind: 'holdBomb' }, seats, count, onlyBomb });
   if (count === 6) scenes.push({ id: 'six', advice: { kind: 'stop' }, seats, count, onlyBomb });
@@ -343,7 +413,7 @@ export function sceneText(state: GameState, scene: SayingScene): string {
   const bombOnly = scene.onlyBomb ? '，你只有炸弹压得住' : '';
   const first = scene.id === 'firstStraight' ? '（这一副对手出的第一手顺子）' : '';
   if (threat && threat.taker !== player) {
-    return `${POSITION_NAMES[player]}出了 ${played}${first || ' '}后已出完，不压就由${POSITION_NAMES[threat.taker]}接风，他${remaining(threat.count)}${bombOnly}`;
+    return `${POSITION_NAMES[player]}出了 ${played}${first || ' '}后已出完，没人压就由${POSITION_NAMES[threat.taker]}接风，他${remaining(threat.count)}${bombOnly}`;
   }
   return `${POSITION_NAMES[player]}出了 ${played}${first}，出完${remaining(threat?.count ?? 0)}${bombOnly}`;
 }
