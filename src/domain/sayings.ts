@@ -419,6 +419,30 @@ export function sceneText(state: GameState, scene: SayingScene): string {
   return `${POSITION_NAMES[player]}出了 ${played}${first}，出完${remaining(threat?.count ?? 0)}${bombOnly}`;
 }
 
+/** 牌桌提醒行用的短说法，如“下家剩 6 张”“队友出的牌”。 */
+export function sceneLabel(state: GameState, scene: SayingScene): string {
+  const both = scene.seats.length > 1 ? '都' : '';
+  switch (scene.id) {
+    case 'smallSingles': return `你有 ${smallSingleCount(state.players[state.table.currentPlayer].cards, state.table.level)} 张小单张`;
+    case 'unclearPair':
+    case 'jokerSingle': return '刚开局';
+    case 'partner': return '队友出的牌';
+    case 'firstStraight': return `${seatNames(scene.seats)}出了第一手顺子`;
+    default: break;
+  }
+  const last = state.table.lastHand;
+  if (!last || last.player === state.table.currentPlayer) return `${seatNames(scene.seats)}${both}剩 ${scene.count} 张`;
+  const threat = threatOf(state, last.player);
+  if (threat && threat.taker !== last.player) return `${POSITION_NAMES[last.player]}出完了，${POSITION_NAMES[threat.taker]}剩 ${scene.count} 张`;
+  return `${POSITION_NAMES[last.player]}出完剩 ${scene.count} 张`;
+}
+
+/** 教练建议的那一手（play 为空表示过）与哪些口诀说法不同；都一致或不对照时返回 null。 */
+export function differingNote(scenes: SayingScene[], play: Play | undefined, cardsBefore: number, level: string): string | null {
+  const names = [...new Set(scenes.filter((scene) => followsSaying(scene, play, cardsBefore, level) === false).map((scene) => `“${getSaying(scene.id).name}”`))];
+  return names.length > 0 ? `口诀${names.join('')}说法不同。两边都是建议，自己拿主意。` : null;
+}
+
 function remaining(count: number): string {
   return `${count <= DANGER_CARDS ? '只剩' : '还剩'} ${count} 张`;
 }

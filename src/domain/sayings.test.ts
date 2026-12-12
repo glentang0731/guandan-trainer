@@ -4,6 +4,7 @@ import type { PatternType } from './guandanRules';
 import type { Play } from './moveGenerator';
 import {
   adviceText,
+  differingNote,
   followsSaying,
   getSaying,
   matchSayings,
@@ -11,6 +12,7 @@ import {
   SAYING_GROUP_NAMES,
   SAYINGS,
   SAYINGS_INTRO,
+  sceneLabel,
   sceneText,
 } from './sayings';
 import type { SayingGroup, SayingScene } from './sayings';
@@ -330,6 +332,17 @@ describe('照没照口诀出、文字', () => {
     expect(followsSaying(scene({ kind: 'stop' }), bomb, 4, '2')).toBeNull();
   });
 
+  it('教练建议和口诀说法不同时的那句话：只列说法不同的口诀，同名只列一次；都一致或不对照时没有', () => {
+    const six: SayingScene = { id: 'six', advice: { kind: 'lead', types: ['triple', 'tripleWithPair'] }, seats: ['enemy1'], count: 6 };
+    const five: SayingScene = { id: 'lead5pair', advice: { kind: 'lead', types: ['pair'] }, seats: ['enemy2'], count: 5 };
+    expect(differingNote([six, five], pair, hand.length, '2')).toBe('口诀“逢六出三”说法不同。两边都是建议，自己拿主意。');
+    expect(differingNote([six, five], king, hand.length, '2')).toBe('口诀“逢六出三”“逢五出二”说法不同。两边都是建议，自己拿主意。');
+    expect(differingNote([six, { ...six, seats: ['enemy2'] }], king, hand.length, '2')).toBe('口诀“逢六出三”说法不同。两边都是建议，自己拿主意。');
+    expect(differingNote([six], triple, hand.length, '2')).toBeNull();
+    expect(differingNote([{ ...six, advice: { kind: 'free' } }], king, hand.length, '2')).toBeNull();
+    expect(differingNote([], king, hand.length, '2')).toBeNull();
+  });
+
   it('局面和建议的文字', () => {
     const lead = table({ me: PLAIN(), counts: { enemy1: 6 } });
     expect(sceneText(lead, matchSayings(lead, 'self')[0])).toBe('下家只剩 6 张，轮到你领出');
@@ -343,6 +356,13 @@ describe('照没照口诀出、文字', () => {
     expect(adviceText({ kind: 'lead', types: ['single'], smallOnly: true })).toBe('先出小单张');
     expect(adviceText({ kind: 'avoid', types: ['pair'] })).toBe('别出对子');
     expect(adviceText({ kind: 'holdBomb' })).toBe('别用炸弹压');
+    const label = (state: GameState) => matchSayings(state, 'self').map((item) => sceneLabel(state, item));
+    expect(label(table({ me: PLAIN(), counts: { enemy1: 6, enemy2: 6 } }))).toEqual(['下家和上家都剩 6 张']);
+    expect(label(singles)).toEqual(['你有 3 张小单张']);
+    expect(label(follow)).toEqual(['下家出完剩 4 张']);
+    expect(label(table({ me: WITH_BOMB(), counts: { enemy1: 0, enemy2: 5 }, last: { player: 'enemy1', play: pairA() } }))).toEqual(['下家出完了，上家剩 5 张']);
+    expect(label(table({ me: cards('K:clubs', 'K:diamonds', '4:clubs'), counts: {}, last: { player: 'teammate', play: play(cards('9:clubs', '9:diamonds'), 'pair') } }))).toEqual(['队友出的牌']);
+    expect(label(table({ me: PLAIN(), counts: { enemy1: 27, enemy2: 27 }, opening: true }))).toEqual(['刚开局', '刚开局']);
     expect(SAYING_DISPLAY_ORDER.length).toBe(12);
     expect(new Set(SAYING_DISPLAY_ORDER)).toEqual(new Set(ALL_IDS));
   });

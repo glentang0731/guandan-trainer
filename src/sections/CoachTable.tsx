@@ -10,6 +10,7 @@ import type { HandPattern } from '@/domain/guandanRules';
 import { playSignature } from '@/domain/moveGenerator';
 import type { Play } from '@/domain/moveGenerator';
 import { describePattern, typeLabel } from '@/domain/quiz';
+import { differingNote, matchSayings } from '@/domain/sayings';
 import { decideAction } from '@/domain/tableAI';
 import { explainIllegal, legalOptions, playChoices, replayDeal, reviewDeal } from '@/domain/tableCoach';
 import type { DecisionReview, ReviewStep } from '@/domain/tableCoach';
@@ -17,6 +18,7 @@ import { orderForPattern, sortByPower } from '@/lib/cardSort';
 import { lastQuizMark, playCount, TABLE_QUIZ_EVERY, tableQuestion } from '@/domain/memoryReplay';
 import { recordPracticeResult, recordTableResult, tierFor } from '@/lib/dailyTraining';
 import { ChoiceQuizView } from './QuizViews';
+import { SayingReviewBlock, SayingTips } from './SayingTableParts';
 import { loadTraining, saveTraining } from '@/lib/storage';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { GameLevel } from '@/types/guandan';
@@ -203,6 +205,12 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
     setQuizFrom(lastQuizMark(plays));
     saveTraining({ ...loadTraining(), tableQuiz: on });
   };
+  const [tipsOn, setTipsOn] = useState(() => loadTraining().sayingTips !== false);
+  const switchTips = (on: boolean) => {
+    setTipsOn(on);
+    saveTraining({ ...loadTraining(), sayingTips: on });
+  };
+  const sayingScenes = useMemo(() => (canAct && tipsOn ? matchSayings(state, 'self') : []), [canAct, tipsOn, state]);
 
   useEffect(() => {
     if (state.table.phase !== 'playing' || state.table.currentPlayer === 'self') return undefined;
@@ -255,12 +263,14 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
 
   const hint = () => {
     const decision = decideAction(state, 'self');
+    const differing = differingNote(sayingScenes, decision.play, state.players.self.cardCount, level);
+    const extra = differing ? ` ${differing}` : '';
     if (decision.play) {
       pick(decision.play);
-      setMessage({ tone: 'hint', text: `建议出 ${describePattern(decision.play.pattern)}${wildNote(decision.play.pattern, level)}（已帮你选好）。${decision.reason}` });
+      setMessage({ tone: 'hint', text: `教练建议：出 ${describePattern(decision.play.pattern)}${wildNote(decision.play.pattern, level)}（已帮你选好）。${decision.reason}${extra}` });
     } else {
       setSelected([]);
-      setMessage({ tone: 'hint', text: `建议：过。${decision.reason}` });
+      setMessage({ tone: 'hint', text: `教练建议：过。${decision.reason}${extra}` });
     }
   };
 
@@ -301,6 +311,13 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
           </button>
           <p className="text-[11px] text-gray-400">
             {quizOn ? `大约每 ${TABLE_QUIZ_EVERY} 手、轮到你时问一题记牌。` : '打开后，打牌中间会穿插记牌小问。'}
+          </p>
+          <button type="button" aria-pressed={tipsOn} onClick={() => switchTips(!tipsOn)} className="flex min-h-11 w-full items-center justify-between rounded-lg bg-white/5 px-3 text-sm text-gray-100">
+            <span>口诀提醒</span>
+            <b className={tipsOn ? 'text-yellow-300' : 'text-gray-400'}>{tipsOn ? '开' : '关'}</b>
+          </button>
+          <p className="text-[11px] text-gray-400">
+            {tipsOn ? '轮到你时，用得上的口诀显示在手牌上方，点开看意思。' : '打开后，轮到你时提醒用得上的口诀。'}
           </p>
         </div>
       )}
@@ -384,6 +401,8 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
             {showAgreed && agreements.map((item) => <DecisionCard key={item.index} item={item} level={level} />)}
           </div>
 
+          <SayingReviewBlock items={review.sayings} />
+
           {review.moments.length > 0 && (
             <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
               <h3 className="text-sm font-bold text-gray-200">③ 这一副的关键时刻</h3>
@@ -432,6 +451,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
               <button type="button" onClick={() => switchQuiz(false)} className="min-h-11 w-full rounded-lg bg-white/5 text-sm text-gray-300">不想被打断：关掉随堂提问</button>
             </div>
           )}
+          {sayingScenes.length > 0 && <SayingTips key={state.history.length} state={state} scenes={sayingScenes} />}
           <p className="text-xs text-gray-300">
             你的手牌（{hand.length} 张）{round.self ? ` · 这一圈你${round.self.play ? `出了 ${describePattern(round.self.play.pattern)}` : '过了'}` : ''}
             {myTurn && <b className="ml-1 text-yellow-300">轮到你了</b>}

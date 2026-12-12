@@ -85,6 +85,7 @@ function checkTraining(training: Obj): void {
   optional(training, 'tableStats', (value) => isObj(value) && isCount(value.games) && isCount(value.wins), '牌桌战绩');
   optional(training, 'match', (value) => value === null || isObj(value), '整局');
   optional(training, 'tableQuiz', (value) => typeof value === 'boolean', '随堂提问开关');
+  optional(training, 'sayingTips', (value) => typeof value === 'boolean', '口诀提醒开关');
   optional(training, 'daily', (value) => isObj(value) && Object.entries(value).every(([date, day]) => isDate(date) && isObj(day)
     && Object.entries(day).every(([key, line]) => oneOf(abilityKeys, key) && isObj(line) && isCount(line.answered) && isCount(line.correct) && isNum(line.totalMs))), '每天的记录');
 }
