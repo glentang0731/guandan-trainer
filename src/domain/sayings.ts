@@ -433,8 +433,8 @@ export function sceneLabel(state: GameState, scene: SayingScene): string {
   const last = state.table.lastHand;
   if (!last || last.player === state.table.currentPlayer) return `${seatNames(scene.seats)}${both}剩 ${scene.count} 张`;
   const threat = threatOf(state, last.player);
-  if (threat && threat.taker !== last.player) return `${POSITION_NAMES[last.player]}出完了，${POSITION_NAMES[threat.taker]}剩 ${scene.count} 张`;
-  return `${POSITION_NAMES[last.player]}出完剩 ${scene.count} 张`;
+  if (threat && threat.taker !== last.player) return `${POSITION_NAMES[last.player]}出完了，没人压就由${POSITION_NAMES[threat.taker]}接风（剩 ${scene.count} 张）`;
+  return `${POSITION_NAMES[last.player]}这手后剩 ${scene.count} 张`;
 }
 
 /** 教练建议的那一手（play 为空表示过）与哪些口诀说法不同；都一致或不对照时返回 null。 */

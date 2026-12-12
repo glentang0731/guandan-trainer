@@ -185,7 +185,7 @@ interface CoachTableViewProps {
 export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, title, subtitle, resultExtra }: CoachTableViewProps) {
   const [selected, setSelected] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string } | null>(null);
+  const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string; saying?: string } | null>(null);
   const [showOptions, setShowOptions] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
@@ -263,14 +263,13 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
 
   const hint = () => {
     const decision = decideAction(state, 'self');
-    const differing = differingNote(sayingScenes, decision.play, state.players.self.cardCount, level);
-    const extra = differing ? ` ${differing}` : '';
+    const saying = differingNote(sayingScenes, decision.play, state.players.self.cardCount, level) ?? undefined;
     if (decision.play) {
       pick(decision.play);
-      setMessage({ tone: 'hint', text: `教练建议：出 ${describePattern(decision.play.pattern)}${wildNote(decision.play.pattern, level)}（已帮你选好）。${decision.reason}${extra}` });
+      setMessage({ tone: 'hint', text: `教练建议：出 ${describePattern(decision.play.pattern)}${wildNote(decision.play.pattern, level)}（已帮你选好）。${decision.reason}`, saying });
     } else {
       setSelected([]);
-      setMessage({ tone: 'hint', text: `教练建议：过。${decision.reason}${extra}` });
+      setMessage({ tone: 'hint', text: `教练建议：过。${decision.reason}`, saying });
     }
   };
 
@@ -464,6 +463,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
               className={`animate-in fade-in zoom-in-95 rounded-lg p-2.5 text-sm duration-200 motion-reduce:animate-none ${message.tone === 'error' ? 'border border-red-500/30 bg-red-900/20 text-red-100' : 'border border-yellow-500/30 bg-yellow-900/20 text-yellow-100'}`}
             >
               {message.text}
+              {tipsOn && message.saying ? ` ${message.saying}` : ''}
             </p>
           )}
 

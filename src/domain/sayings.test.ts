@@ -359,8 +359,8 @@ describe('照没照口诀出、文字', () => {
     const label = (state: GameState) => matchSayings(state, 'self').map((item) => sceneLabel(state, item));
     expect(label(table({ me: PLAIN(), counts: { enemy1: 6, enemy2: 6 } }))).toEqual(['下家和上家都剩 6 张']);
     expect(label(singles)).toEqual(['你有 3 张小单张']);
-    expect(label(follow)).toEqual(['下家出完剩 4 张']);
-    expect(label(table({ me: WITH_BOMB(), counts: { enemy1: 0, enemy2: 5 }, last: { player: 'enemy1', play: pairA() } }))).toEqual(['下家出完了，上家剩 5 张']);
+    expect(label(follow)).toEqual(['下家这手后剩 4 张']);
+    expect(label(table({ me: WITH_BOMB(), counts: { enemy1: 0, enemy2: 5 }, last: { player: 'enemy1', play: pairA() } }))).toEqual(['下家出完了，没人压就由上家接风（剩 5 张）']);
     expect(label(table({ me: cards('K:clubs', 'K:diamonds', '4:clubs'), counts: {}, last: { player: 'teammate', play: play(cards('9:clubs', '9:diamonds'), 'pair') } }))).toEqual(['队友出的牌']);
     expect(label(table({ me: PLAIN(), counts: { enemy1: 27, enemy2: 27 }, opening: true }))).toEqual(['刚开局', '刚开局']);
     expect(SAYING_DISPLAY_ORDER.length).toBe(12);

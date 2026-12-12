@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { applyGameAction, createTableGame, getDealResult } from './guandanGame';
+import { applyGameAction, createTableGame, getDealResult, openingState } from './guandanGame';
+import type { GameAction } from './guandanGame';
 import { classifyHand, createDeck, getPreferredPattern, RULESET_ID } from './guandanRules';
 import { generatePlays } from './moveGenerator';
+import { followsSaying, matchSayings } from './sayings';
 import { selfPlay } from './selfPlay';
 import { yieldToEventLoop } from './selfPlay.checks/runPart';
 import { decideAction, planHand, preferLooseCards } from './tableAI';
@@ -324,6 +326,37 @@ describe('教练功能', () => {
     const onlyBomb = table({ current: 'self', hands: { self: hand('6:clubs', '6:diamonds', '6:spades', '6:hearts'), enemy2: many('e2', 5) }, last: { player: 'enemy2', cards: hand('A:clubs', 'A:diamonds') } });
     expect(replay(onlyBomb, [['self', onlyBomb.players.self.cards.map((card) => card.id!)]]).sayings).toEqual([]);
   });
+
+  it('复盘口诀对照：整副重放时步号、实际出牌、照没照口诀都与原局一致', async () => {
+    for (let seed = 0; seed < 10; seed += 1) {
+      const { game } = selfPlay(seed);
+      const { sayings } = reviewDeal(game);
+      const history = game.state.history;
+      for (const item of sayings) {
+        const entry = history[item.index];
+        expect(entry.player, `种子 ${seed} 第 ${item.index + 1} 步`).toBe('self');
+        expect(item.actual?.cards.map((card) => card.id) ?? 'pass').toEqual(entry.action === 'pass' ? 'pass' : entry.cards?.map((card) => card.id));
+      }
+      let state = openingState(game);
+      for (const [index, entry] of history.entries()) {
+        if (entry.player === 'self') {
+          const play = entry.action === 'pass' ? undefined : { cards: entry.cards ?? [], pattern: entry.pattern! };
+          const expected = matchSayings(state, 'self').flatMap((scene) => {
+            const followed = followsSaying(scene, play, state.players.self.cardCount, game.level);
+            return followed === null ? [] : [[index, scene.id, followed]];
+          });
+          expect(sayings.filter((item) => item.index === index).map((item) => [item.index, item.id, item.followed]), `种子 ${seed} 第 ${index + 1} 步`).toEqual(expected);
+        }
+        const action: GameAction = entry.action === 'pass'
+          ? { type: 'pass' }
+          : { type: 'play', cardIds: (entry.cards ?? []).map((card) => card.id ?? ''), patternType: entry.pattern?.type, wildAssignments: entry.pattern?.wildAssignments };
+        state = applyGameAction(state, entry.player, action).state;
+      }
+      await yieldToEventLoop();
+    }
+    const { game } = selfPlay(0);
+    expect(reviewDeal(game).sayings.some((item) => item.id === 'partner' && item.followed && !item.actual)).toBe(true);
+  }, 120_000);
 
   it('复盘：从种子重放 50 副都和原局一致，最多标 3 处；照提示出牌时复盘不会反过来批评', async () => {
     for (let seed = 1; seed <= 50; seed += 1) {
