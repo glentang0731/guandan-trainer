@@ -187,8 +187,8 @@ function buildScene(rng: Rng, branch: SayingBranch): Built | null {
     // “拦住他”的题只让下家出牌：队友已经过了，不会出现“队友在你后面还能管”的例外。
     player = spec.advice.kind === 'stop' ? 'enemy1' : pickOne(rng, ENEMIES);
     const other = player === 'enemy1' ? 'enemy2' : 'enemy1';
-    const count = spec.count ?? pickOne(rng, [3, 9, 10, 11, 12, 13, 14, 15]);
-    if (rng() < 0.2) {
+    const count = spec.count ?? pickOne(rng, [9, 10, 11, 12, 13, 14, 15]);
+    if (branch !== 'firstStraight' && rng() < 0.2) {
       counts[player] = 0;
       counts[other] = count;
     } else {
@@ -294,7 +294,7 @@ function sceneQuiz(rng: Rng, seed: number, tier: 2 | 3, branch: SayingBranch): S
   const lead = `这是“${getSaying(spec.saying).name}”的场景（${sceneText(state, scene)}）。按口诀：${adviceText(scene.advice)}。`;
   const base = { kind: 'saying' as const, seed, tier, level, saying: spec.saying, branch, state };
   const tableGroup = state.table.lastHand?.pattern
-    ? [{ label: `桌上：${describePattern(state.table.lastHand.pattern)}`, cards: state.table.lastHand.cards, pattern: state.table.lastHand.pattern }]
+    ? [{ label: `桌上：${optionLabel({ cards: state.table.lastHand.cards, pattern: state.table.lastHand.pattern })}`, cards: state.table.lastHand.cards, pattern: state.table.lastHand.pattern }]
     : [];
 
   if (tier === 2) {
@@ -315,12 +315,15 @@ function sceneQuiz(rng: Rng, seed: number, tier: 2 | 3, branch: SayingBranch): S
   const plan = planHand(hand, level);
   const bombIds = new Set(plan.filter((play) => isBombLike(play.pattern)).flatMap((play) => play.cards.map((card) => card.id)));
   const loose = hand.filter((card) => !bombIds.has(card.id));
-  const all = generatePlays(loose, level).filter((play) => !isBombLike(play.pattern) && play.cards.length < hand.length);
+  const loosePlays = generatePlays(loose, level);
+  // 分法为了少几手拆掉的炸弹，选项里也可能被拆；这种手牌不出挑战题。
+  if (loosePlays.some((play) => isBombLike(play.pattern))) return null;
+  const all = loosePlays.filter((play) => play.cards.length < hand.length);
   const follows = (play: Play) => followsSaying(scene, play, hand.length, level) === true;
   const smallSingleIds = new Set(plan.filter((play) => isSmallSingle(play, level)).flatMap((play) => play.cards.map((card) => card.id)));
   const targets = scene.advice.kind === 'lead' && scene.advice.smallOnly
     ? plan.filter((play) => smallSingleIds.has(play.cards[0].id))
-    : all.filter((play) => (avoid ? !follows(play) : follows(play)));
+    : all.filter((play) => (avoid ? !follows(play) && play.pattern.mainRank !== 'JK' : follows(play)));
   if (targets.length === 0) return null;
   const target = pickOne(rng, targets);
   const usedTypes = new Set<PatternType>([target.pattern.type]);
@@ -334,7 +337,7 @@ function sceneQuiz(rng: Rng, seed: number, tier: 2 | 3, branch: SayingBranch): S
   }
   if (others.length < 3) return null;
   const plays = shuffle(rng, [target, ...others]);
-  const note = '口诀只管出哪种牌型；同一种牌型里出哪一手，看你自己的牌。几个选项都没拆你手里的炸弹。';
+  const note = `口诀只管出哪种牌型；同一种牌型里出哪一手，看你自己的牌。${bombIds.size > 0 ? '几个选项都没拆你手里的炸弹。' : ''}`;
   return {
     ...base,
     mode: 'choice',

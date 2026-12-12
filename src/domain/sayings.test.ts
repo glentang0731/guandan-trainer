@@ -178,6 +178,8 @@ describe('场景判定：轮到你领出', () => {
       .toEqual([{ id: 'lead9single10pair', advice: { kind: 'lead', types: ['pair'] }, seats: ['enemy1'], count: 10 }]);
     expect(ids(matchSayings(table({ me: PLAIN(), counts: { enemy1: 9 } }), 'self'))).not.toContain('lead78');
     expect(ids(matchSayings(table({ me: PLAIN(), counts: { enemy1: 11 } }), 'self'))).not.toContain('lead9single10pair');
+    const twoBombs = cards('Q:clubs', 'Q:diamonds', 'Q:spades', 'Q:hearts', '7:clubs', '7:diamonds', '7:spades', '7:hearts');
+    expect(ids(matchSayings(table({ me: twoBombs, counts: { enemy1: 9 } }), 'self'))).not.toContain('lead9single10pair');
     const bombOnly = cards('Q:clubs', 'Q:diamonds', 'Q:spades', 'Q:hearts', '4:clubs', '7:diamonds', '9:spades');
     expect(ids(matchSayings(table({ me: bombOnly, counts: { enemy1: 10 } }), 'self'))).not.toContain('lead9single10pair');
   });
@@ -267,6 +269,9 @@ describe('场景判定：跟牌', () => {
     expect(matchSayings(second, 'self')).toEqual([]);
     const partnerEarlier = table({ me: WITH_BOMB(), counts: { enemy2: 12 }, last: { player: 'enemy2', play: straight() }, earlier: [{ player: 'teammate', play: straight() }] });
     expect(ids(matchSayings(partnerEarlier, 'self'))).toEqual(['firstStraight']);
+    expect(ids(matchSayings(table({ me: WITH_BOMB(), counts: { enemy2: 4 }, last: { player: 'enemy2', play: straight() } }), 'self'))).toEqual(['bomb5not4']);
+    expect(matchSayings(table({ me: WITH_BOMB(), counts: { enemy2: 3 }, last: { player: 'enemy2', play: straight() } }), 'self')).toEqual([]);
+    expect(ids(matchSayings(table({ me: WITH_BOMB(), counts: { enemy2: 0, enemy1: 12 }, last: { player: 'enemy2', play: straight() } }), 'self'))).not.toContain('firstStraight');
     const bigger = [...WITH_BOMB(), ...cards('8:clubs', '10:diamonds', 'J:spades', 'Q:clubs')];
     expect(matchSayings(table({ me: bigger, counts: { enemy2: 12 }, last: { player: 'enemy2', play: straight() } }), 'self')).toEqual([]);
   });
@@ -276,6 +281,9 @@ describe('场景判定：跟牌', () => {
     const scenes = matchSayings(state, 'self');
     expect(scenes).toEqual([{ id: 'bomb5not4', advice: { kind: 'stop' }, seats: ['enemy1'], count: 5, onlyBomb: true }]);
     expect(sceneText(state, scenes[0])).toBe('下家出了 对子 A 后已出完，没人压就由上家接风，他只剩 5 张，你只有炸弹压得住');
+    const fullHouse = play(cards('A:clubs', 'A:diamonds', 'A:spades', '3:clubs', '3:diamonds'), 'tripleWithPair');
+    const outFull = table({ me: WITH_BOMB(), counts: { enemy1: 0, enemy2: 5 }, last: { player: 'enemy1', play: fullHouse } });
+    expect(sceneText(outFull, matchSayings(outFull, 'self')[0])).toBe('下家出了 三带二（三张 A）后已出完，没人压就由上家接风，他只剩 5 张，你只有炸弹压得住');
     const bombOnly = cards('6:clubs', '6:diamonds', '6:spades', '6:hearts');
     expect(matchSayings(table({ me: bombOnly, counts: { enemy1: 5 }, last: { player: 'enemy1', play: pairA() } }), 'self')).toEqual([]);
   });

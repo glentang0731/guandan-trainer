@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyGameAction, PARTNER, TURN_ORDER } from './guandanGame';
 import { classifyHand } from './guandanRules';
 import { solveHand } from './handSolver';
+import { generatePlays } from './moveGenerator';
 import { generateQuiz, quizSignature } from './quiz';
 import { generateSayingQuiz, SAYING_BRANCHES } from './sayingQuiz';
 import type { SayingBranch, SayingQuiz } from './sayingQuiz';
@@ -62,6 +63,10 @@ function ruleFor(state: GameState): Rule {
   if (last.player === 'teammate') return 'pass';
   const partner = last.player === 'enemy1' ? 'enemy2' : 'enemy1';
   const taker = state.players[last.player].isOut ? partner : last.player;
+  if (last.pattern?.type === 'straight') {
+    expect(state.players[last.player].isOut, '头一顺：出顺子的人还没出完').toBe(false);
+    expect(state.players[last.player].cardCount, '头一顺：还剩 5 张以上').toBeGreaterThanOrEqual(5);
+  }
   const rule = last.pattern?.type === 'straight' ? 'stop' : FOLLOW_BY_COUNT[state.players[taker].cardCount];
   expect(rule).toBeTruthy();
   if (rule === 'stop') expect(last.player, '要拦的题：队友已经在你前面过了，不会在你后面再管').toBe('enemy1');
@@ -208,6 +213,10 @@ function checkChallenge(quiz: SayingQuiz, branches: Set<SayingBranch>): void {
     const plan = solveHand(hand, level).plays;
     const bombIds = new Set(plan.filter((play) => BOMB_TYPES.includes(play.pattern.type)).flatMap((play) => play.cards.map((card) => card.id)));
     for (const play of plays) expect(play!.cards.some((card) => bombIds.has(card.id)), `${quiz.prompt} 选项拆了炸弹`).toBe(false);
+    const loose = hand.filter((card) => !bombIds.has(card.id));
+    expect(generatePlays(loose, level).some((play) => BOMB_TYPES.includes(play.pattern.type)), '分法外不能还藏着炸弹').toBe(false);
+    expect(quiz.explanation.includes('没拆你手里的炸弹')).toBe(bombIds.size > 0);
+    if (rule === 'avoidSingle' || rule === 'avoidPair') expect(plays[quiz.correctIndex]!.pattern.mainRank, '大王压不住，不拿它当“先别出”').not.toBe('JK');
     if (rule === 'leadSmall') {
       const answer = plays[quiz.correctIndex]!;
       const plannedSingles = plan.filter((play) => play.pattern.type === 'single').map((play) => play.cards[0].id);

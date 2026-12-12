@@ -234,7 +234,7 @@ function leadScenes(state: GameState, me: PlayerPosition, hand: Card[], plan: Pl
     if (count === 5 && ready.has('pair')) add('lead5pair', { kind: 'lead', types: ['pair'] });
     if (count === 6 && (ready.has('triple') || ready.has('tripleWithPair'))) add('six', { kind: 'lead', types: ['triple', 'tripleWithPair'] });
     if (count === 7 || count === 8) add('lead78', { kind: 'free' });
-    if (count === 9) add('lead9single10pair', { kind: 'lead', types: ['single'] });
+    if (count === 9 && ready.has('single')) add('lead9single10pair', { kind: 'lead', types: ['single'] });
     if (count === 10 && ready.has('pair')) add('lead9single10pair', { kind: 'lead', types: ['pair'] });
   }
   const someoneOnOne = opponents.some((seat) => state.players[seat].cardCount === 1);
@@ -351,7 +351,7 @@ function followScenes(state: GameState, me: PlayerPosition, hand: Card[]): Sayin
   if (count === 6) scenes.push({ id: 'six', advice: { kind: 'stop' }, seats, count, onlyBomb });
   if (count === 7 && bombs.length > 0) scenes.push({ id: 'bomb7not8', advice: { kind: 'stop' }, seats, count, onlyBomb });
   if (count === 8 && bombs.length > 0 && !bombThenFinish()) scenes.push({ id: 'bomb7not8', advice: { kind: 'holdBomb' }, seats, count, onlyBomb });
-  if (previous.type === 'straight' && onlyBomb) {
+  if (previous.type === 'straight' && onlyBomb && !state.players[last.player].isOut && count >= 5) {
     const enemyStraights = state.history.filter((entry) => entry.action === 'play' && isEnemy(me, entry.player) && entry.pattern?.type === 'straight');
     if (enemyStraights.length === 1) scenes.push({ id: 'firstStraight', advice: { kind: 'stop' }, seats, count, onlyBomb });
   }
@@ -413,7 +413,8 @@ export function sceneText(state: GameState, scene: SayingScene): string {
   const bombOnly = scene.onlyBomb ? '，你只有炸弹压得住' : '';
   const first = scene.id === 'firstStraight' ? '（这一副对手出的第一手顺子）' : '';
   if (threat && threat.taker !== player) {
-    return `${POSITION_NAMES[player]}出了 ${played}${first || ' '}后已出完，没人压就由${POSITION_NAMES[threat.taker]}接风，他${remaining(threat.count)}${bombOnly}`;
+    const gap = first || played.endsWith('）') ? '' : ' ';
+    return `${POSITION_NAMES[player]}出了 ${played}${first}${gap}后已出完，没人压就由${POSITION_NAMES[threat.taker]}接风，他${remaining(threat.count)}${bombOnly}`;
   }
   return `${POSITION_NAMES[player]}出了 ${played}${first}，出完${remaining(threat?.count ?? 0)}${bombOnly}`;
 }
