@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>主屏幕图标样稿</title>
+<style>
+  body { margin: 0; padding: 16px; background: #f1f3ee; color: #18241d; font-family: -apple-system, "PingFang SC", sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { font-size: 13px; color: #5b665f; margin: 0 0 16px; }
+  .opt { background: #fff; border-radius: 16px; padding: 14px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .opt h2 { font-size: 16px; margin: 0 0 4px; }
+  .row { display: flex; gap: 14px; align-items: flex-end; margin-top: 10px; }
+  .cell { text-align: center; font-size: 11px; color: #5b665f; }
+  .ios img { width: 76px; height: 76px; border-radius: 17px; display: block; }
+  .round img { width: 76px; height: 76px; border-radius: 50%; display: block; }
+  .small img { width: 40px; height: 40px; border-radius: 9px; display: block; margin: 0 auto; }
+  .home { margin-top: 12px; background: linear-gradient(160deg, #3b5b7a, #1d2b3a); border-radius: 14px; padding: 14px 10px; display: flex; justify-content: space-around; }
+  .home .app { width: 60px; text-align: center; color: #fff; font-size: 11px; }
+  .home .app img, .home .app span.blank { width: 60px; height: 60px; border-radius: 14px; display: block; margin-bottom: 4px; }
+  .home .app span.blank { background: rgba(255,255,255,.25); }
+</style>
+</head>
+<body>
+<h1>主屏幕图标样稿</h1>
+<p>每版看三样：iPhone 圆角、安卓圆形裁切、小尺寸；最下面放在手机桌面上看效果。</p>
+
+<div class="opt">
+  <h2>A · 绿底一张红桃 A</h2>
+  <p>和应用主色一致，最像“打牌”的直觉。</p>
+  <div class="row">
+    <div class="cell ios"><img src="icon-a.svg" alt="" />iPhone</div>
+    <div class="cell round"><img src="icon-a.svg" alt="" />安卓圆形</div>
+    <div class="cell small"><img src="icon-a.svg" alt="" />小尺寸</div>
+  </div>
+  <div class="home"><div class="app"><span class="blank"></span>相机</div><div class="app"><img src="icon-a.svg" alt="" />掼蛋训练器</div><div class="app"><span class="blank"></span>微信</div><div class="app"><span class="blank"></span>备忘录</div></div>
+</div>
+
+<div class="opt">
+  <h2>B · 浅底两张牌</h2>
+  <p>跟新界面一样浅色清爽；桌面上比较亮眼。</p>
+  <div class="row">
+    <div class="cell ios"><img src="icon-b.svg" alt="" />iPhone</div>
+    <div class="cell round"><img src="icon-b.svg" alt="" />安卓圆形</div>
+    <div class="cell small"><img src="icon-b.svg" alt="" />小尺寸</div>
+  </div>
+  <div class="home"><div class="app"><span class="blank"></span>相机</div><div class="app"><img src="icon-b.svg" alt="" />掼蛋训练器</div><div class="app"><span class="blank"></span>微信</div><div class="app"><span class="blank"></span>备忘录</div></div>
+</div>
+
+<div class="opt">
+  <h2>C · 绿底「掼」字</h2>
+  <p>一眼认出是掼蛋；正式出图时会把字转成图形，不依赖手机字体。</p>
+  <div class="row">
+    <div class="cell ios"><img src="icon-c.svg" alt="" />iPhone</div>
+    <div class="cell round"><img src="icon-c.svg" alt="" />安卓圆形</div>
+    <div class="cell small"><img src="icon-c.svg" alt="" />小尺寸</div>
+  </div>
+  <div class="home"><div class="app"><span class="blank"></span>相机</div><div class="app"><img src="icon-c.svg" alt="" />掼蛋训练器</div><div class="app"><span class="blank"></span>微信</div><div class="app"><span class="blank"></span>备忘录</div></div>
+</div>
+
+<div class="opt">
+  <h2>现在的图标（对照）</h2>
+  <div class="row">
+    <div class="cell ios"><img src="../../public/icon.svg" alt="" />iPhone</div>
+    <div class="cell round"><img src="../../public/icon.svg" alt="" />安卓圆形</div>
+    <div class="cell small"><img src="../../public/icon.svg" alt="" />小尺寸</div>
+  </div>
+</div>
+</body>
+</html>

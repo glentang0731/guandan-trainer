@@ -2,9 +2,11 @@ import { PATTERN_GUIDE, RULES_OVERVIEW } from '@/domain/guandanRules';
 import type { PatternType } from '@/domain/guandanRules';
 import { PLAY_FLOW_RULES } from '@/domain/guandanGame';
 import { MATCH_RULES } from '@/domain/guandanMatch';
+import { SAYINGS_INTRO } from '@/domain/sayings';
+import type { SayingId } from '@/domain/sayings';
 import type { Card, GameLevel, Suit } from '@/types/guandan';
 
-export type LessonId = 'power' | 'basic' | 'sequence' | 'bombs' | 'follow' | 'wild' | 'tribute' | 'upgrade';
+export type LessonId = 'power' | 'basic' | 'sequence' | 'bombs' | 'follow' | 'wild' | 'tribute' | 'upgrade' | 'sayCount' | 'sayLead' | 'sayTeam';
 
 export interface LessonExample {
   caption: string;
@@ -20,6 +22,8 @@ export interface LessonPage {
   title: string;
   points: readonly string[];
   examples: LessonExample[];
+  /** 这一页讲的口诀，文字取自 SAYINGS。 */
+  sayings?: SayingId[];
 }
 
 export interface Lesson {
@@ -179,6 +183,69 @@ export const LESSONS: Lesson[] = [
           MATCH_RULES[2],
           '训练器里的“打整局”从两队都是 2 打起，打到有一队过 A 为止。',
         ],
+        examples: [],
+      },
+    ],
+  },
+  {
+    id: 'sayCount',
+    title: '口诀：看对手剩几张',
+    pages: [
+      {
+        title: '对手剩 4、5、6 张',
+        points: [SAYINGS_INTRO, '每家剩几张一直显示在座位上。对手剩得少时，先想想这几张能凑成什么牌型。'],
+        sayings: ['bomb5not4', 'lead5pair', 'six'],
+        examples: [
+          { caption: '剩 4 张，可能正好是一个炸弹', level: '2', cards: ['9s', '9h', '9c', '9d'], expect: 'bomb' },
+          { caption: '剩 5 张，可能是一手顺子', level: '2', cards: ['3s', '4d', '5c', '6s', '7h'], expect: 'straight' },
+          { caption: '剩 5 张，也可能是一手三带二', level: '2', cards: ['Js', 'Jh', 'Jd', '4c', '4s'], expect: 'tripleWithPair' },
+          { caption: '剩 6 张，可能是钢板', level: '2', cards: ['8s', '8d', '8c', '9s', '9d', '9c'], expect: 'plate' },
+          { caption: '剩 6 张，也可能是连对', level: '2', cards: ['5s', '5d', '6c', '6s', '7d', '7c'], expect: 'consecutivePairs' },
+        ],
+      },
+      {
+        title: '对手剩 7 到 10 张',
+        points: ['剩得多一些时，口诀管的是“炸不炸”和“领出出什么”。'],
+        sayings: ['lead78', 'bomb7not8', 'lead9single10pair'],
+        examples: [
+          { caption: '剩 7 张：一手顺子加一对，两手出完', level: '2', cards: ['3s', '4d', '5c', '6s', '7h', 'Kd', 'Kc'], expect: null },
+          { caption: '剩 9 张：一个炸弹加一手三带二', level: '2', cards: ['6s', '6h', '6c', '6d', 'Qs', 'Qh', 'Qd', '4c', '4s'], expect: null },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'sayLead',
+    title: '口诀：轮到你领出',
+    pages: [
+      {
+        title: '开局怎么出',
+        points: [SAYINGS_INTRO, '下面两条都讲开局领出，说法不一样，各有道理。'],
+        sayings: ['unclearPair', 'jokerSingle'],
+        examples: [
+          { caption: '小对子', level: '2', cards: ['4s', '4d'], expect: 'pair' },
+          { caption: '三带二（夯）', level: '2', cards: ['8s', '8h', '8d', '3c', '3s'], expect: 'tripleWithPair' },
+        ],
+      },
+      {
+        title: '单张和顺子',
+        points: ['小单张指 2 到 10 的单张（不算级牌）。'],
+        sayings: ['smallSingles', 'firstStraight'],
+        examples: [
+          { caption: '顺子正好五张', level: '2', cards: ['9s', '10d', 'Jc', 'Qs', 'Kh'], expect: 'straight' },
+          { caption: '四张连着不成牌型', level: '2', cards: ['9s', '10d', 'Jc', 'Qs'], expect: 'invalid' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'sayTeam',
+    title: '口诀：配合与防守',
+    pages: [
+      {
+        title: '别挡队友，别喂对手',
+        points: [SAYINGS_INTRO, '对家就是坐你对面的队友。'],
+        sayings: ['partner', 'lastOneTwo'],
         examples: [],
       },
     ],

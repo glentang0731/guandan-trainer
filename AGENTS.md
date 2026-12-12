@@ -41,8 +41,8 @@ CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:co
 ## 模型分工与交叉审查（Glen 2026-12-03 确认）
 
 - 本项目不在意费用和速度：规划、设计、开发默认都用 Claude Opus 5.5。
-- 凡是改到 `src/domain/`（规则引擎、出牌生成、求解器、牌桌 AI 等）的改动，合并前必须由另一家的模型（目前用 GPT-5.6）独立审查一遍。审查重点是：规则是否与基线 `guandan-competition-2022-v2` 一致、边界情况、测试是否真的覆盖到。
-- GPT-5.6 审查的问题修完后，再由 Gemini Neon 做第二轮独立复核（Glen 2026-12-04 指定），确认修复到位并找新的问题。
+- 凡是改到 `src/domain/`（规则引擎、出牌生成、求解器、牌桌 AI 等）的改动，合并前必须由另一家的模型（目前用 GPT-6.2，Glen 2026-12-12 由 GPT-5.6 改为 GPT-6.2）独立审查一遍。审查重点是：规则是否与基线 `guandan-competition-2022-v2` 一致、边界情况、测试是否真的覆盖到。
+- GPT-6.2 审查的问题修完后，再由 Gemini Neon 做第二轮独立复核（Glen 2026-12-04 指定），确认修复到位并找新的问题。
 - 审查发现的问题要么修掉，要么写明不修的理由；审查结论和处理结果写进交付说明。审查意见如果涉及改规则，仍然先问 Glen。
 
 ## 改动后的完成标准
@@ -58,11 +58,11 @@ CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:co
 ## 目录速览
 
 ```
-src/domain/     规则引擎(guandanRules)、动作状态机(guandanGame)、整局规则：升级/进贡/还贡/抗贡(guandanMatch)、出牌生成(moveGenerator)、出题(quiz)、最少手数(handSolver)、随机理牌(arrangeDeal)、电脑玩家(tableAI)、教练与复盘(tableCoach)、自动对打检验(selfPlay + selfPlay.checks/)——纯函数，无 React
+src/domain/     规则引擎(guandanRules)、动作状态机(guandanGame)、整局规则：升级/进贡/还贡/抗贡(guandanMatch)、出牌生成(moveGenerator)、出题(quiz)、最少手数(handSolver)、随机理牌(arrangeDeal)、电脑玩家(tableAI)、教练与复盘(tableCoach)、自动对打检验(selfPlay + selfPlay.checks/)、口诀目录与场景判定(sayings，阶段 7)——纯函数，无 React
 src/data/       题库(理牌/记牌/决策)与校验；questionBankStatus 控制题库开关
 src/lib/        storage(本地数据信封/关卡)、cardSort(按牌力排序)、cardLevel、pokerData(兼容层)、dailyTraining(每日训练编排)
 src/sections/   各页面：Home/Training/Progress/Cheatsheet/Lesson/Quiz/Arrange/RandomArrange/Memory/Decision/DailyTraining/CoachTable(教练牌桌)
-src/components/ CardView/CardTable/ArrangeRoundContext + ui/(shadcn)
+src/components/ CardView/CardTable/ArrangeRoundContext/SayingCard + app/(通用零件) + ui/(shadcn)
 public/         PWA 图标（由 public/icon.svg 生成）
 docs/           v3.0 需求文档与开发计划、规则基线；handoff/ 与 legacy/ 为历史资料
 ```

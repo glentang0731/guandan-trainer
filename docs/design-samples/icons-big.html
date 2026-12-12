@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>图标大图对比</title>
+<style>
+  body { margin: 0; padding: 24px; background: #fff; font-family: -apple-system, "PingFang SC", sans-serif; color: #18241d; }
+  .grid { display: flex; gap: 32px; }
+  .col { text-align: center; font-size: 22px; font-weight: 600; }
+  .col img { width: 220px; height: 220px; border-radius: 50px; display: block; margin-bottom: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+  .phone { margin-top: 28px; background: linear-gradient(160deg, #3b5b7a, #1d2b3a); border-radius: 28px; padding: 28px 24px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px 12px; width: 760px; }
+  .app { text-align: center; color: #fff; font-size: 15px; }
+  .app img, .app span { width: 120px; height: 120px; border-radius: 27px; display: block; margin: 0 auto 6px; }
+  .app span { background: rgba(255,255,255,.22); }
+</style>
+</head>
+<body>
+<div class="grid">
+  <div class="col"><img src="icon-a.svg" alt="" />A</div>
+  <div class="col"><img src="icon-b.svg" alt="" />B</div>
+  <div class="col"><img src="icon-c.svg" alt="" />C</div>
+</div>
+<div class="phone">
+  <div class="app"><img src="icon-a.svg" alt="" />A 掼蛋训练器</div>
+  <div class="app"><img src="icon-b.svg" alt="" />B 掼蛋训练器</div>
+  <div class="app"><img src="icon-c.svg" alt="" />C 掼蛋训练器</div>
+  <div class="app"><img src="../../public/icon.svg" alt="" />现在的</div>
+</div>
+</body>
+</html>

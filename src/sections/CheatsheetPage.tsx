@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { BookOpen, ChevronDown, ChevronUp, Crown, Heart, Eye, Layers3, MessageCircleQuestion } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronUp, Crown, Heart, Eye, Layers3, MessageCircleQuestion, Quote } from 'lucide-react';
+import { SayingCard } from '@/components/SayingCard';
 import { PATTERN_GUIDE, RULESET_CONFIG, RULES_OVERVIEW } from '@/domain/guandanRules';
+import { SAYING_GROUP_NAMES, SAYINGS, SAYINGS_INTRO } from '@/domain/sayings';
+import type { SayingGroup } from '@/domain/sayings';
 import { HOUSE_RULES } from '@/data/houseRules';
 
 const decisionPrompts = [
@@ -32,6 +35,25 @@ export function CheatsheetPage() {
               <p className="text-foreground/90"><span className="font-semibold text-ok">训练器里：</span>{rule.trainer}</p>
               <p className="text-foreground/90"><span className="font-semibold text-warning-foreground">可能不一样：</span>{rule.maybe}</p>
               <p className="text-sky-700">开打前问一句：“{rule.ask}”</p>
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      <Section
+        title="常用口诀（经验，不是规则）"
+        icon={<Quote className="h-5 w-5 text-primary" />}
+        isOpen={openSection === 'sayings'}
+        onToggle={() => toggle('sayings')}
+      >
+        <div className="space-y-3">
+          <p className="text-xs leading-relaxed text-muted-foreground">口诀各地说法不一样，朋友说的和这里不同很正常。{SAYINGS_INTRO}</p>
+          {(Object.keys(SAYING_GROUP_NAMES) as SayingGroup[]).map((group) => (
+            <div key={group} className="space-y-2">
+              <h4 className="text-sm font-bold text-foreground">{SAYING_GROUP_NAMES[group]}</h4>
+              {SAYINGS.filter((saying) => saying.group === group).map((saying) => (
+                <SayingCard key={saying.id} saying={saying} showWhy={false} />
+              ))}
             </div>
           ))}
         </div>

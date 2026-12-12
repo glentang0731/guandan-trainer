@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#1f7a4d"/>
+  <rect width="512" height="512" fill="url(#g)"/>
+  <defs>
+    <radialGradient id="g" cx="50%" cy="38%" r="70%">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.12"/>
+    </radialGradient>
+  </defs>
+  <g transform="rotate(-8 256 256)">
+    <rect x="156" y="116" width="200" height="280" rx="26" fill="#000000" opacity="0.18" transform="translate(6 10)"/>
+    <rect x="156" y="116" width="200" height="280" rx="26" fill="#ffffff"/>
+    <text x="184" y="178" font-family="-apple-system, 'PingFang SC', 'Helvetica Neue', Arial, sans-serif" font-size="56" font-weight="700" fill="#c8102e">A</text>
+    <path d="M256 344c-50-40-78-64-78-98 0-24 18-42 42-42 16 0 28 9 36 22 8-13 20-22 36-22 24 0 42 18 42 42 0 34-28 58-78 98z" fill="#c8102e"/>
+  </g>
+</svg>
