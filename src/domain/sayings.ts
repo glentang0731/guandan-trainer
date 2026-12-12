@@ -1,6 +1,17 @@
+import type { PatternType } from './guandanRules';
+import { PARTNER, TURN_ORDER } from './guandanGame';
+import { generatePlays } from './moveGenerator';
+import type { Play } from './moveGenerator';
+import { describePattern, typeLabel } from './quiz';
+import { DANGER_CARDS, isBombLike, planHand, threatOf } from './tableAI';
+import type { Card } from '@/types/guandan';
+import type { GameState, PlayerPosition } from '@/types/simulation';
+import { POSITION_NAMES } from '@/types/simulation';
+
 /**
  * 掼蛋口诀：老牌友总结的经验，不是规则。文案以 docs/阶段7-口诀训练-设计与计划.md 第 4 节为准，改措辞先问 Glen。
  * 名词：夯 = 三带二，枪 = 炸弹，鬼 = 大小王，对家 = 队友。
+ * 本文件与 quiz.ts、tableAI.ts 有运行时循环引用：模块顶层只能定义函数和常量，不能调用对方的函数。
  */
 
 export type SayingId =
@@ -142,4 +153,217 @@ export const SAYINGS: readonly Saying[] = [
 
 export function getSaying(id: SayingId): Saying {
   return SAYINGS.find((saying) => saying.id === id)!;
+}
+
+export type SayingAdvice =
+  | { kind: 'lead'; types: PatternType[]; smallOnly?: boolean }
+  | { kind: 'avoid'; types: PatternType[] }
+  | { kind: 'stop' } | { kind: 'holdBomb' } | { kind: 'pass' } | { kind: 'free' };
+
+export interface SayingScene {
+  id: SayingId;
+  advice: SayingAdvice;
+  /** 触发它的对手（或队友）座位；跟牌场景是出牌的人。 */
+  seats: PlayerPosition[];
+  /** 触发它的剩牌张数；与张数无关的口诀没有。 */
+  count?: number;
+  /** 跟牌场景：只有炸弹能压。 */
+  onlyBomb?: boolean;
+}
+
+/** 牌桌提醒的显示顺序，matchSayings 按它排好返回。 */
+export const SAYING_DISPLAY_ORDER: readonly SayingId[] = [
+  'lastOneTwo', 'partner', 'bomb5not4', 'six', 'bomb7not8', 'firstStraight',
+  'lead5pair', 'lead9single10pair', 'lead78', 'smallSingles', 'jokerSingle', 'unclearPair',
+];
+
+/** 开局：两个对手都还剩这么多张或更多。 */
+const OPENING_MIN_CARDS = 11;
+const SMALL_RANKS = new Set(['2', '3', '4', '5', '6', '7', '8', '9', '10']);
+
+/** 小单张：点数 2–10、不是当前级牌的单张（王不算）。 */
+export function isSmallSingle(play: Play, level: string): boolean {
+  const rank = play.pattern.mainRank;
+  return play.pattern.type === 'single' && !!rank && SMALL_RANKS.has(rank) && rank !== level;
+}
+
+/** 规划里的小单张有几张（按一种最少手数的分法算）。 */
+export function smallSingleCount(hand: Card[], level: string): number {
+  return planHand(hand, level).filter((play) => isSmallSingle(play, level)).length;
+}
+
+function isEnemy(a: PlayerPosition, b: PlayerPosition): boolean {
+  return a !== b && PARTNER[a] !== b;
+}
+
+function nextActive(state: GameState, position: PlayerPosition): PlayerPosition | null {
+  const start = TURN_ORDER.indexOf(position);
+  for (let step = 1; step < TURN_ORDER.length; step += 1) {
+    const candidate = TURN_ORDER[(start + step) % TURN_ORDER.length];
+    if (!state.players[candidate].isOut) return candidate;
+  }
+  return null;
+}
+
+/** 不拆规划里的炸弹类也能出的牌型。 */
+function readyTypes(hand: Card[], plan: Play[], level: string): Set<PatternType> {
+  const bombIds = new Set(plan.filter((play) => isBombLike(play.pattern)).flatMap((play) => play.cards.map((card) => card.id)));
+  const rest = hand.filter((card) => !bombIds.has(card.id));
+  return new Set(generatePlays(rest, level).map((play) => play.pattern.type));
+}
+
+function isOpening(state: GameState, me: PlayerPosition, opponents: PlayerPosition[]): boolean {
+  const played = state.history.some((entry) => entry.player === me && entry.action === 'play');
+  return !played && opponents.length === 2 && opponents.every((seat) => state.players[seat].cardCount >= OPENING_MIN_CARDS);
+}
+
+function leadScenes(state: GameState, me: PlayerPosition, hand: Card[], plan: Play[]): SayingScene[] {
+  if (plan.length <= 1) return [];
+  const level = state.table.level;
+  const opponents = TURN_ORDER.filter((seat) => isEnemy(me, seat) && !state.players[seat].isOut);
+  const ready = readyTypes(hand, plan, level);
+  const normalTypes = new Set(generatePlays(hand, level).filter((play) => !isBombLike(play.pattern)).map((play) => play.pattern.type));
+  const scenes: SayingScene[] = [];
+  const counts = [...new Set(opponents.map((seat) => state.players[seat].cardCount))];
+  for (const count of counts) {
+    const seats = opponents.filter((seat) => state.players[seat].cardCount === count);
+    const add = (id: SayingId, advice: SayingAdvice) => scenes.push({ id, advice, seats, count });
+    if (count === 1 && [...normalTypes].some((type) => type !== 'single')) add('lastOneTwo', { kind: 'avoid', types: ['single'] });
+    if (count === 2 && [...normalTypes].some((type) => type !== 'pair')) add('lastOneTwo', { kind: 'avoid', types: ['pair'] });
+    if (count === 5 && ready.has('pair')) add('lead5pair', { kind: 'lead', types: ['pair'] });
+    if (count === 6 && (ready.has('triple') || ready.has('tripleWithPair'))) add('six', { kind: 'lead', types: ['triple', 'tripleWithPair'] });
+    if (count === 7 || count === 8) add('lead78', { kind: 'free' });
+    if (count === 9) add('lead9single10pair', { kind: 'lead', types: ['single'] });
+    if (count === 10 && ready.has('pair')) add('lead9single10pair', { kind: 'lead', types: ['pair'] });
+  }
+  const someoneOnOne = opponents.some((seat) => state.players[seat].cardCount === 1);
+  if (!someoneOnOne && plan.filter((play) => isSmallSingle(play, level)).length >= 2) {
+    scenes.push({ id: 'smallSingles', advice: { kind: 'lead', types: ['single'], smallOnly: true }, seats: [] });
+  }
+  if (isOpening(state, me, opponents)) {
+    if (ready.has('pair')) scenes.push({ id: 'unclearPair', advice: { kind: 'lead', types: ['pair'] }, seats: [] });
+    if (hand.some((card) => card.rank === 'JK' || card.rank === 'jk')) {
+      scenes.push({ id: 'jokerSingle', advice: { kind: 'lead', types: ['single'] }, seats: [] });
+    } else if (ready.has('tripleWithPair')) {
+      scenes.push({ id: 'jokerSingle', advice: { kind: 'lead', types: ['tripleWithPair'] }, seats: [] });
+    }
+  }
+  return scenes;
+}
+
+function followScenes(state: GameState, me: PlayerPosition, hand: Card[]): SayingScene[] {
+  const level = state.table.level;
+  const last = state.table.lastHand!;
+  const previous = last.pattern!;
+  const beats = generatePlays(hand, level, previous);
+  if (beats.length === 0 || beats.some((play) => play.cards.length === hand.length)) return [];
+  const bombs = beats.filter((play) => isBombLike(play.pattern));
+  const onlyBomb = bombs.length > 0 && bombs.length === beats.length;
+
+  if (last.player === PARTNER[me]) {
+    if (state.players[last.player].isOut) return [];
+    const next = nextActive(state, me);
+    if (next && isEnemy(me, next) && state.players[next].cardCount <= DANGER_CARDS) return [];
+    return [{ id: 'partner', advice: { kind: 'pass' }, seats: [last.player], onlyBomb }];
+  }
+
+  const threat = threatOf(state, last.player);
+  if (!threat) return [];
+  const { count } = threat;
+  const seats = [last.player];
+  const scenes: SayingScene[] = [];
+  const bombThenFinish = () => bombs.some((bomb) => {
+    const used = new Set(bomb.cards.map((card) => card.id));
+    return planHand(hand.filter((card) => !used.has(card.id)), level).length <= 1;
+  });
+  if (count === 5) scenes.push({ id: 'bomb5not4', advice: { kind: 'stop' }, seats, count, onlyBomb });
+  if (count === 4 && bombs.length > 0 && !bombThenFinish()) scenes.push({ id: 'bomb5not4', advice: { kind: 'holdBomb' }, seats, count, onlyBomb });
+  if (count === 6) scenes.push({ id: 'six', advice: { kind: 'stop' }, seats, count, onlyBomb });
+  if (count === 7 && bombs.length > 0) scenes.push({ id: 'bomb7not8', advice: { kind: 'stop' }, seats, count, onlyBomb });
+  if (count === 8 && bombs.length > 0 && !bombThenFinish()) scenes.push({ id: 'bomb7not8', advice: { kind: 'holdBomb' }, seats, count, onlyBomb });
+  if (previous.type === 'straight' && onlyBomb) {
+    const enemyStraights = state.history.filter((entry) => entry.action === 'play' && isEnemy(me, entry.player) && entry.pattern?.type === 'straight');
+    if (enemyStraights.length === 1) scenes.push({ id: 'firstStraight', advice: { kind: 'stop' }, seats, count, onlyBomb });
+  }
+  return scenes;
+}
+
+/** 轮到 position 出牌时，用得上哪些口诀。不是他的回合、或这一副已结束，返回空数组。结果按 SAYING_DISPLAY_ORDER 排好。 */
+export function matchSayings(state: GameState, position: PlayerPosition): SayingScene[] {
+  const player = state.players[position];
+  if (state.table.phase !== 'playing' || state.table.currentPlayer !== position || player.isOut) return [];
+  const hand = player.cards;
+  const last = state.table.lastHand;
+  const scenes = !last || last.player === position
+    ? leadScenes(state, position, hand, planHand(hand, state.table.level))
+    : last.pattern ? followScenes(state, position, hand) : [];
+  return scenes.sort((a, b) => SAYING_DISPLAY_ORDER.indexOf(a.id) - SAYING_DISPLAY_ORDER.indexOf(b.id) || (a.count ?? 0) - (b.count ?? 0));
+}
+
+/** 这一手算不算照口诀出了；不对照时返回 null。play 为空表示过；cardsBefore 是出牌前手里的张数。 */
+export function followsSaying(scene: SayingScene, play: Play | undefined, cardsBefore: number, level: string): boolean | null {
+  if (play && play.cards.length === cardsBefore) return null;
+  const { advice } = scene;
+  switch (advice.kind) {
+    case 'lead': return !!play && advice.types.includes(play.pattern.type) && (!advice.smallOnly || isSmallSingle(play, level));
+    case 'avoid': return !!play && !advice.types.includes(play.pattern.type);
+    case 'stop': return !!play;
+    case 'holdBomb': return !play || !isBombLike(play.pattern);
+    case 'pass': return !play;
+    case 'free': return null;
+  }
+}
+
+function seatNames(seats: PlayerPosition[]): string {
+  return seats.map((seat) => POSITION_NAMES[seat]).join('和');
+}
+
+/** “下家剩 6 张，轮到你领出”这样的局面描述（站在被判断的那一家说“你”）。 */
+export function sceneText(state: GameState, scene: SayingScene): string {
+  const level = state.table.level;
+  const last = state.table.lastHand;
+  const me = state.table.currentPlayer;
+  const both = scene.seats.length > 1 ? '都' : '';
+  switch (scene.id) {
+    case 'smallSingles':
+      return `你手里有 ${smallSingleCount(state.players[me].cards, level)} 张小单张，轮到你领出`;
+    case 'unclearPair':
+      return '刚开局，你还没出过牌，轮到你领出';
+    case 'jokerSingle':
+      return `刚开局，你还没出过牌，手里${scene.advice.kind === 'lead' && scene.advice.types.includes('single') ? '有王' : '没有王'}，轮到你领出`;
+    case 'partner':
+      return `队友出了 ${last?.pattern ? describePattern(last.pattern) : '一手牌'}，轮到你${scene.onlyBomb ? '，你只有炸弹压得住' : ''}`;
+    default:
+      break;
+  }
+  if (!last || last.player === me) return `${seatNames(scene.seats)}${both}${remaining(scene.count ?? 0)}，轮到你领出`;
+  const player = last.player;
+  const threat = threatOf(state, player);
+  const played = last.pattern ? describePattern(last.pattern) : '一手牌';
+  const bombOnly = scene.onlyBomb ? '，你只有炸弹压得住' : '';
+  const first = scene.id === 'firstStraight' ? '（这一副对手出的第一手顺子）' : '';
+  if (threat && threat.taker !== player) {
+    return `${POSITION_NAMES[player]}出了 ${played}${first || ' '}后已出完，不压就由${POSITION_NAMES[threat.taker]}接风，他${remaining(threat.count)}${bombOnly}`;
+  }
+  return `${POSITION_NAMES[player]}出了 ${played}${first}，出完${remaining(threat?.count ?? 0)}${bombOnly}`;
+}
+
+function remaining(count: number): string {
+  return `${count <= DANGER_CARDS ? '只剩' : '还剩'} ${count} 张`;
+}
+
+function typesText(types: PatternType[]): string {
+  return types.map(typeLabel).join('或');
+}
+
+/** “出三张或三带二”“别用炸弹压”这样的建议描述。 */
+export function adviceText(advice: SayingAdvice): string {
+  switch (advice.kind) {
+    case 'lead': return advice.smallOnly ? '先出小单张' : `出${typesText(advice.types)}`;
+    case 'avoid': return `别出${typesText(advice.types)}`;
+    case 'stop': return '拦住他，能压就压，只有炸弹能压也要炸';
+    case 'holdBomb': return '别用炸弹压';
+    case 'pass': return '过，让队友接着出';
+    case 'free': return '照常出，不用特意改牌型';
+  }
 }

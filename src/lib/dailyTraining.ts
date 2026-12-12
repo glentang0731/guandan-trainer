@@ -29,6 +29,7 @@ export const KIND_PREREQUISITES: Record<QuizKind, LessonId[]> = {
   wild: ['wild'],
   tribute: ['tribute'],
   upgrade: ['upgrade'],
+  saying: ['sayCount', 'sayLead', 'sayTeam'],
 };
 
 export const ABILITY_NAMES: Record<AbilityKey, string> = { ...QUIZ_KIND_NAMES, arrange: '理牌', memory: '记牌' };
@@ -40,7 +41,7 @@ export const SEGMENT_NAMES: Record<SegmentKey, string> = {
   practice: '实战练习',
 };
 
-const WARMUP_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wild', 'tribute', 'upgrade'];
+const WARMUP_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wild', 'tribute', 'upgrade', 'saying'];
 /** practice 是“找出能压的牌”的题数；tables 是实战段打几副教练牌（牌桌开放后才排）。 */
 export const SESSION_SIZES = {
   full: { warmup: 16, practice: 2, tables: 1 },

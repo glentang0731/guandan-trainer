@@ -56,7 +56,7 @@ function Feedback({ correct, text, onNext, nextLabel = '下一题' }: { correct:
           {correct ? <CheckCircle2 className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
           {correct ? '答对了' : '答错了'}
         </p>
-        <p className="text-sm leading-relaxed text-foreground">{text}</p>
+        <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">{text}</p>
       </div>
       <AppButton block onClick={onNext}>{nextLabel}</AppButton>
     </div>
