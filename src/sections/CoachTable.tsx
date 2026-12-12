@@ -263,7 +263,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
 
   const hint = () => {
     const decision = decideAction(state, 'self');
-    const saying = differingNote(sayingScenes, decision.play, state.players.self.cardCount, level) ?? undefined;
+    const saying = differingNote(matchSayings(state, 'self'), decision.play, state.players.self.cardCount, level) ?? undefined;
     if (decision.play) {
       pick(decision.play);
       setMessage({ tone: 'hint', text: `教练建议：出 ${describePattern(decision.play.pattern)}${wildNote(decision.play.pattern, level)}（已帮你选好）。${decision.reason}`, saying });
