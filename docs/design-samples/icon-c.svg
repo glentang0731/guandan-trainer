@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#1f7a4d"/>
+  <rect x="96" y="96" width="320" height="320" rx="56" fill="#ffffff"/>
+  <text x="256" y="322" text-anchor="middle" font-family="'Songti SC', 'STSong', 'Noto Serif SC', serif" font-size="200" font-weight="900" fill="#175e3b">掼</text>
+  <path d="M372 150c-14-11-22-18-22-27 0-7 5-12 12-12 4 0 8 2 10 6 2-4 6-6 10-6 7 0 12 5 12 12 0 9-8 16-22 27z" fill="#c8102e"/>
+</svg>
