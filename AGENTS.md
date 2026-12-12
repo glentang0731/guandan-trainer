@@ -58,7 +58,7 @@ CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:co
 ## 目录速览
 
 ```
-src/domain/     规则引擎(guandanRules)、动作状态机(guandanGame)、整局规则：升级/进贡/还贡/抗贡(guandanMatch)、出牌生成(moveGenerator)、出题(quiz)、最少手数(handSolver)、随机理牌(arrangeDeal)、电脑玩家(tableAI)、教练与复盘(tableCoach)、自动对打检验(selfPlay + selfPlay.checks/)、口诀目录与场景判定(sayings，阶段 7)——纯函数，无 React
+src/domain/     规则引擎(guandanRules)、动作状态机(guandanGame)、整局规则：升级/进贡/还贡/抗贡(guandanMatch)、出牌生成(moveGenerator)、出题(quiz)、最少手数(handSolver)、随机理牌(arrangeDeal)、电脑玩家(tableAI)、教练与复盘(tableCoach)、自动对打检验(selfPlay + selfPlay.checks/)、口诀目录与场景判定(sayings，阶段 7)、口诀题(sayingQuiz)——纯函数，无 React
 src/data/       题库(理牌/记牌/决策)与校验；questionBankStatus 控制题库开关
 src/lib/        storage(本地数据信封/关卡)、cardSort(按牌力排序)、cardLevel、pokerData(兼容层)、dailyTraining(每日训练编排)
 src/sections/   各页面：Home/Training/Progress/Cheatsheet/Lesson/Quiz/Arrange/RandomArrange/Memory/Decision/DailyTraining/CoachTable(教练牌桌)

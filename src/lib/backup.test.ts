@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exportBackup, importBackup, parseBackup } from './backup';
 import { planSession, recordItemResult } from './dailyTraining';
+import { LESSON_ORDER } from '@/data/lessons';
 import {
   clearTrainingData,
   DATA_KEY,
@@ -59,6 +60,23 @@ describe('备份：导出、导入、清空', () => {
     expect(loadTraining()).toEqual(before.training);
     expect(loadStats()).toEqual(before.stats);
     expect(loadProgress()).toEqual(before.progress);
+  });
+
+  it('学过口诀课、答过口诀题的数据导出再导入后一字不差', () => {
+    let data = planSession({ ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER] }, { date: '2026-12-08', short: false, seedBase: 8, now: NOW, progress: getDefaultProgress() });
+    const sayingIndex = data.session!.items.findIndex(({ item }) => item.type === 'quiz' && item.kind === 'saying');
+    expect(sayingIndex).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i <= sayingIndex; i += 1) data = recordItemResult(data, { correct: i === sayingIndex ? false : true, ms: 5000 }, NOW);
+    saveTraining(data);
+    expect(loadTraining().reviewQueue.some((ref) => ref.kind === 'saying')).toBe(true);
+    expect(loadTraining().abilities.saying).toBeTruthy();
+    const raw = values.get(DATA_KEY);
+    const { text } = exportBackup(NOW);
+    clearTrainingData();
+    const parsed = parseBackup(text);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) importBackup(parsed.data);
+    expect(values.get(DATA_KEY)).toBe(raw);
   });
 
   it('什么都没练过也能导出，导入后仍是空白', () => {

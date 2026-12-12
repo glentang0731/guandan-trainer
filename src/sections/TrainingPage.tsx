@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Layers, Brain, ArrowRight, Lock, CheckCircle2, Star, Gamepad2, ListChecks, ChevronDown, ChevronUp } from 'lucide-react';
+import { Layers, Brain, ArrowRight, Lock, CheckCircle2, Star, Gamepad2, ListChecks, ChevronDown, ChevronUp, MessageSquareQuote } from 'lucide-react';
 import { AppButton, AppCard, Chip } from '@/components/app';
 import { getAllLevelConfigs, loadProgress, loadTraining } from '@/lib/storage';
-import { tierFor } from '@/lib/dailyTraining';
+import { KIND_PREREQUISITES, tierFor } from '@/lib/dailyTraining';
+import type { MatchQuizKind } from './MatchQuizPractice';
 import { ARRANGE_WILDS } from '@/domain/arrangeDeal';
 import { peekActiveMatch } from '@/domain/matchTable';
 import { QUIZ_KIND_NAMES, QUIZ_TIERS, TIER_NAMES } from '@/domain/quiz';
@@ -16,7 +17,7 @@ interface TrainingPageProps {
   onDecision: (levelKey: string) => void;
   onSimulation: () => void;
   onMatch: () => void;
-  onMatchQuiz: (kind: 'tribute' | 'upgrade') => void;
+  onMatchQuiz: (kind: MatchQuizKind) => void;
   onMemoryReplay: () => void;
 }
 
@@ -39,6 +40,7 @@ export function TrainingPage({
   const tableStats = training.tableStats;
   const match = peekActiveMatch(training.match);
   const levels = getAllLevelConfigs().filter((level) => level.type === levelTab);
+  const sayingsLearned = KIND_PREREQUISITES.saying.every((id) => training.lessonsDone.includes(id));
 
   return (
     <div className="space-y-5">
@@ -94,6 +96,22 @@ export function TrainingPage({
             ))}
           </div>
         </AppCard>
+
+        <button
+          type="button"
+          onClick={() => onMatchQuiz('saying')}
+          className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-border bg-card p-4 text-left shadow-soft"
+        >
+          <span className="rounded-xl bg-accent p-2 text-accent-foreground"><MessageSquareQuote className="h-5 w-5" /></span>
+          <span className="min-w-0 flex-1">
+            <b className="block text-foreground">口诀题</b>
+            <span className="block text-xs text-muted-foreground">朋友常说的口诀：什么场景用、口诀怎么说。没学过的先上短课。</span>
+            <span className="mt-0.5 block text-[11px] text-muted-foreground">
+              {sayingsLearned ? `难度：${TIER_NAMES[tierFor(training.abilities.saying)]}` : '先上短课'}
+            </span>
+          </span>
+          <ArrowRight className="h-5 w-5 shrink-0 text-muted-foreground" />
+        </button>
 
         <AppCard className="space-y-3">
           <div className="flex items-center gap-2">

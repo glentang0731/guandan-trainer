@@ -71,6 +71,24 @@ describe('每日训练排课', () => {
     expect(unlockedKinds(['power'])).not.toContain('tribute');
   });
 
+  it('三节口诀课没学完不出口诀题；学完后热身里出现，答错进复习队列', () => {
+    const kindsOf = (data: TrainingData) => data.session!.items.flatMap(({ item }) => (item.type === 'quiz' ? [item.kind] : []));
+    const before = LESSON_ORDER.filter((id) => id !== 'sayTeam');
+    expect(unlockedKinds(before)).not.toContain('saying');
+    const partial = plan({ ...defaultTrainingData(), sessionCount: 9, lessonsDone: before.filter((id) => id !== 'sayLead') }, 21);
+    expect(partial.session!.items[0].item).toEqual({ type: 'lesson', lessonId: 'sayLead' });
+    expect(kindsOf(partial)).not.toContain('saying');
+    expect(unlockedKinds([...LESSON_ORDER])).toContain('saying');
+
+    const all = plan({ ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER] }, 22);
+    const sayings = all.session!.items.filter(({ segment, item }) => segment === 'warmup' && item.type === 'quiz' && item.kind === 'saying');
+    expect(sayings.length).toBeGreaterThan(0);
+    const wrong = sayings[0].item as Extract<SessionItem, { type: 'quiz' }>;
+    const answered = finish(all, (index) => all.session!.items[index].item !== wrong);
+    expect(answered.reviewQueue).toEqual([expect.objectContaining({ kind: 'saying', seed: wrong.seed, tier: 1, step: 1 })]);
+    expect(answered.abilities.saying!.attempts).toBe(sayings.length);
+  });
+
   it('入门理牌题都通过后，理牌日改为 2 手随机牌，难度跟着理牌正确率走', () => {
     const passedAll = getDefaultProgress();
     for (const level of LEVEL_CONFIGS.filter((item) => item.type === 'arrange')) {
