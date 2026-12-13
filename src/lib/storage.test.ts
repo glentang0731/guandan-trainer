@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  addPartnerTip,
   clearTrainingData,
   DATA_KEY,
   defaultTrainingData,
   loadProgress,
   loadStats,
   loadTraining,
+  partnerTipsToday,
   recordAttempt,
   saveTraining,
   SCHEMA_VERSION,
@@ -94,7 +96,7 @@ describe('versioned local data', () => {
       match: null,
     };
     values.set(DATA_KEY, JSON.stringify({ schemaVersion: 2, savedAt: 1, training: before }));
-    expect(loadTraining()).toEqual({ ...before, tableQuiz: true, sayingTips: true, daily: {} });
+    expect(loadTraining()).toEqual({ ...before, tableQuiz: true, sayingTips: true, partnerTips: { date: '', count: 0 }, daily: {} });
     saveTraining({ ...loadTraining(), tableQuiz: false });
     expect(loadTraining().tableQuiz).toBe(false);
     expect(loadTraining().sessionCount).toBe(4);
@@ -115,10 +117,21 @@ describe('versioned local data', () => {
       daily: { '2026-12-12': { saying: { answered: 2, correct: 1, totalMs: 4000 } } },
     };
     values.set(DATA_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, savedAt: 1, training: before }));
-    expect(loadTraining()).toEqual({ ...before, sayingTips: true });
+    expect(loadTraining()).toEqual({ ...before, sayingTips: true, partnerTips: { date: '', count: 0 } });
     saveTraining({ ...loadTraining(), sayingTips: false });
     expect(loadTraining().sayingTips).toBe(false);
     expect(loadTraining().tableQuiz).toBe(false);
+  });
+
+  it('counts “partner” table tips per local day: starts at 0, adds up within a day, restarts the next day', () => {
+    expect(partnerTipsToday(loadTraining(), '2026-12-13')).toBe(0);
+    saveTraining(addPartnerTip(loadTraining(), '2026-12-13'));
+    saveTraining(addPartnerTip(loadTraining(), '2026-12-13'));
+    expect(loadTraining().partnerTips).toEqual({ date: '2026-12-13', count: 2 });
+    expect(partnerTipsToday(loadTraining(), '2026-12-13')).toBe(2);
+    expect(partnerTipsToday(loadTraining(), '2026-12-14')).toBe(0);
+    saveTraining(addPartnerTip(loadTraining(), '2026-12-14'));
+    expect(loadTraining().partnerTips).toEqual({ date: '2026-12-14', count: 1 });
   });
 
   it('clears the current envelope and any Manus-era keys together', () => {

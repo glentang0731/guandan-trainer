@@ -8,12 +8,14 @@ import {
   followsSaying,
   getSaying,
   matchSayings,
+  PARTNER_TIPS_PER_DAY,
   SAYING_DISPLAY_ORDER,
   SAYING_GROUP_NAMES,
   SAYINGS,
   SAYINGS_INTRO,
   sceneLabel,
   sceneText,
+  tableTips,
 } from './sayings';
 import type { SayingGroup, SayingScene } from './sayings';
 import type { Card } from '@/types/guandan';
@@ -301,6 +303,23 @@ describe('场景判定：跟牌', () => {
     expect(matchSayings(table({ me, counts: { teammate: 0 }, last: { player: 'teammate', play: pairNine() } }), 'self')).toEqual([]);
     expect(matchSayings(table({ me: cards('K:clubs', 'K:diamonds'), counts: {}, last: { player: 'teammate', play: pairNine() } }), 'self')).toEqual([]);
     expect(matchSayings(table({ me: cards('4:clubs', '5:clubs', '7:clubs'), counts: {}, last: { player: 'teammate', play: pairNine() } }), 'self')).toEqual([]);
+  });
+
+  it('牌桌提醒：“对家的牌不压”只在能用炸弹压队友、今天次数没用完时留；其他口诀照常', () => {
+    const pairNine = () => play(cards('9:clubs', '9:diamonds'), 'pair');
+    const tips = (state: GameState, partnerAllowed: boolean) => ids(tableTips(state, matchSayings(state, 'self'), partnerAllowed));
+    const plainBeat = table({ me: cards('K:clubs', 'K:diamonds', '4:clubs'), counts: {}, last: { player: 'teammate', play: pairNine() } });
+    expect(ids(matchSayings(plainBeat, 'self'))).toEqual(['partner']);
+    expect(tips(plainBeat, true)).toEqual([]);
+    const bombBeat = table({ me: WITH_BOMB(), counts: {}, last: { player: 'teammate', play: pairNine() } });
+    expect(tips(bombBeat, true)).toEqual(['partner']);
+    expect(tips(bombBeat, false)).toEqual([]);
+    const onlyBomb = table({ me: WITH_BOMB(), counts: {}, last: { player: 'teammate', play: pairA() } });
+    expect(matchSayings(onlyBomb, 'self')[0]).toMatchObject({ id: 'partner', onlyBomb: true });
+    expect(tips(onlyBomb, true)).toEqual(['partner']);
+    const six = table({ me: PLAIN(), counts: { enemy1: 6 } });
+    expect(tips(six, false)).toEqual(ids(matchSayings(six, 'self')));
+    expect(PARTNER_TIPS_PER_DAY).toBe(2);
   });
 });
 

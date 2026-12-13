@@ -17,7 +17,16 @@ export interface StoredData {
 type StoredPatch = Partial<Pick<StoredData, 'stats' | 'progress' | 'drafts' | 'training'>>;
 
 export function defaultTrainingData(): TrainingData {
-  return { lessonsDone: [], abilities: {}, reviewQueue: [], recentSignatures: [], sessionCount: 0, session: null, tables: {}, tableStats: { games: 0, wins: 0 }, match: null, tableQuiz: true, sayingTips: true, daily: {} };
+  return { lessonsDone: [], abilities: {}, reviewQueue: [], recentSignatures: [], sessionCount: 0, session: null, tables: {}, tableStats: { games: 0, wins: 0 }, match: null, tableQuiz: true, sayingTips: true, partnerTips: { date: '', count: 0 }, daily: {} };
+}
+
+/** 今天（本地日期 today）牌桌上已经提醒过几次“对家的牌不压”。 */
+export function partnerTipsToday(training: TrainingData, today: string): number {
+  return training.partnerTips.date === today ? training.partnerTips.count : 0;
+}
+
+export function addPartnerTip(training: TrainingData, today: string): TrainingData {
+  return { ...training, partnerTips: { date: today, count: partnerTipsToday(training, today) + 1 } };
 }
 
 export function getLocalDateKey(date: Date): string {

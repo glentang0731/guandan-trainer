@@ -443,6 +443,24 @@ export function differingNote(scenes: SayingScene[], play: Play | undefined, car
   return names.length > 0 ? `口诀${names.join('')}说法不同。两边都是建议，自己拿主意。` : null;
 }
 
+/** “对家的牌不压”在牌桌上每天最多提醒几次（Glen 2026-12-13 定）。 */
+export const PARTNER_TIPS_PER_DAY = 2;
+
+/**
+ * 牌桌提醒里留哪些口诀。“对家的牌不压”太常见，只在你能用炸弹压队友时留，
+ * partnerAllowed 为 false（今天次数用完）时也不留；其他口诀照常。
+ */
+export function tableTips(state: GameState, scenes: SayingScene[], partnerAllowed: boolean): SayingScene[] {
+  return scenes.filter((scene) => scene.id !== 'partner' || (partnerAllowed && canBombPartner(state)));
+}
+
+function canBombPartner(state: GameState): boolean {
+  const previous = state.table.lastHand?.pattern;
+  if (!previous) return false;
+  const me = state.table.currentPlayer;
+  return generatePlays(state.players[me].cards, state.table.level, previous).some((play) => isBombLike(play.pattern));
+}
+
 function remaining(count: number): string {
   return `${count <= DANGER_CARDS ? '只剩' : '还剩'} ${count} 张`;
 }
