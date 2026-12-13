@@ -21,7 +21,8 @@ export function defaultTrainingData(): TrainingData {
 }
 
 function partnerTurnsToday(training: TrainingData, today: string): string[] {
-  return training.partnerTips.date === today ? training.partnerTips.turns : [];
+  const tips = training.partnerTips;
+  return tips?.date === today && Array.isArray(tips.turns) ? tips.turns : [];
 }
 
 /** 这一回合（turn 是“牌局种子:步号”）能不能提醒“对家的牌不压”：今天已提醒过这一回合，或今天还没到 limit 次。 */

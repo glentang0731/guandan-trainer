@@ -211,14 +211,17 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
     saveTraining({ ...loadTraining(), sayingTips: on });
   };
   const matched = useMemo(() => (canAct && tipsOn ? matchSayings(state, 'self') : []), [canAct, tipsOn, state]);
-  const wantsPartner = useMemo(() => tableTips(state, matched, true).some((scene) => scene.id === 'partner'), [state, matched]);
+  const tips = useMemo(() => tableTips(state, matched, true), [state, matched]);
   const today = getLocalDateKey(new Date());
   const partnerTurn = `${game.seed}:${state.history.length}`;
-  const partnerAllowed = wantsPartner && partnerTipAllowed(loadTraining(), today, partnerTurn, PARTNER_TIPS_PER_DAY);
+  const partnerAllowed = tips.some((scene) => scene.id === 'partner') && partnerTipAllowed(loadTraining(), today, partnerTurn, PARTNER_TIPS_PER_DAY);
   useEffect(() => {
-    if (partnerAllowed) saveTraining(addPartnerTip(loadTraining(), today, partnerTurn, PARTNER_TIPS_PER_DAY));
+    if (!partnerAllowed) return;
+    const training = loadTraining();
+    const next = addPartnerTip(training, today, partnerTurn, PARTNER_TIPS_PER_DAY);
+    if (next !== training) saveTraining(next);
   }, [partnerAllowed, today, partnerTurn]);
-  const sayingScenes = useMemo(() => tableTips(state, matched, partnerAllowed), [state, matched, partnerAllowed]);
+  const sayingScenes = useMemo(() => (partnerAllowed ? tips : tips.filter((scene) => scene.id !== 'partner')), [tips, partnerAllowed]);
 
   useEffect(() => {
     if (state.table.phase !== 'playing' || state.table.currentPlayer === 'self') return undefined;

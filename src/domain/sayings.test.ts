@@ -317,6 +317,12 @@ describe('场景判定：跟牌', () => {
     const onlyBomb = table({ me: WITH_BOMB(), counts: {}, last: { player: 'teammate', play: pairA() } });
     expect(matchSayings(onlyBomb, 'self')[0]).toMatchObject({ id: 'partner', onlyBomb: true });
     expect(tips(onlyBomb, true)).toEqual(['partner']);
+    const wildBomb = table({ me: cards('7:clubs', '7:diamonds', '7:spades', '2:hearts', '4:clubs', '9:spades'), counts: {}, last: { player: 'teammate', play: pairNine() } });
+    expect(tips(wildBomb, true)).toEqual(['partner']);
+    const flush = table({ me: cards('3:spades', '4:spades', '5:spades', '6:spades', '7:spades', '4:clubs'), counts: {}, last: { player: 'teammate', play: pairNine() } });
+    expect(tips(flush, true)).toEqual(['partner']);
+    const overBomb = table({ me: WITH_BOMB(), counts: {}, last: { player: 'teammate', play: play(cards('5:clubs', '5:diamonds', '5:spades', '5:hearts'), 'bomb') } });
+    expect(tips(overBomb, true)).toEqual(['partner']);
     const six = table({ me: PLAIN(), counts: { enemy1: 6 } });
     expect(tips(six, false)).toEqual(ids(matchSayings(six, 'self')));
     expect(PARTNER_TIPS_PER_DAY).toBe(2);

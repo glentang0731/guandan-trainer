@@ -145,6 +145,10 @@ describe('versioned local data', () => {
     expect(allowed('5:30', '2026-12-14')).toBe(true);
     show('5:30', '2026-12-14');
     expect(loadTraining().partnerTips).toEqual({ date: '2026-12-14', turns: ['5:30'] });
+    saveTraining({ ...loadTraining(), partnerTips: { date: '2026-12-14', count: 1 } as never });
+    expect(allowed('5:40', '2026-12-14')).toBe(true);
+    show('5:40', '2026-12-14');
+    expect(loadTraining().partnerTips).toEqual({ date: '2026-12-14', turns: ['5:40'] });
   });
 
   it('clears the current envelope and any Manus-era keys together', () => {
