@@ -3,8 +3,8 @@ import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 import { PARTNER, TURN_ORDER } from './guandanGame';
 import { returnCandidates } from './guandanMatch';
-import { isWildCard, rankPower } from './guandanRules';
-import { generatePlays } from './moveGenerator';
+import { classifyHand, isWildCard, rankPower } from './guandanRules';
+import { generatePlays, playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { isBombLike, planHand, threatOf, threatText } from './tableAI';
 
@@ -24,18 +24,67 @@ export const TEAMPLAY_CATEGORY_NAMES: Record<TeamplayCategory, string> = {
   teammate: '队友配合',
 };
 
+/** 每类题要先学哪节短课（每日训练按这个分类解锁）。 */
+export const TEAMPLAY_CATEGORY_LESSON = { return: 'teamBlock', split: 'teamBlock', teammate: 'teamGive' } as const satisfies Record<TeamplayCategory, string>;
+
 export const TEAMPLAY_INTRO = '下面是教练的打法思路，大多数时候这样打不吃亏，但不是规则。';
 
 export type FlawId =
   | 'pressPartner' | 'extraHands' | 'wasteBomb' | 'feedLast' | 'giftUnusable'
   | 'giftTooBig' | 'letThrough' | 'giveWild' | 'breakForReturn';
 
-/** 拆牌的代价：出完这一手后，剩下的牌按一种最少手数的分法要几手，比原来多出几手（出完了算 0 手）。 */
+/** 拆牌的代价：连这一手在内，出完要几手，比原来按一种最少手数的分法多出几手（出完了算 0 手）。 */
 export function extraHands(hand: Card[], play: Play, level: string): number {
   const used = new Set(play.cards.map((card) => card.id));
   const rest = hand.filter((card) => !used.has(card.id));
   const after = rest.length === 0 ? 0 : planHand(rest, level).length;
   return after + 1 - planHand(hand, level).length;
+}
+
+/** 这张牌在出法里当作哪个点数（逢人配按声明，没声明的当它本身）。 */
+function roleRank(play: Play, card: Card): string {
+  return play.pattern.wildAssignments.find((item) => item.cardId === card.id)?.asRank ?? card.rank;
+}
+
+/**
+ * 同一手牌力（同一个签名）的所有组法里最少多出几手。
+ * generatePlays 会把同签名的出法合并成一种（三带二带哪一对、逢人配顶哪张都不分），
+ * 判“这手要多出手数”必须看遍这些组法，不能只看合并后留下的那一种。点数相同的实体牌对手数没有影响。
+ */
+export function leastExtraHands(hand: Card[], play: Play, level: string): number {
+  const signature = playSignature(play.pattern);
+  const wilds = hand.filter((card) => isWildCard(card, level));
+  const naturals = (rank: string) => hand.filter((card) => card.rank === rank && !isWildCard(card, level));
+  const roles = play.cards.map((card) => roleRank(play, card));
+  const layouts: string[][] = [roles];
+  if (play.pattern.type === 'tripleWithPair') {
+    const main = play.pattern.mainRank as string;
+    const ranks = new Set(hand.map((card) => (isWildCard(card, level) ? level : card.rank)));
+    for (const rank of ranks) if (rank !== main) layouts.push([main, main, main, rank, rank]);
+  }
+  let best = extraHands(hand, play, level);
+  for (const layout of layouts) {
+    const counts = new Map<string, number>();
+    for (const rank of layout) counts.set(rank, (counts.get(rank) ?? 0) + 1);
+    const entries = [...counts.entries()];
+    const visit = (index: number, wildsLeft: number, picked: Card[]) => {
+      if (index === entries.length) {
+        const result = classifyHand(picked, level);
+        if (!result.patterns.some((pattern) => playSignature(pattern) === signature)) return;
+        best = Math.min(best, extraHands(hand, { cards: picked, pattern: play.pattern }, level));
+        return;
+      }
+      const [rank, count] = entries[index];
+      const own = naturals(rank);
+      for (let useWild = 0; useWild <= Math.min(count, wildsLeft); useWild += 1) {
+        if (count - useWild > own.length) continue;
+        const usedWilds = wilds.length - wildsLeft;
+        visit(index + 1, wildsLeft - useWild, [...picked, ...own.slice(0, count - useWild), ...wilds.slice(usedWilds, usedWilds + useWild)]);
+      }
+    };
+    visit(0, wilds.length, []);
+  }
+  return best;
 }
 
 function isEnemy(me: PlayerPosition, other: PlayerPosition): boolean {
@@ -52,6 +101,17 @@ export function enemiesWith(state: GameState, me: PlayerPosition, count: number)
 }
 
 const A_POWER = (level: string) => rankPower('A', level);
+
+/** 这一轮你过了以后、轮回出牌的人之前，队友还有没有机会压。 */
+function partnerStillToAct(state: GameState, me: PlayerPosition, leader: PlayerPosition): boolean {
+  const start = TURN_ORDER.indexOf(me);
+  for (let step = 1; step < TURN_ORDER.length; step += 1) {
+    const seat = TURN_ORDER[(start + step) % TURN_ORDER.length];
+    if (seat === leader) return false;
+    if (seat === PARTNER[me] && !state.players[seat].isOut) return true;
+  }
+  return false;
+}
 
 /**
  * 这一手（过为 undefined）有哪些“明显不行”的理由；空数组表示没有。
@@ -71,7 +131,7 @@ export function flawsOf(state: GameState, me: PlayerPosition, play: Play | undef
     const urgent = activeEnemies(state, me).some((seat) => state.players[seat].cardCount <= 2);
     const partner = state.players[PARTNER[me]];
     const partnerLast = !partner.isOut && partner.cardCount === 1;
-    if (!urgent && !(partnerLast && type === 'single') && extraHands(hand, play, level) >= 1) flaws.push('extraHands');
+    if (!urgent && !(partnerLast && type === 'single') && leastExtraHands(hand, play, level) >= 1) flaws.push('extraHands');
     if (isBombLike(play.pattern) && plan.length >= 3 && !urgent && generatePlays(hand, level).some((item) => !isBombLike(item.pattern))) {
       flaws.push('wasteBomb');
     }
@@ -88,11 +148,11 @@ export function flawsOf(state: GameState, me: PlayerPosition, play: Play | undef
   if (play) {
     if (fromPartner) return ['pressPartner'];
     const count = threat?.count ?? Infinity;
-    if (count > 2 && extraHands(hand, play, level) >= 1) flaws.push('extraHands');
+    if (count > 2 && leastExtraHands(hand, play, level) >= 1) flaws.push('extraHands');
     if (isBombLike(play.pattern) && plan.length >= 3 && count >= 10) flaws.push('wasteBomb');
     return flaws;
   }
-  if (!fromPartner && threat && threat.count <= 2 && last.pattern
+  if (!fromPartner && threat && threat.count <= 2 && last.pattern && !partnerStillToAct(state, me, last.player)
     && generatePlays(hand, level, last.pattern).some((item) => !isBombLike(item.pattern))) {
     flaws.push('letThrough');
   }
@@ -149,7 +209,7 @@ export interface FlawDetail {
 export function flawText(flaw: FlawId, detail: FlawDetail = {}): string {
   switch (flaw) {
     case 'pressPartner': return '压了队友的牌，又没能因此出完；出牌权本来就在你们这边';
-    case 'extraHands': return `要拆开组好的牌，剩下的牌按一种最少手数的分法多出 ${detail.extra ?? 1} 手`;
+    case 'extraHands': return `要拆开组好的牌：按一种最少手数的分法算，连这一手在内要多出 ${detail.extra ?? 1} 手`;
     case 'wasteBomb': return detail.leading ? '手里还有普通牌，对手也不急，先别动炸弹' : '对手还剩不少牌，这时用炸弹太早，炸弹留着拦人';
     case 'feedLast': {
       const seat = detail.seat ? POSITION_NAMES[detail.seat] : '对手';
@@ -161,7 +221,7 @@ export function flawText(flaw: FlawId, detail: FlawDetail = {}): string {
     case 'giveWild': return '把逢人配还给了对手，自己少了一张万能牌';
     case 'breakForReturn': {
       const bombs = detail.bombsLost ? `炸弹少了 ${detail.bombsLost} 个` : '';
-      if (detail.handsAfter === detail.cleanHands) return `还它会拆开炸弹：剩下的牌手数一样，但${bombs}`;
+      if (detail.handsAfter === detail.cleanHands) return `还它要拆开组好的牌：剩下的牌照样少一手，但重新组牌后${bombs}`;
       return `还它要拆开组好的牌：剩下的牌按一种最少手数的分法要 ${detail.handsAfter} 手，还一张闲着的单张只要 ${detail.cleanHands} 手${bombs ? `，而且${bombs}` : ''}`;
     }
   }
@@ -173,7 +233,7 @@ export function flawDetail(state: GameState, me: PlayerPosition, play: Play | un
   const hand = state.players[me].cards;
   const last = state.table.lastHand;
   switch (flaw) {
-    case 'extraHands': return { extra: play ? extraHands(hand, play, level) : 0 };
+    case 'extraHands': return { extra: play ? leastExtraHands(hand, play, level) : 0 };
     case 'wasteBomb': return { leading: !last || last.player === me };
     case 'feedLast': {
       const count = play?.pattern.type === 'pair' ? 2 : 1;

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateQuiz, quizSignature } from '@/domain/quiz';
+import { generateTeamplayQuiz, teamplayCategoryOf } from '@/domain/teamplayQuiz';
 import type { AbilityKey, SessionItem, TrainingData } from '@/types/training';
 import { LESSON_ORDER } from '@/data/lessons';
 import {
@@ -9,6 +10,7 @@ import {
   countedMs,
   isGraduated,
   planSession,
+  quizLessonsDone,
   recordItemResult,
   recordPracticeResult,
   segmentProgress,
@@ -90,15 +92,34 @@ describe('每日训练排课', () => {
     expect(answered.abilities.saying!.attempts).toBe(sayings.length);
   });
 
-  it('两节配合短课没学完不出配合判断题；学完后热身里出现，答错进复习队列，复习时原样重出', () => {
-    const kindsOf = (data: TrainingData) => data.session!.items.flatMap(({ item }) => (item.type === 'quiz' ? [item.kind] : []));
-    expect(unlockedKinds(LESSON_ORDER.filter((id) => id !== 'teamBlock'))).not.toContain('teamplay');
-    expect(unlockedKinds(LESSON_ORDER.filter((id) => id !== 'teamGive'))).not.toContain('teamplay');
-    const partial = plan({ ...defaultTrainingData(), sessionCount: 9, lessonsDone: LESSON_ORDER.filter((id) => id !== 'teamBlock' && id !== 'teamGive') }, 31);
-    expect(partial.session!.items[0].item).toEqual({ type: 'lesson', lessonId: 'teamGive' });
-    expect(kindsOf(partial)).not.toContain('teamplay');
-    const lastLesson = plan({ ...defaultTrainingData(), sessionCount: 9, lessonsDone: LESSON_ORDER.filter((id) => id !== 'teamBlock') }, 31);
-    expect(lastLesson.session!.items[0].item).toEqual({ type: 'lesson', lessonId: 'teamBlock' });
+  it('配合判断按类别解锁：只学“配合”那节只出队友配合，只学“跟牌”那节只出拆不拆和还贡；两节都学完三类都出；答错进复习队列，复习时原样重出', () => {
+    const teamplayItems = (data: TrainingData) => data.session!.items.flatMap(({ item }) => (item.type === 'quiz' && item.kind === 'teamplay' ? [item] : []));
+    const categories = (data: TrainingData) => new Set(teamplayItems(data).map((item) => generateTeamplayQuiz(item.seed, item.tier!).category));
+    const neither = LESSON_ORDER.filter((id) => id !== 'teamBlock' && id !== 'teamGive');
+    expect(unlockedKinds(neither)).not.toContain('teamplay');
+    expect(unlockedKinds([...neither, 'teamGive'])).toContain('teamplay');
+    expect(unlockedKinds([...neither, 'teamBlock'])).toContain('teamplay');
+
+    for (let seed = 0; seed < 60; seed += 1) {
+      const isTeammate = teamplayCategoryOf(seed, 1) === 'teammate';
+      expect(quizLessonsDone('teamplay', seed, 1, [...neither, 'teamGive'])).toBe(isTeammate);
+      expect(quizLessonsDone('teamplay', seed, 1, [...neither, 'teamBlock'])).toBe(!isTeammate);
+      expect(quizLessonsDone('teamplay', seed, 1, [...LESSON_ORDER])).toBe(true);
+    }
+    let giveOnlyCount = 0;
+    for (let base = 40; base < 46; base += 1) {
+      const giveOnly = plan({ ...defaultTrainingData(), sessionCount: 9, lessonsDone: neither }, base);
+      expect(giveOnly.session!.items[0].item).toEqual({ type: 'lesson', lessonId: 'teamGive' });
+      expect(giveOnly.session!.items.some(({ item }) => item.type === 'lesson' && item.lessonId === 'teamBlock')).toBe(false);
+      giveOnlyCount += teamplayItems(giveOnly).length;
+      expect([...categories(giveOnly)].every((category) => category === 'teammate')).toBe(true);
+    }
+    expect(giveOnlyCount).toBeGreaterThan(0);
+    const seen = new Set<string>();
+    for (let base = 50; base < 60; base += 1) {
+      for (const category of categories(plan({ ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER] }, base))) seen.add(category);
+    }
+    expect([...seen].sort()).toEqual(['return', 'split', 'teammate']);
 
     const all = plan({ ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER] }, 32);
     const teamplay = all.session!.items.filter(({ segment, item }) => segment === 'warmup' && item.type === 'quiz' && item.kind === 'teamplay');

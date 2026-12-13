@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { returnCandidates } from './guandanMatch';
-import { canBeat, classifyHand, isWildCard, rankPower } from './guandanRules';
+import { canBeat, classifyHand, getPreferredPattern, isWildCard, rankPower } from './guandanRules';
 import { solveHand } from './handSolver';
 import { yieldToEventLoop } from './selfPlay.checks/runPart';
+import { playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { generateQuiz, quizSignature, QUIZ_TIERS } from './quiz';
 import type { QuizTier } from './quiz';
 import { chooseReturnCard, decideAction, isBombLike } from './tableAI';
 import { flawsOf, returnFlaws, TEAMPLAY_CATEGORIES } from './teamplay';
 import type { FlawId, TeamplayCategory } from './teamplay';
-import { generateTeamplayQuiz, PASS_OPTION, RETURN_HAND_SIZE } from './teamplayQuiz';
+import { generateTeamplayQuiz, PASS_OPTION, RETURN_HAND_SIZE, teamplayCategoryOf } from './teamplayQuiz';
 import type { TeamplayQuiz } from './teamplayQuiz';
 import type { Card, CardRank } from '@/types/guandan';
 import type { GameState } from '@/types/simulation';
@@ -28,6 +29,24 @@ const without = (cards: Card[], used: Card[]) => {
 };
 const extra = (cards: Card[], play: Play, level: string) => hands(without(cards, play.cards), level) + 1 - hands(cards, level);
 
+/** 穷举手里所有张数对得上的组合：能用普通牌压上一手的组合里，最少多出几手（没有能压的返回 Infinity）。 */
+function exhaustiveLeastExtra(cards: Card[], last: Card[], level: string): number {
+  const lastPattern = getPreferredPattern(classifyHand(last, level).patterns)!;
+  const base = hands(cards, level);
+  let best = Infinity;
+  const pick = (start: number, chosen: Card[]) => {
+    if (chosen.length === last.length) {
+      const beats = classifyHand(chosen, level).patterns.some((pattern) => !isBombLike(pattern) && canBeat(pattern, lastPattern, level));
+      if (beats) best = Math.min(best, hands(without(cards, chosen), level) + 1 - base);
+      return;
+    }
+    for (let index = start; index <= cards.length - (last.length - chosen.length); index += 1) pick(index + 1, [...chosen, cards[index]]);
+  };
+  pick(0, []);
+  return best;
+}
+const EXHAUSTIVE_PER_TIER = 40;
+
 function checkState(state: GameState) {
   const all = Object.values(state.players).flatMap((player) => player.cards);
   for (const player of Object.values(state.players)) expect(player.cardCount).toBe(player.cards.length);
@@ -38,7 +57,7 @@ function checkState(state: GameState) {
   expect(state.table.currentPlayer).toBe('self');
 }
 
-function checkPlayQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>) {
+function checkPlayQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>, exhaustive: { wait: number; free: number }) {
   const state = quiz.state!;
   checkState(state);
   const level = state.table.level;
@@ -76,9 +95,14 @@ function checkPlayQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>) {
       expect(threat).toBeGreaterThanOrEqual(10);
       expect(correct).toBeNull();
       for (const play of wrong) expect(isBombLike(play!.pattern) || extra(self, play!, level) >= 1).toBe(true);
+      if (exhaustive.wait > 0) {
+        exhaustive.wait -= 1;
+        expect(exhaustiveLeastExtra(self, last!.cards, level), '任何普通牌的压法都要多出手数').toBeGreaterThanOrEqual(1);
+      }
       break;
     case 'split-stop':
       expect(threat).toBeLessThanOrEqual(2);
+      expect(last!.player, '你是最后一个能拦的').toBe('enemy1');
       expect(correct && !isBombLike(correct.pattern)).toBe(true);
       expect(wrong).toEqual([null]);
       break;
@@ -86,6 +110,22 @@ function checkPlayQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>) {
       expect(threat).toBeGreaterThanOrEqual(3);
       expect(extra(self, correct!, level)).toBeLessThanOrEqual(0);
       for (const play of wrong) expect(play && extra(self, play, level) >= 1).toBe(true);
+      if (exhaustive.free > 0) {
+        exhaustive.free -= 1;
+        for (const play of wrong) {
+          const sameStrength = (cards: Card[]) => classifyHand(cards, level).patterns.some((pattern) => playSignature(pattern) === playSignature(play!.pattern));
+          let best = Infinity;
+          const pick = (start: number, chosen: Card[]) => {
+            if (chosen.length === play!.cards.length) {
+              if (sameStrength(chosen)) best = Math.min(best, extra(self, { cards: chosen, pattern: play!.pattern }, level));
+              return;
+            }
+            for (let index = start; index <= self.length - (play!.cards.length - chosen.length); index += 1) pick(index + 1, [...chosen, self[index]]);
+          };
+          pick(0, []);
+          expect(best, `${quiz.options[wrong.indexOf(play)]} 换哪种组法都要多出手数`).toBeGreaterThanOrEqual(1);
+        }
+      }
       break;
     case 'teammate-hold':
       expect(last!.player).toBe('teammate');
@@ -124,12 +164,17 @@ function checkReturnQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>) {
   expect(isWildCard(correct, level)).toBe(false);
   const base = hands(hand, level);
   expect(hands(without(hand, [correct]), level), '对的那张是闲着的单张').toBe(base - 1);
+  expect(quiz.explanation, '教练理由与要点一致：还的是闲着的单张').toContain('在不拆组合的 2–10 单张里挑最小的一张');
+  const bombs = (cards: Card[]) => solveHand(cards, level).plays.filter((play) => isBombLike(play.pattern)).length;
   cards.forEach((card, index) => {
     if (index === quiz.correctIndex) return;
     const breaks = hands(without(hand, [card]), level) !== base - 1;
     const found = returnFlaws(hand, level, card);
     expect(found.length, quiz.options[index]).toBeGreaterThan(0);
-    if (!isWildCard(card, level) && !breaks) expect(found, '手数没变时只能是拆了炸弹').toEqual(['breakForReturn']);
+    if (!isWildCard(card, level) && !breaks) {
+      expect(found, '手数照样少一手时只能是拆了炸弹').toEqual(['breakForReturn']);
+      expect(bombs(without(hand, [card])), '独立求解：炸弹真的少了').toBeLessThan(bombs(hand));
+    }
     found.forEach((flaw) => seen.add(flaw));
   });
   if (quiz.tier === 1) expect(cards.some((card) => isWildCard(card, level))).toBe(false);
@@ -142,6 +187,7 @@ describe('配合判断题', () => {
   for (const category of TEAMPLAY_CATEGORIES) {
     for (const tier of QUIZ_TIERS) {
       it(`${category} · 第 ${tier} 档 ${COUNTS[category]} 道：局面合法、对的一手等于教练、错的都有不行的理由、对照表复算一致`, async () => {
+        const exhaustive = { wait: EXHAUSTIVE_PER_TIER, free: EXHAUSTIVE_PER_TIER };
         for (let seed = 1; seed <= COUNTS[category]; seed += 1) {
           if (seed % 20 === 0) await yieldToEventLoop();
           const quiz = generateTeamplayQuiz(seed, tier, category);
@@ -158,7 +204,7 @@ describe('配合判断题', () => {
           }
           bands.add(quiz.band);
           if (category === 'return') checkReturnQuiz(quiz, seen);
-          else checkPlayQuiz(quiz, seen);
+          else checkPlayQuiz(quiz, seen, exhaustive);
         }
       }, 300_000);
     }
@@ -188,9 +234,29 @@ describe('出题入口', () => {
     expect([...categories].sort()).toEqual([...TEAMPLAY_CATEGORIES].sort());
   });
 
-  it('还贡题一道在 200 毫秒内出好（测试机上；手机慢几倍也在 1 秒左右）', () => {
-    const start = performance.now();
-    for (let seed = 1; seed <= 20; seed += 1) generateTeamplayQuiz(seed, 3, 'return');
-    expect((performance.now() - start) / 20).toBeLessThan(200);
+  it('指定类别时，种子本来就出这一类的话出的是同一道题（练习页和每日训练、复习一致）', () => {
+    for (const tier of QUIZ_TIERS) {
+      for (let seed = 1; seed <= 30; seed += 1) {
+        const plain = generateTeamplayQuiz(seed, tier);
+        expect(plain.category).toBe(teamplayCategoryOf(seed, tier));
+        expect(quizSignature(generateTeamplayQuiz(seed, tier, plain.category))).toBe(quizSignature(plain));
+      }
+    }
+  });
+
+  it('还贡题平均 100 毫秒、最慢一道 600 毫秒内出好（测试机上）', () => {
+    let total = 0;
+    let slowest = 0;
+    for (let seed = 1; seed <= 40; seed += 1) {
+      for (const tier of QUIZ_TIERS) {
+        const start = performance.now();
+        generateTeamplayQuiz(seed, tier, 'return');
+        const ms = performance.now() - start;
+        total += ms;
+        slowest = Math.max(slowest, ms);
+      }
+    }
+    expect(total / 120).toBeLessThan(100);
+    expect(slowest).toBeLessThan(600);
   });
 });

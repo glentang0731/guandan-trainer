@@ -40,7 +40,7 @@ function CategoryPicker({ value, onChange }: { value: CategoryChoice; onChange: 
           aria-pressed={value === choice}
           onClick={() => onChange(choice)}
           className={cn(
-            'min-h-11 rounded-full border px-4 text-sm font-semibold',
+            'min-h-11 rounded-full border px-3 text-sm font-semibold',
             value === choice ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground',
           )}
         >

@@ -1,6 +1,8 @@
 import { generateQuiz, QUIZ_KIND_NAMES, quizSignature } from '@/domain/quiz';
 import type { QuizKind, QuizTier } from '@/domain/quiz';
 import { createRng, shuffle } from '@/domain/random';
+import { TEAMPLAY_CATEGORY_LESSON } from '@/domain/teamplay';
+import { teamplayCategoryOf } from '@/domain/teamplayQuiz';
 import { getLesson, LESSON_ORDER } from '@/data/lessons';
 import type { LessonId } from '@/data/lessons';
 import { getLocalDateKey, LEVEL_CONFIGS, loadProgress, loadTraining, recordQuizAnswer, saveTraining } from '@/lib/storage';
@@ -88,9 +90,17 @@ export function abilityOf(item: SessionItem): AbilityKey | null {
   return item.type;
 }
 
+/** 配合判断按类别解锁：学了哪节短课，就出那节对应的类别；学了一节就算解锁这个题型。 */
 export function unlockedKinds(lessonsDone: readonly LessonId[]): QuizKind[] {
-  return (Object.keys(KIND_PREREQUISITES) as QuizKind[])
-    .filter((kind) => KIND_PREREQUISITES[kind].every((lesson) => lessonsDone.includes(lesson)));
+  return (Object.keys(KIND_PREREQUISITES) as QuizKind[]).filter((kind) => (kind === 'teamplay'
+    ? KIND_PREREQUISITES[kind].some((lesson) => lessonsDone.includes(lesson))
+    : KIND_PREREQUISITES[kind].every((lesson) => lessonsDone.includes(lesson))));
+}
+
+/** 这道题的内容是不是已经学过（只有配合判断要按种子看类别）。 */
+export function quizLessonsDone(kind: QuizKind, seed: number, tier: QuizTier, lessonsDone: readonly LessonId[]): boolean {
+  if (kind !== 'teamplay') return true;
+  return lessonsDone.includes(TEAMPLAY_CATEGORY_LESSON[teamplayCategoryOf(seed, tier)]);
 }
 
 export function abilityAccuracy(stats: AbilityStats | undefined): number | null {
@@ -148,7 +158,8 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
   const sizes = options.short ? SESSION_SIZES.short : SESSION_SIZES.full;
   const pendingLessons = LESSON_ORDER.filter((id) => !data.lessonsDone.includes(id));
   const newLessons = pendingLessons.slice(0, data.sessionCount === 0 ? FIRST_SESSION_LESSONS : LATER_SESSION_LESSONS);
-  const kinds = unlockedKinds([...data.lessonsDone, ...newLessons]);
+  const learned = [...data.lessonsDone, ...newLessons];
+  const kinds = unlockedKinds(learned);
   const items: PlannedItem[] = newLessons.map((lessonId) => ({ segment: 'lesson', item: { type: 'lesson', lessonId } }));
 
   const used = new Set(data.recentSignatures);
@@ -158,7 +169,8 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
     const tier = tierFor(data.abilities[kind]);
     let seed = 0;
     for (let attempt = 0; attempt < 50; attempt += 1) {
-      seed = (options.seedBase + Math.imul(counter += 1, 0x9e3779b1)) >>> 0;
+      do seed = (options.seedBase + Math.imul(counter += 1, 0x9e3779b1)) >>> 0;
+      while (!quizLessonsDone(kind, seed, tier, learned));
       const signature = quizSignature(generateQuiz(kind, seed, tier));
       if (!used.has(signature)) {
         used.add(signature);

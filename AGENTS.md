@@ -31,7 +31,7 @@ CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:co
 3. **所有牌操作按实体牌 ID（`card.id`）**，不能按“点数+花色”删牌——两副牌有重复面。
 4. **不得写“最优”“最少手数”**，除非该结论由可证明的求解器给出且有测试。目前只有 `src/domain/handSolver.ts#solveHand` 的手数可以称为“最少手数”（与穷举对照测试见 `handSolver.test.ts`）；它的分法只是“一种最少手数的分法”，不是“最优打法”。
 5. **题库改动要换新 ID**（如 `a1-v3`）。进度按题目 ID 存在本地；复用旧 ID 会让用户继承已失效的通过状态。
-6. **决策题（`decision`）保持关闭**，直到题目局面由规则引擎验证、答案可复算（见 `src/data/questionBankStatus.ts`）。
+6. **决策题只以“配合判断”（quiz 题型 `teamplay`，阶段 8）的形式开放**：局面由出题器按规则引擎生成，判对错按教练思路、只用一眼分得出的局面，对的选项必须等于电脑玩家（`tableAI`）的决定，错的选项各有 `src/domain/teamplay.ts` 能核对的“不行的理由”（Glen 2026-12-14 定）。旧的手写决策题已删除，不要再加手写答案的决策题（见 `src/data/questionBankStatus.ts`）。
 7. **教练牌桌在通过自动自对弈检查（2000 局无非法动作、无卡死）后才开放**（Glen 2026-11-29 同意）。检查在 `src/domain/selfPlay.checks/`，随 `build` 每次都跑；改了牌桌/电脑玩家后它不过就不能交付。
 8. 进贡、还贡、抗贡、升级在范围内（阶段 4）：先做课程与小测，再接入牌桌；规则细节有疑问时列出来问 Glen。
 9. UI 一律**简体中文**；按手机竖屏（约 375px 宽）设计；可点区域至少 44px（现用 `min-h-11`）；颜色不能是唯一的状态标识（牌面用文字徽标“配”“级”“大王”“小王”）。
@@ -58,7 +58,7 @@ CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:co
 ## 目录速览
 
 ```
-src/domain/     规则引擎(guandanRules)、动作状态机(guandanGame)、整局规则：升级/进贡/还贡/抗贡(guandanMatch)、出牌生成(moveGenerator)、出题(quiz)、最少手数(handSolver)、随机理牌(arrangeDeal)、电脑玩家(tableAI)、教练与复盘(tableCoach)、自动对打检验(selfPlay + selfPlay.checks/)、口诀目录与场景判定(sayings，阶段 7)、口诀题(sayingQuiz)——纯函数，无 React
+src/domain/     规则引擎(guandanRules)、动作状态机(guandanGame)、整局规则：升级/进贡/还贡/抗贡(guandanMatch)、出牌生成(moveGenerator)、出题(quiz)、最少手数(handSolver)、随机理牌(arrangeDeal)、电脑玩家(tableAI)、教练与复盘(tableCoach)、自动对打检验(selfPlay + selfPlay.checks/)、口诀目录与场景判定(sayings，阶段 7)、口诀题(sayingQuiz)、配合判断的“不行的理由”(teamplay，阶段 8)与配合判断题(teamplayQuiz)——纯函数，无 React
 src/data/       题库(理牌/记牌/决策)与校验；questionBankStatus 控制题库开关
 src/lib/        storage(本地数据信封/关卡)、cardSort(按牌力排序)、cardLevel、pokerData(兼容层)、dailyTraining(每日训练编排)
 src/sections/   各页面：Home/Training/Progress/Cheatsheet/Lesson/Quiz/Arrange/RandomArrange/Memory/Decision/DailyTraining/CoachTable(教练牌桌)

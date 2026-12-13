@@ -16,6 +16,7 @@ import {
   checkReturn,
   extraHands,
   flawDetail,
+  leastExtraHands,
   flawsOf,
   flawText,
   returnFlaws,
@@ -246,7 +247,7 @@ function buildSplit(rng: Rng, seed: number, tier: QuizTier, band: TeamplayBand):
   let correct: Play | null;
   let wrong: (Play | null)[];
   if (band === 'split-wait') {
-    if (decision.play || normal.some((item) => extraHands(self, item, level) < 1)) return null;
+    if (decision.play || normal.some((item) => leastExtraHands(self, item, level) < 1)) return null;
     correct = null;
     const room = MAX_OPTIONS[tier] - 1 - (bombs.length > 0 ? 1 : 0);
     wrong = [...normal.slice(0, 1), ...shuffle(rng, normal.slice(1)).slice(0, room - 1), ...bombs.slice(0, 1)];
@@ -257,9 +258,9 @@ function buildSplit(rng: Rng, seed: number, tier: QuizTier, band: TeamplayBand):
   } else {
     if (!decision.play || isBombLike(decision.play.pattern) || extraHands(self, decision.play, level) > 0) return null;
     correct = decision.play;
-    wrong = shuffle(rng, normal.filter((item) => extraHands(self, item, level) >= 1));
+    wrong = shuffle(rng, normal.filter((item) => leastExtraHands(self, item, level) >= 1));
   }
-  const situation = `${POSITION_NAMES[leader]}出了 ${playLabel(play, level)}${leader === 'enemy1' ? '，队友和上家都过了' : ''}。你手里组好的牌里没有能直接压的`;
+  const situation = `${POSITION_NAMES[leader]}出了 ${playLabel(play, level)}${leader === 'enemy1' ? '，队友和上家都过了' : ''}。你手里组好的牌里没有能直接压的普通牌`;
   return playQuiz(rng, { seed, tier, category: 'split', band }, state, correct, wrong,
     `${countsLine(state)}。${situation}。按教练思路，这一手怎么打？`,
     TEAMPLAY_TAKEAWAYS.split, decision.reason, [...tableGroup(state), handGroup(state)]);
@@ -319,6 +320,7 @@ function buildReturn(rng: Rng, seed: number, tier: QuizTier): TeamplayQuiz | nul
   if (!candidates.some((card) => /^(10|[2-9])$/.test(card.rank))) return null;
   const { card: correct, reason } = chooseReturnCard(hand, level);
   if (isWildCard(correct, level) || correct.rank === level) return null;
+  if (!planHand(hand, level).some((play) => play.cards.length === 1 && play.cards[0].id === correct.id)) return null;
 
   const checks = new Map<string, ReturnCheck>();
   const correctCheck = checkReturn(hand, level, correct);
@@ -380,14 +382,28 @@ const BUILDERS: Record<TeamplayCategory, (rng: Rng, seed: number, tier: QuizTier
 
 const MAX_ATTEMPTS = 600;
 
-/** category 不传时按种子随机选一类（每日训练、复习都这样调，种子能原样重现）。分段先定，避免好出的分段挤掉难出的。 */
+const quizRng = (seed: number, tier: QuizTier) => createRng(Math.imul(seed, 0x2c1b3c6d) + 0x1b873593 + tier * 0x165667b1);
+
+/** 不指定类别时这个种子出哪一类（每日训练按已学短课挑种子用，不用真的出题）。 */
+export function teamplayCategoryOf(seed: number, tier: QuizTier): TeamplayCategory {
+  return pickOne(quizRng(seed, tier), TEAMPLAY_CATEGORIES);
+}
+
+/**
+ * category 不传时按种子选一类（每日训练、复习都这样调，种子能原样重现）；传了类别时，种子本来就出这一类的话出的是同一道题。
+ * 分段先定，避免好出的分段挤掉难出的；这一段实在出不来再按顺序试同类的其他分段，不换类别。
+ */
 export function generateTeamplayQuiz(seed: number, tier: QuizTier, category?: TeamplayCategory): TeamplayQuiz {
-  const rng = createRng(Math.imul(seed, 0x2c1b3c6d) + 0x1b873593 + tier * 0x165667b1);
-  const chosen = category ?? pickOne(rng, TEAMPLAY_CATEGORIES);
-  const band = pickOne(rng, TEAMPLAY_BANDS[chosen][tier]);
-  for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
-    const quiz = BUILDERS[chosen](rng, seed, tier, band);
-    if (quiz && quiz.correctIndex >= 0) return quiz;
+  const rng = quizRng(seed, tier);
+  const natural = pickOne(rng, TEAMPLAY_CATEGORIES);
+  const chosen = category ?? natural;
+  const bands = TEAMPLAY_BANDS[chosen][tier];
+  const first = pickOne(rng, bands);
+  for (const band of [first, ...bands.filter((item) => item !== first)]) {
+    for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
+      const quiz = BUILDERS[chosen](rng, seed, tier, band);
+      if (quiz && quiz.correctIndex >= 0) return quiz;
+    }
   }
-  throw new Error(`出题失败：配合判断题 ${chosen}/${band} 多次尝试仍未得到合格题目`);
+  throw new Error(`出题失败：配合判断题 ${chosen} 多次尝试仍未得到合格题目`);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classifyHand, createDeck, getPreferredPattern, RULESET_ID } from './guandanRules';
 import type { Play } from './moveGenerator';
-import { checkReturn, extraHands, flawsOf, flawText, returnFlaws, TEAMPLAY_TAKEAWAYS } from './teamplay';
+import { checkReturn, extraHands, flawsOf, flawText, leastExtraHands, returnFlaws, TEAMPLAY_TAKEAWAYS } from './teamplay';
 import type { FlawId } from './teamplay';
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
@@ -68,6 +68,16 @@ describe('拆牌多出几手', () => {
     const pair = hand('8:spades', '8:hearts');
     expect(extraHands(pair, play(pair, '2'), '2')).toBe(0);
   });
+
+  it('三带二换一对带就不多出手数时，这手不算“要多出手数”（出牌生成会把带哪一对合并成一种）', () => {
+    const own = hand('K:spades', 'K:hearts', 'K:diamonds', '8:spades', '8:hearts', '5:spades', '5:hearts', '5:diamonds', '5:clubs');
+    const withFives = play(pick(own, 0, 1, 2, 5, 6), '2');
+    expect(extraHands(own, withFives, '2')).toBe(1);
+    expect(leastExtraHands(own, withFives, '2')).toBe(0);
+    const last = hand('3:clubs', '3:diamonds', '3:hearts', '2:clubs', '2:diamonds');
+    const state = table({ self: own, counts: { enemy1: 15 }, last: { player: 'enemy1', cards: last } });
+    expect(flaws(state, pick(own, 0, 1, 2, 5, 6))).toEqual([]);
+  });
 });
 
 describe('跟牌：对手出的牌', () => {
@@ -85,6 +95,23 @@ describe('跟牌：对手出的牌', () => {
     expect(flaws(at(2))).toEqual(['letThrough']);
     expect(flaws(at(1))).toEqual(['letThrough']);
     expect(flaws(at(3))).toEqual([]);
+  });
+
+  it('上家出的牌：你过了队友还能管，不算放他走；队友已出完才算', () => {
+    const fromUpper = (teammate: number) => table({ self, counts: { enemy2: 1, teammate }, last: { player: 'enemy2', cards: pair5 } });
+    expect(flaws(fromUpper(10))).toEqual([]);
+    expect(flaws(fromUpper(0))).toEqual(['letThrough']);
+  });
+
+  it('接风：出牌的对手已出完，看接风的搭档剩几张（2/3 张、9/10 张的边界）', () => {
+    const jiefeng = (count: number, cards = self) => table({ self: cards, counts: { enemy1: 0, enemy2: count }, last: { player: 'enemy1', cards: pair5 } });
+    expect(flaws(jiefeng(2))).toEqual(['letThrough']);
+    expect(flaws(jiefeng(3))).toEqual([]);
+    expect(flaws(jiefeng(2), pick(self, 0, 1))).toEqual([]);
+    expect(flaws(jiefeng(3), pick(self, 0, 1))).toEqual(['extraHands']);
+    const withBomb = hand('9:spades', '9:hearts', '9:diamonds', '9:clubs', '3:clubs', '5:diamonds', 'K:hearts');
+    expect(flaws(jiefeng(10, withBomb), pick(withBomb, 0, 1, 2, 3))).toEqual(['wasteBomb']);
+    expect(flaws(jiefeng(9, withBomb), pick(withBomb, 0, 1, 2, 3))).toEqual([]);
   });
 
   it('只有炸弹能压时，对手报单也不算“能压却过”', () => {
@@ -207,7 +234,11 @@ describe('文案', () => {
     }
   });
 
-  it('拆炸弹但手数不变时不说“多出几手”', () => {
-    expect(flawText('breakForReturn', { handsAfter: 6, cleanHands: 6, bombsLost: 1 })).toBe('还它会拆开炸弹：剩下的牌手数一样，但炸弹少了 1 个');
+  it('拆组合但手数照样少一手时，只说重新组牌后少了炸弹', () => {
+    expect(flawText('breakForReturn', { handsAfter: 6, cleanHands: 6, bombsLost: 1 })).toBe('还它要拆开组好的牌：剩下的牌照样少一手，但重新组牌后炸弹少了 1 个');
+  });
+
+  it('多出几手的说法把这一手也算进去', () => {
+    expect(flawText('extraHands', { extra: 1 })).toBe('要拆开组好的牌：按一种最少手数的分法算，连这一手在内要多出 1 手');
   });
 });
