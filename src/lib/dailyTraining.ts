@@ -42,6 +42,14 @@ export const SEGMENT_NAMES: Record<SegmentKey, string> = {
 };
 
 const WARMUP_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wild', 'tribute', 'upgrade', 'saying'];
+/** 这几类基础题毕业后不再进每日训练（Glen 2026-12-13 定：不抽查）。 */
+export const GRADUATING_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wild'];
+const GRADUATE_ANSWERED = 20;
+const GRADUATE_ACCURACY = 0.9;
+/** 热身里每类题最多出几道（薄弱的题型算两份）；没毕业的题不够就少出，不凑数。 */
+const WARMUP_PER_KIND = 2;
+/** 每日训练的看回放记牌题从进阶起步：入门只问出过几张大王、级牌，太像数数。 */
+const MIN_REPLAY_TIER: QuizTier = 2;
 /** practice 是“找出能压的牌”的题数；tables 是实战段打几副教练牌（牌桌开放后才排）。 */
 export const SESSION_SIZES = {
   full: { warmup: 16, practice: 2, tables: 1 },
@@ -67,7 +75,7 @@ export function countedMs(item: SessionItem | undefined, ms: number): number {
 }
 /** 理牌日的理牌手数（10 分钟短节只理 1 手）：入门固定题没通过完时先出 1 道固定题，其余是随机牌。 */
 const ARRANGE_PER_SESSION = 2;
-/** 记牌日的题数（10 分钟短节只 1 题）：入门固定题没通过完时先出 1 道固定题，其余是看回放再答的记牌题。 */
+/** 记牌日看回放再答的记牌题数（10 分钟短节只 1 题）。入门固定题只给数字做减法，不进每日训练。 */
 const REPLAYS_PER_SESSION = 2;
 
 /** 某一项属于哪个能力（随机理牌和入门理牌都算“理牌”）。 */
@@ -101,6 +109,12 @@ export function tierFor(stats: AbilityStats | undefined): QuizTier {
   if (answered >= 15 && accuracy >= 0.9) return 3;
   if (answered >= 8 && accuracy >= 0.75) return 2;
   return 1;
+}
+
+/** 已到挑战档，并且最近 20 题答对九成以上。 */
+export function isGraduated(kind: AbilityKey, stats: AbilityStats | undefined): boolean {
+  if (!(GRADUATING_KINDS as AbilityKey[]).includes(kind) || (stats?.recent.length ?? 0) < GRADUATE_ANSWERED) return false;
+  return tierFor(stats) === 3 && (abilityAccuracy(stats) ?? 0) >= GRADUATE_ACCURACY;
 }
 
 function isPassed(progress: UserProgress, id: string): boolean {
@@ -154,12 +168,14 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
     return { type: 'quiz', kind, seed, tier };
   };
 
-  const reviews = data.reviewQueue.filter((ref) => kinds.includes(ref.kind) && isDue(ref, options.date)).slice(0, REVIEW_LIMIT);
+  const active = kinds.filter((kind) => !isGraduated(kind, data.abilities[kind]));
+  const reviews = data.reviewQueue.filter((ref) => active.includes(ref.kind) && isDue(ref, options.date)).slice(0, REVIEW_LIMIT);
   for (const ref of reviews) items.push({ segment: 'warmup', item: { type: 'quiz', kind: ref.kind, seed: ref.seed, tier: ref.tier, review: true } });
-  const warmupKinds = WARMUP_KINDS.filter((kind) => kinds.includes(kind));
+  const warmupKinds = WARMUP_KINDS.filter((kind) => active.includes(kind));
   const weighted = warmupKinds.flatMap((kind) => (isWeak(data.abilities[kind]) ? [kind, kind] : [kind]));
+  const warmupSize = Math.min(sizes.warmup, reviews.length + weighted.length * WARMUP_PER_KIND);
   let cycle: QuizKind[] = [];
-  for (let i = reviews.length; i < sizes.warmup && weighted.length > 0; i += 1) {
+  for (let i = reviews.length; i < warmupSize; i += 1) {
     if (cycle.length === 0) cycle = shuffle(rng, weighted);
     const kind = cycle.pop()!;
     items.push({ segment: 'warmup', item: freshQuiz(kind) });
@@ -173,10 +189,8 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
       items.push({ segment: 'special', item: { type: 'randomArrange', seed: (options.seedBase + Math.imul(i + 1, 0x632be5ab)) >>> 0, tier } });
     }
   } else {
-    const intro = pickIntroProblems('memory', options.progress, 1).filter((id) => !isPassed(options.progress, id));
-    for (const problemId of intro) items.push({ segment: 'special', item: { type: 'memory', problemId } });
-    const tier = tierFor(data.abilities.memory);
-    for (let i = intro.length; i < (options.short ? 1 : REPLAYS_PER_SESSION); i += 1) {
+    const tier = Math.max(MIN_REPLAY_TIER, tierFor(data.abilities.memory)) as QuizTier;
+    for (let i = 0; i < (options.short ? 1 : REPLAYS_PER_SESSION); i += 1) {
       items.push({ segment: 'special', item: { type: 'replay', seed: (options.seedBase + Math.imul(i + 1, 0x4f1bbcdd)) >>> 0, tier } });
     }
   }

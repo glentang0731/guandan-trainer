@@ -7,6 +7,7 @@ import {
   addDailyResult,
   addDays,
   countedMs,
+  isGraduated,
   planSession,
   recordItemResult,
   recordPracticeResult,
@@ -43,11 +44,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('每日训练排课', () => {
-  it('第一节课：先上 5 节短课，再热身 16 题、入门理牌 1 题 + 随机理牌 1 手、实战（找能压的牌 2 题 + 教练牌 1 副）', () => {
+  it('第一节课：先上 5 节短课，再热身（已解锁 3 类各 2 题）、入门理牌 1 题 + 随机理牌 1 手、实战（找能压的牌 2 题 + 教练牌 1 副）', () => {
     const session = plan(defaultTrainingData(), 1).session!;
     expect(segmentProgress(session)).toEqual([
       { segment: 'lesson', done: 0, total: 5 },
-      { segment: 'warmup', done: 0, total: 16 },
+      { segment: 'warmup', done: 0, total: 6 },
       { segment: 'special', done: 0, total: 2 },
       { segment: 'practice', done: 0, total: 3 },
     ]);
@@ -113,27 +114,20 @@ describe('每日训练排课', () => {
     expect(lessons).toEqual([{ segment: 'lesson', item: { type: 'lesson', lessonId: 'wild' } }]);
     expect(second.session!.items.some(({ item }) => item.type === 'quiz' && item.kind === 'wild')).toBe(true);
     const special = second.session!.items.filter(({ segment }) => segment === 'special').map(({ item }) => item.type);
-    expect(special).toEqual(['memory', 'replay']);
+    expect(special).toEqual(['replay', 'replay']);
   });
 
-  it('记牌日：入门记牌题没通过完时先出 1 道，其余是看回放答题；都通过后全是回放题，难度跟着记牌正确率走', () => {
+  it('记牌日：入门算术记牌题不进每日训练，只出看回放答题；回放题从进阶起步，答得稳再升到挑战', () => {
     const memoryDay = { ...defaultTrainingData(), sessionCount: 1, lessonsDone: [...LESSON_ORDER] };
-    const passedAll = getDefaultProgress();
-    for (const level of LEVEL_CONFIGS.filter((item) => item.type === 'memory')) {
-      for (const id of level.problemIds) {
-        passedAll.problemMap[id] = { problemId: id, type: 'memory', status: 'passed', attempts: 1, correctStreak: 1, lastCorrectAt: 1, lastAttemptAt: 1 };
-      }
-    }
-    const stats = { attempts: 10, correct: 10, totalMs: 0, recent: Array(10).fill(1) };
-    const data = { ...memoryDay, abilities: { memory: stats } };
-    const special = planSession(data, { date: '2026-12-08', short: false, seedBase: 4, now: 0, progress: passedAll }).session!
+    const specialOf = (data: TrainingData, short: boolean) => planSession(data, { date: '2026-12-08', short, seedBase: 4, now: 0, progress }).session!
       .items.filter(({ segment }) => segment === 'special').map(({ item }) => item);
-    expect(special.map((item) => item.type)).toEqual(['replay', 'replay']);
-    expect(special.every((item) => item.type === 'replay' && item.tier === 2)).toBe(true);
-    expect(new Set(special.map((item) => (item.type === 'replay' ? item.seed : 0))).size).toBe(2);
-    const short = planSession(memoryDay, { date: '2026-12-08', short: true, seedBase: 4, now: 0, progress }).session!
-      .items.filter(({ segment }) => segment === 'special').map(({ item }) => item.type);
-    expect(short).toEqual(['memory']);
+    const fresh = specialOf(memoryDay, false);
+    expect(fresh.map((item) => item.type)).toEqual(['replay', 'replay']);
+    expect(fresh.every((item) => item.type === 'replay' && item.tier === 2)).toBe(true);
+    expect(new Set(fresh.map((item) => (item.type === 'replay' ? item.seed : 0))).size).toBe(2);
+    const steady = { attempts: 20, correct: 20, totalMs: 0, recent: Array(20).fill(1) };
+    expect(specialOf({ ...memoryDay, abilities: { memory: steady } }, false).every((item) => item.type === 'replay' && item.tier === 3)).toBe(true);
+    expect(specialOf(memoryDay, true).map((item) => [item.type, item.type === 'replay' ? item.tier : 0])).toEqual([['replay', 2]]);
     expect(abilityOf({ type: 'replay', seed: 1, tier: 1 })).toBe('memory');
   });
 
@@ -147,7 +141,7 @@ describe('每日训练排课', () => {
       }
       data = finish(data);
     }
-    expect(signatures.length).toBeGreaterThan(50);
+    expect(signatures.length).toBeGreaterThan(25);
     expect(new Set(signatures).size).toBe(signatures.length);
   });
 
@@ -162,10 +156,12 @@ describe('每日训练排课', () => {
     expect(countedMs({ type: 'quiz', kind: 'beat', seed: 1 }, 9 * 60_000)).toBe(120_000);
   });
 
-  it('只练 10 分钟：热身 10 题加一个专项，没有实战练习', () => {
+  it('只练 10 分钟：热身最多 10 题加一个专项，没有实战练习', () => {
     const data = finish(plan(defaultTrainingData(), 1));
     const segments = segmentProgress(plan(data, 2, true).session!).map((item) => [item.segment, item.total]);
-    expect(segments).toEqual([['lesson', 1], ['warmup', 10], ['special', 1]]);
+    expect(segments).toEqual([['lesson', 1], ['warmup', 8], ['special', 1]]);
+    const all = { ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER] };
+    expect(segmentProgress(plan(all, 3, true).session!).find(({ segment }) => segment === 'warmup')!.total).toBe(10);
   });
 
   it('答错的题隔 1 天再出；那次答对隔 3 天再出一次，也答对才移出；中间答错从隔 1 天重来', () => {
@@ -273,7 +269,8 @@ describe('每日训练排课', () => {
     expect(summary.weakest?.key).toBe('compare');
     expect(summary.tomorrow).toContain('比大小');
     expect(summary.lessons).toHaveLength(5);
-    const next = plan({ ...data, reviewQueue: [] }, 4).session!;
+    const weakCompare = { attempts: 5, correct: 0, totalMs: 0, recent: [0, 0, 0, 0, 0] };
+    const next = plan({ ...data, reviewQueue: [], abilities: { ...data.abilities, compare: weakCompare } }, 4).session!;
     const warmup = next.items.filter(({ segment }) => segment === 'warmup').map(({ item }) => (item.type === 'quiz' ? item.kind : ''));
     const compareCount = warmup.filter((kind) => kind === 'compare').length;
     expect(compareCount).toBeGreaterThan(warmup.filter((kind) => kind === 'identify').length);
@@ -293,7 +290,7 @@ describe('每日训练排课', () => {
       const { item } = data.session!.items[index];
       return item.type !== 'quiz' || item.kind === 'identify';
     });
-    data = { ...data, abilities: { ...data.abilities, identify: stats(Array(20).fill(1)) } };
+    data = { ...data, abilities: { ...data.abilities, identify: stats(Array(15).fill(1)) } };
     const next = plan(data, 6).session!;
     const quizzes = next.items.flatMap(({ item }) => (item.type === 'quiz' ? [item] : []));
     expect(quizzes.filter((item) => item.kind === 'identify' && !item.review).every((item) => item.tier === 3)).toBe(true);
@@ -305,4 +302,34 @@ describe('每日训练排课', () => {
       expect(review.tier).toBe(original.tier);
     }
   });
+
+  const recentStats = (recent: number[]) => ({ attempts: recent.length, correct: recent.filter(Boolean).length, totalMs: 0, recent });
+
+  it('认牌型、比大小、能不能压、逢人配：挑战档最近 20 题答对九成以上算毕业；进贡、升级、口诀、找能压的牌不毕业', () => {
+    expect(isGraduated('identify', recentStats(Array(19).fill(1)))).toBe(false);
+    expect(isGraduated('identify', recentStats([...Array(18).fill(1), 0, 0]))).toBe(true);
+    expect(isGraduated('compare', recentStats([...Array(17).fill(1), 0, 0, 0]))).toBe(false);
+    expect(isGraduated('beat', recentStats([0, 0, ...Array(18).fill(1)]))).toBe(true);
+    expect(isGraduated('wild', recentStats(Array(20).fill(1)))).toBe(true);
+    expect(isGraduated('wild', undefined)).toBe(false);
+    for (const kind of ['tribute', 'upgrade', 'saying', 'find', 'arrange', 'memory'] as AbilityKey[]) {
+      expect(isGraduated(kind, recentStats(Array(20).fill(1)))).toBe(false);
+    }
+  });
+
+  it('毕业的题型不再进热身（到期的错题也不出），剩下的每类最多 2 题，不凑满 16 题；找能压的牌照常出', () => {
+    const mastered = recentStats(Array(20).fill(1));
+    const abilities = { identify: mastered, compare: mastered, beat: mastered, wild: mastered };
+    const reviewQueue = [{ kind: 'beat' as const, seed: 3, tier: 3 as const, due: '2026-12-01', step: 1 as const }];
+    const data = { ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER], abilities, reviewQueue };
+    const session = planSession(data, { date: '2026-12-13', short: false, seedBase: 8, now: 0, progress }).session!;
+    const warmup = session.items.filter(({ segment }) => segment === 'warmup').map(({ item }) => (item.type === 'quiz' ? item.kind : ''));
+    expect(warmup.sort()).toEqual(['saying', 'saying', 'tribute', 'tribute', 'upgrade', 'upgrade']);
+    expect(session.items.filter(({ item }) => item.type === 'quiz' && item.kind === 'find')).toHaveLength(2);
+    const short = planSession(data, { date: '2026-12-13', short: true, seedBase: 8, now: 0, progress }).session!;
+    expect(short.items.filter(({ segment }) => segment === 'warmup')).toHaveLength(6);
+
+    const basicsOnly = { ...defaultTrainingData(), sessionCount: 3, lessonsDone: ['power', 'basic', 'sequence', 'bombs', 'follow', 'wild'], abilities } as TrainingData;
+    const next = planSession(basicsOnly, { date: '2026-12-13', short: false, seedBase: 9, now: 0, progress }).session!;
+    expect(next.items.filter(({ segment }) => segment === 'warmup').map(({ item }) => (item.type === 'quiz' ? item.kind : ''))).toEqual(['tribute', 'tribute']);  });
 });
