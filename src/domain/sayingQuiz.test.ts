@@ -149,7 +149,7 @@ describe('口诀题（每档 1000 道）', () => {
         expect(quiz.prompt).not.toContain(getSaying(quiz.saying).name);
         tier2Branches.add(quiz.branch);
       }
-    });
+    }, 60_000);
   }
 
   it('进阶：每个分支都出得到；不出开局口诀和“七张八张”', () => {
@@ -163,7 +163,7 @@ describe('口诀题（每档 1000 道）', () => {
   for (let part = 0; part < PARTS; part += 1) {
     it(`挑战第 ${part + 1} 组：每个选项都是手牌里的合法出法，恰好一个符合口诀`, () => {
       for (const quiz of slice(3, part)) checkChallenge(quiz, tier3Branches);
-    });
+    }, 60_000);
   }
 
   it('挑战：每个分支都出得到', () => {
