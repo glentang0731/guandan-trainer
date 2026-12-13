@@ -1,9 +1,9 @@
-import type { Card, CardRank } from '@/types/guandan';
+import type { Card, CardRank, Suit } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 import { PARTNER, TURN_ORDER } from './guandanGame';
 import { returnCandidates } from './guandanMatch';
-import { classifyHand, isWildCard, rankPower } from './guandanRules';
+import { classifyHand, isWildCard, rankPower, SUITS } from './guandanRules';
 import { generatePlays, playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { isBombLike, planHand, threatOf, threatText } from './tableAI';
@@ -54,7 +54,7 @@ function roleRank(play: Play, card: Card): string {
 export function leastExtraHands(hand: Card[], play: Play, level: string): number {
   const signature = playSignature(play.pattern);
   const wilds = hand.filter((card) => isWildCard(card, level));
-  const naturals = (rank: string) => hand.filter((card) => card.rank === rank && !isWildCard(card, level));
+  const suits: (Suit | undefined)[] = play.pattern.type === 'straightFlush' ? SUITS : [undefined];
   const roles = play.cards.map((card) => roleRank(play, card));
   const layouts: string[][] = [roles];
   if (play.pattern.type === 'tripleWithPair') {
@@ -63,7 +63,8 @@ export function leastExtraHands(hand: Card[], play: Play, level: string): number
     for (const rank of ranks) if (rank !== main) layouts.push([main, main, main, rank, rank]);
   }
   let best = extraHands(hand, play, level);
-  for (const layout of layouts) {
+  for (const [layout, suit] of layouts.flatMap((layout) => suits.map((suit) => [layout, suit] as const))) {
+    const naturals = (rank: string) => hand.filter((card) => card.rank === rank && !isWildCard(card, level) && (!suit || card.suit === suit));
     const counts = new Map<string, number>();
     for (const rank of layout) counts.set(rank, (counts.get(rank) ?? 0) + 1);
     const entries = [...counts.entries()];
@@ -220,7 +221,7 @@ export function flawText(flaw: FlawId, detail: FlawDetail = {}): string {
     case 'letThrough': return `${detail.threat ?? '对手快出完了'}，能压却过，等于放他走`;
     case 'giveWild': return '把逢人配还给了对手，自己少了一张万能牌';
     case 'breakForReturn': {
-      const bombs = detail.bombsLost ? `炸弹少了 ${detail.bombsLost} 个` : '';
+      const bombs = detail.bombsLost ? `炸弹（含同花顺）少了 ${detail.bombsLost} 个` : '';
       if (detail.handsAfter === detail.cleanHands) return `还它要拆开组好的牌：剩下的牌照样少一手，但重新组牌后${bombs}`;
       return `还它要拆开组好的牌：剩下的牌按一种最少手数的分法要 ${detail.handsAfter} 手，还一张闲着的单张只要 ${detail.cleanHands} 手${bombs ? `，而且${bombs}` : ''}`;
     }
@@ -233,7 +234,7 @@ export function flawDetail(state: GameState, me: PlayerPosition, play: Play | un
   const hand = state.players[me].cards;
   const last = state.table.lastHand;
   switch (flaw) {
-    case 'extraHands': return { extra: play ? leastExtraHands(hand, play, level) : 0 };
+    case 'extraHands': return { extra: play ? extraHands(hand, play, level) : 0 };
     case 'wasteBomb': return { leading: !last || last.player === me };
     case 'feedLast': {
       const count = play?.pattern.type === 'pair' ? 2 : 1;

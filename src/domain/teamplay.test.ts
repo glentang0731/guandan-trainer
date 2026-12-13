@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { classifyHand, createDeck, getPreferredPattern, RULESET_ID } from './guandanRules';
+import { playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
-import { checkReturn, extraHands, flawsOf, flawText, leastExtraHands, returnFlaws, TEAMPLAY_TAKEAWAYS } from './teamplay';
+import { checkReturn, extraHands, flawDetail, flawsOf, flawText, leastExtraHands, returnFlaws, TEAMPLAY_TAKEAWAYS } from './teamplay';
 import type { FlawId } from './teamplay';
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
@@ -77,6 +78,27 @@ describe('拆牌多出几手', () => {
     const last = hand('3:clubs', '3:diamonds', '3:hearts', '2:clubs', '2:diamonds');
     const state = table({ self: own, counts: { enemy1: 15 }, last: { player: 'enemy1', cards: last } });
     expect(flaws(state, pick(own, 0, 1, 2, 5, 6))).toEqual([]);
+  });
+
+  it('同花顺换一种花色组就不多出手数时，也不算“要多出手数”', () => {
+    const own = hand('3:spades', '4:spades', '5:spades', '6:spades', '7:spades', '8:spades', '5:clubs', '6:clubs', '7:clubs', '9:clubs',
+      '2:hearts', '8:diamonds', '8:diamonds', '8:hearts');
+    const clubs = play(pick(own, 6, 7, 8, 9, 10), '2');
+    const spadeCards = pick(own, 2, 3, 4, 5, 10);
+    const spades = { cards: spadeCards, pattern: classifyHand(spadeCards, '2').patterns.find((pattern) => playSignature(pattern) === playSignature(clubs.pattern))! };
+    expect(clubs.pattern.type).toBe('straightFlush');
+    expect(spades.pattern.type).toBe('straightFlush');
+    expect(extraHands(own, spades, '2')).toBe(1);
+    expect(extraHands(own, clubs, '2')).toBe(0);
+    expect(leastExtraHands(own, spades, '2')).toBe(0);
+  });
+
+  it('解析里的“多出几手”说的是选项写明的那一手本身', () => {
+    const own = hand('K:spades', 'K:hearts', 'K:diamonds', '8:spades', '8:hearts', '5:spades', '5:hearts', '5:diamonds', '5:clubs');
+    const withFives = play(pick(own, 0, 1, 2, 5, 6), '2');
+    const last = hand('3:clubs', '3:diamonds', '3:hearts', '2:clubs', '2:diamonds');
+    const state = table({ self: own, counts: { enemy1: 15 }, last: { player: 'enemy1', cards: last } });
+    expect(flawDetail(state, 'self', withFives, 'extraHands').extra).toBe(1);
   });
 });
 
@@ -235,7 +257,7 @@ describe('文案', () => {
   });
 
   it('拆组合但手数照样少一手时，只说重新组牌后少了炸弹', () => {
-    expect(flawText('breakForReturn', { handsAfter: 6, cleanHands: 6, bombsLost: 1 })).toBe('还它要拆开组好的牌：剩下的牌照样少一手，但重新组牌后炸弹少了 1 个');
+    expect(flawText('breakForReturn', { handsAfter: 6, cleanHands: 6, bombsLost: 1 })).toBe('还它要拆开组好的牌：剩下的牌照样少一手，但重新组牌后炸弹（含同花顺）少了 1 个');
   });
 
   it('多出几手的说法把这一手也算进去', () => {

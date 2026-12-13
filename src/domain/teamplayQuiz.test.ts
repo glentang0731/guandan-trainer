@@ -28,6 +28,7 @@ const without = (cards: Card[], used: Card[]) => {
   return cards.filter((card) => !gone.has(card.id));
 };
 const extra = (cards: Card[], play: Play, level: string) => hands(without(cards, play.cards), level) + 1 - hands(cards, level);
+const bombs = (cards: Card[], level: string) => solveHand(cards, level).plays.filter((play) => isBombLike(play.pattern)).length;
 
 /** 穷举手里所有张数对得上的组合：能用普通牌压上一手的组合里，最少多出几手（没有能压的返回 Infinity）。 */
 function exhaustiveLeastExtra(cards: Card[], last: Card[], level: string): number {
@@ -86,6 +87,8 @@ function checkPlayQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>, exhaustive: { wait
     const found = flawsOf(state, 'self', play ?? undefined);
     expect(found.length, quiz.options[index]).toBeGreaterThan(0);
     found.forEach((flaw) => seen.add(flaw));
+    const line = quiz.explanation.split('\n').find((text) => text.startsWith(`「${quiz.options[index]}」`));
+    if (play && line?.includes('多出')) expect(line, '解析里多出的手数就是这个选项本身的').toContain(`多出 ${extra(self, play, level)} 手`);
   });
 
   const wrong = quiz.optionPlays!.filter((_, index) => index !== quiz.correctIndex);
@@ -109,6 +112,7 @@ function checkPlayQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>, exhaustive: { wait
     case 'split-free':
       expect(threat).toBeGreaterThanOrEqual(3);
       expect(extra(self, correct!, level)).toBeLessThanOrEqual(0);
+      expect(bombs(without(self, correct!.cards), level), '对的那一手不拆炸弹').toBeGreaterThanOrEqual(bombs(self, level));
       for (const play of wrong) expect(play && extra(self, play, level) >= 1).toBe(true);
       if (exhaustive.free > 0) {
         exhaustive.free -= 1;
@@ -123,7 +127,7 @@ function checkPlayQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>, exhaustive: { wait
             for (let index = start; index <= self.length - (play!.cards.length - chosen.length); index += 1) pick(index + 1, [...chosen, self[index]]);
           };
           pick(0, []);
-          expect(best, `${quiz.options[wrong.indexOf(play)]} 换哪种组法都要多出手数`).toBeGreaterThanOrEqual(1);
+          expect(best, `${quiz.options[quiz.optionPlays!.indexOf(play)]} 换哪种组法都要多出手数`).toBeGreaterThanOrEqual(1);
         }
       }
       break;
@@ -165,7 +169,6 @@ function checkReturnQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>) {
   const base = hands(hand, level);
   expect(hands(without(hand, [correct]), level), '对的那张是闲着的单张').toBe(base - 1);
   expect(quiz.explanation, '教练理由与要点一致：还的是闲着的单张').toContain('在不拆组合的 2–10 单张里挑最小的一张');
-  const bombs = (cards: Card[]) => solveHand(cards, level).plays.filter((play) => isBombLike(play.pattern)).length;
   cards.forEach((card, index) => {
     if (index === quiz.correctIndex) return;
     const breaks = hands(without(hand, [card]), level) !== base - 1;
@@ -173,7 +176,7 @@ function checkReturnQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>) {
     expect(found.length, quiz.options[index]).toBeGreaterThan(0);
     if (!isWildCard(card, level) && !breaks) {
       expect(found, '手数照样少一手时只能是拆了炸弹').toEqual(['breakForReturn']);
-      expect(bombs(without(hand, [card])), '独立求解：炸弹真的少了').toBeLessThan(bombs(hand));
+      expect(bombs(without(hand, [card]), level), '独立求解：炸弹真的少了').toBeLessThan(bombs(hand, level));
     }
     found.forEach((flaw) => seen.add(flaw));
   });

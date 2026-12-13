@@ -57,11 +57,12 @@ export function MatchQuizPractice({ kind, onBack }: { kind: MatchQuizKind; onBac
   const [question, setQuestion] = useState(() => nextQuestion(kind));
   const [category, setCategory] = useState<CategoryChoice>('all');
   const [score, setScore] = useState({ answered: 0, correct: 0 });
+  const lessonId = lessons[0];
   const quiz = useMemo(() => {
+    if (lessonId) return null;
     if (kind === 'teamplay') return generateTeamplayQuiz(question.seed, question.tier, category === 'all' ? undefined : category);
     return generateQuiz(kind, question.seed, question.tier) as ChoiceQuiz;
-  }, [kind, question, category]);
-  const lessonId = lessons[0];
+  }, [kind, question, category, lessonId]);
 
   const finishLesson = () => {
     markLessonDone(lessonId);
@@ -83,7 +84,7 @@ export function MatchQuizPractice({ kind, onBack }: { kind: MatchQuizKind; onBac
         onClose={onBack}
         closeLabel="返回训练"
       />
-      {lessonId ? (
+      {lessonId || !quiz ? (
         <LessonView key={lessonId} lessonId={lessonId} onDone={finishLesson} />
       ) : (
         <>

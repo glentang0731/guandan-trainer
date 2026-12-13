@@ -257,6 +257,9 @@ function buildSplit(rng: Rng, seed: number, tier: QuizTier, band: TeamplayBand):
     wrong = [null];
   } else {
     if (!decision.play || isBombLike(decision.play.pattern) || extraHands(self, decision.play, level) > 0) return null;
+    const used = new Set(decision.play.cards.map((card) => card.id));
+    const bombsIn = (cards: Card[]) => planHand(cards, level).filter((item) => isBombLike(item.pattern)).length;
+    if (bombsIn(self.filter((card) => !used.has(card.id))) < bombsIn(self)) return null;
     correct = decision.play;
     wrong = shuffle(rng, normal.filter((item) => leastExtraHands(self, item, level) >= 1));
   }

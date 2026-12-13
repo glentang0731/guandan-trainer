@@ -121,6 +121,15 @@ describe('每日训练排课', () => {
     }
     expect([...seen].sort()).toEqual(['return', 'split', 'teammate']);
 
+    const seedOf = (category: string) => Array.from({ length: 50 }, (_, seed) => seed).find((seed) => teamplayCategoryOf(seed, 1) === category)!;
+    const splitRef = { kind: 'teamplay' as const, seed: seedOf('split'), tier: 1 as const };
+    const teammateRef = { kind: 'teamplay' as const, seed: seedOf('teammate'), tier: 1 as const };
+    const beforeBlock = LESSON_ORDER.filter((id) => id !== 'sayTeam' && id !== 'teamBlock');
+    const withReviews = plan({ ...defaultTrainingData(), sessionCount: 9, lessonsDone: beforeBlock, reviewQueue: [splitRef, teammateRef] }, 33);
+    expect(withReviews.session!.items[0].item).toEqual({ type: 'lesson', lessonId: 'sayTeam' });
+    const reviewSeeds = withReviews.session!.items.flatMap(({ item }) => (item.type === 'quiz' && item.review ? [item.seed] : []));
+    expect(reviewSeeds, '没学“跟牌”那节，到期的拆不拆错题先不出').toEqual([teammateRef.seed]);
+
     const all = plan({ ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER] }, 32);
     const teamplay = all.session!.items.filter(({ segment, item }) => segment === 'warmup' && item.type === 'quiz' && item.kind === 'teamplay');
     expect(teamplay.length).toBeGreaterThan(0);

@@ -182,7 +182,9 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
   };
 
   const active = kinds.filter((kind) => !isGraduated(kind, data.abilities[kind]));
-  const reviews = data.reviewQueue.filter((ref) => active.includes(ref.kind) && isDue(ref, options.date)).slice(0, REVIEW_LIMIT);
+  const reviews = data.reviewQueue
+    .filter((ref) => active.includes(ref.kind) && isDue(ref, options.date) && quizLessonsDone(ref.kind, ref.seed, ref.tier ?? 1, learned))
+    .slice(0, REVIEW_LIMIT);
   for (const ref of reviews) items.push({ segment: 'warmup', item: { type: 'quiz', kind: ref.kind, seed: ref.seed, tier: ref.tier, review: true } });
   const warmupKinds = WARMUP_KINDS.filter((kind) => active.includes(kind));
   const weighted = warmupKinds.flatMap((kind) => (isWeak(data.abilities[kind]) ? [kind, kind] : [kind]));
