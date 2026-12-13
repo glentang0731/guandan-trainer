@@ -47,7 +47,7 @@ export const GRADUATING_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wil
 const GRADUATE_ANSWERED = 20;
 const GRADUATE_ACCURACY = 0.9;
 /** 热身里每类题最多出几道（薄弱的题型算两份）；没毕业的题不够就少出，不凑数。 */
-const WARMUP_PER_KIND = 3;
+const WARMUP_PER_KIND = 2;
 /** 每日训练的看回放记牌题从进阶起步：入门只问出过几张大王、级牌，太像数数。 */
 const MIN_REPLAY_TIER: QuizTier = 2;
 /** practice 是“找出能压的牌”的题数；tables 是实战段打几副教练牌（牌桌开放后才排）。 */
