@@ -7,7 +7,7 @@ import {
   loadProgress,
   loadStats,
   loadTraining,
-  partnerTipsToday,
+  partnerTipAllowed,
   recordAttempt,
   saveTraining,
   SCHEMA_VERSION,
@@ -96,7 +96,7 @@ describe('versioned local data', () => {
       match: null,
     };
     values.set(DATA_KEY, JSON.stringify({ schemaVersion: 2, savedAt: 1, training: before }));
-    expect(loadTraining()).toEqual({ ...before, tableQuiz: true, sayingTips: true, partnerTips: { date: '', count: 0 }, daily: {} });
+    expect(loadTraining()).toEqual({ ...before, tableQuiz: true, sayingTips: true, partnerTips: { date: '', turns: [] }, daily: {} });
     saveTraining({ ...loadTraining(), tableQuiz: false });
     expect(loadTraining().tableQuiz).toBe(false);
     expect(loadTraining().sessionCount).toBe(4);
@@ -117,21 +117,34 @@ describe('versioned local data', () => {
       daily: { '2026-12-12': { saying: { answered: 2, correct: 1, totalMs: 4000 } } },
     };
     values.set(DATA_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, savedAt: 1, training: before }));
-    expect(loadTraining()).toEqual({ ...before, sayingTips: true, partnerTips: { date: '', count: 0 } });
+    expect(loadTraining()).toEqual({ ...before, sayingTips: true, partnerTips: { date: '', turns: [] } });
     saveTraining({ ...loadTraining(), sayingTips: false });
     expect(loadTraining().sayingTips).toBe(false);
     expect(loadTraining().tableQuiz).toBe(false);
   });
 
-  it('counts “partner” table tips per local day: starts at 0, adds up within a day, restarts the next day', () => {
-    expect(partnerTipsToday(loadTraining(), '2026-12-13')).toBe(0);
-    saveTraining(addPartnerTip(loadTraining(), '2026-12-13'));
-    saveTraining(addPartnerTip(loadTraining(), '2026-12-13'));
-    expect(loadTraining().partnerTips).toEqual({ date: '2026-12-13', count: 2 });
-    expect(partnerTipsToday(loadTraining(), '2026-12-13')).toBe(2);
-    expect(partnerTipsToday(loadTraining(), '2026-12-14')).toBe(0);
-    saveTraining(addPartnerTip(loadTraining(), '2026-12-14'));
-    expect(loadTraining().partnerTips).toEqual({ date: '2026-12-14', count: 1 });
+  it('“partner” table tips: at most 2 turns a day, a turn counts once however often it is re-shown, a new day starts over', () => {
+    const day = '2026-12-13';
+    const allowed = (turn: string, today = day) => partnerTipAllowed(loadTraining(), today, turn, 2);
+    const show = (turn: string, today = day) => {
+      if (allowed(turn, today)) saveTraining(addPartnerTip(loadTraining(), today, turn, 2));
+    };
+    expect(allowed('5:14')).toBe(true);
+    show('5:14');
+    // 重新渲染、暂停再进、开发模式下 effect 跑两次：同一回合都不再多记。
+    show('5:14');
+    saveTraining(addPartnerTip(loadTraining(), day, '5:14', 2));
+    expect(loadTraining().partnerTips).toEqual({ date: day, turns: ['5:14'] });
+    show('5:22');
+    expect(loadTraining().partnerTips.turns).toEqual(['5:14', '5:22']);
+    expect(allowed('5:30')).toBe(false);
+    show('5:30');
+    saveTraining(addPartnerTip(loadTraining(), day, '5:30', 2));
+    expect(loadTraining().partnerTips.turns).toEqual(['5:14', '5:22']);
+    expect(allowed('5:22')).toBe(true);
+    expect(allowed('5:30', '2026-12-14')).toBe(true);
+    show('5:30', '2026-12-14');
+    expect(loadTraining().partnerTips).toEqual({ date: '2026-12-14', turns: ['5:30'] });
   });
 
   it('clears the current envelope and any Manus-era keys together', () => {

@@ -17,16 +17,24 @@ export interface StoredData {
 type StoredPatch = Partial<Pick<StoredData, 'stats' | 'progress' | 'drafts' | 'training'>>;
 
 export function defaultTrainingData(): TrainingData {
-  return { lessonsDone: [], abilities: {}, reviewQueue: [], recentSignatures: [], sessionCount: 0, session: null, tables: {}, tableStats: { games: 0, wins: 0 }, match: null, tableQuiz: true, sayingTips: true, partnerTips: { date: '', count: 0 }, daily: {} };
+  return { lessonsDone: [], abilities: {}, reviewQueue: [], recentSignatures: [], sessionCount: 0, session: null, tables: {}, tableStats: { games: 0, wins: 0 }, match: null, tableQuiz: true, sayingTips: true, partnerTips: { date: '', turns: [] }, daily: {} };
 }
 
-/** 今天（本地日期 today）牌桌上已经提醒过几次“对家的牌不压”。 */
-export function partnerTipsToday(training: TrainingData, today: string): number {
-  return training.partnerTips.date === today ? training.partnerTips.count : 0;
+function partnerTurnsToday(training: TrainingData, today: string): string[] {
+  return training.partnerTips.date === today ? training.partnerTips.turns : [];
 }
 
-export function addPartnerTip(training: TrainingData, today: string): TrainingData {
-  return { ...training, partnerTips: { date: today, count: partnerTipsToday(training, today) + 1 } };
+/** 这一回合（turn 是“牌局种子:步号”）能不能提醒“对家的牌不压”：今天已提醒过这一回合，或今天还没到 limit 次。 */
+export function partnerTipAllowed(training: TrainingData, today: string, turn: string, limit: number): boolean {
+  const turns = partnerTurnsToday(training, today);
+  return turns.includes(turn) || turns.length < limit;
+}
+
+/** 记下这一回合提醒过；同一回合记几次都只算一次，到了 limit 次不再记。 */
+export function addPartnerTip(training: TrainingData, today: string, turn: string, limit: number): TrainingData {
+  const turns = partnerTurnsToday(training, today);
+  if (turns.includes(turn) || turns.length >= limit) return training;
+  return { ...training, partnerTips: { date: today, turns: [...turns, turn] } };
 }
 
 export function getLocalDateKey(date: Date): string {

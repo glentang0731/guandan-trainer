@@ -35,7 +35,7 @@ function practise(): void {
   recordAttempt({ id: 'r1', type: 'arrange', problemId: 'a1-v2', correct: true, timestamp: NOW, timeSpent: 40 });
   let data = planSession(defaultTrainingData(), { date: '2026-12-08', short: false, seedBase: 3, now: NOW, progress: getDefaultProgress() });
   for (let i = 0; i < 12; i += 1) data = recordItemResult(data, { correct: i < 5 ? null : i % 3 !== 0, ms: 6000 }, NOW);
-  saveTraining({ ...data, tables: { free: { seed: 77, state: { step: 1 } as never } }, tableStats: { games: 3, wins: 1 }, tableQuiz: false, sayingTips: false, partnerTips: { date: '2026-12-08', count: 2 } });
+  saveTraining({ ...data, tables: { free: { seed: 77, state: { step: 1 } as never } }, tableStats: { games: 3, wins: 1 }, tableQuiz: false, sayingTips: false, partnerTips: { date: '2026-12-08', turns: ['77:14', '77:30'] } });
 }
 
 describe('备份：导出、导入、清空', () => {
@@ -119,8 +119,8 @@ describe('备份：导出、导入、清空', () => {
       ['牌局坏了', edit((file) => { file.data.training.tables.free = 5; }), '没打完的牌局'],
       ['开关不是真假', edit((file) => { file.data.training.tableQuiz = 'yes'; }), '随堂提问开关'],
       ['口诀开关不是真假', edit((file) => { file.data.training.sayingTips = 1; }), '口诀提醒开关'],
-      ['口诀提醒次数日期不对', edit((file) => { file.data.training.partnerTips = { date: '12/08', count: 1 }; }), '口诀提醒次数'],
-      ['口诀提醒次数是负数', edit((file) => { file.data.training.partnerTips = { date: '2026-12-08', count: -1 }; }), '口诀提醒次数'],
+      ['口诀提醒次数日期不对', edit((file) => { file.data.training.partnerTips = { date: '12/08', turns: [] }; }), '口诀提醒次数'],
+      ['口诀提醒回合不是字符串', edit((file) => { file.data.training.partnerTips = { date: '2026-12-08', turns: [14] }; }), '口诀提醒次数'],
       ['每天记录日期不对', edit((file) => { file.data.training.daily['12/08'] = {}; }), '每天的记录'],
     ];
     for (const [name, text, reason] of cases) {
