@@ -19,7 +19,7 @@ npx --yes pnpm@11.25.0 preview                      # 预览生产构建（含 S
 bash scripts/verify-handoff.sh                      # 本地完整核对，与 CI 一致
 ```
 
-CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:core`。完整 `eslint .` 仍有 8 个错误，全在 `src/components/ui/*`，暂不处理。
+CI（`.github/workflows/ci.yml`）在 push main 和 PR 时跑 `build` + `lint:core`。完整 `eslint .` 也通过。
 
 ## 不可违反的约束
 

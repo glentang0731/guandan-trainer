@@ -20,4 +20,22 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // shadcn 生成的零件把样式函数、钩子和组件放在同一个文件里导出。
+    // 这些名字允许一起导出；再多导出别的仍会报错。
+    files: ['src/components/ui/**/*.{ts,tsx}'],
+    rules: {
+      'react-refresh/only-export-components': ['error', {
+        allowExportNames: [
+          'badgeVariants',
+          'buttonGroupVariants',
+          'buttonVariants',
+          'navigationMenuTriggerStyle',
+          'toggleVariants',
+          'useFormField',
+          'useSidebar',
+        ],
+      }],
+    },
+  },
 ])
