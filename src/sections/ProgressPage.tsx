@@ -3,7 +3,7 @@ import { Trophy, TrendingUp, Calendar, Target, Download, Upload, Trash2, Info } 
 import { AppButton, AppCard, ConfirmDialog } from '@/components/app';
 import { TIER_NAMES } from '@/domain/quiz';
 import { clearTrainingData, getAccuracy, getLocalDateKey, loadStats, loadTraining } from '@/lib/storage';
-import { abilityAccuracy, ABILITY_NAMES, tierFor } from '@/lib/dailyTraining';
+import { abilityAccuracy, ABILITY_NAMES, isGraduated, tierFor } from '@/lib/dailyTraining';
 import { averageTime, compareWeeks, percent, trendDays } from '@/lib/progressTrend';
 import type { TrendDay } from '@/lib/progressTrend';
 import { exportBackup, importBackup, parseBackup } from '@/lib/backup';
@@ -132,6 +132,9 @@ function AbilityTrend({ ability, training, today }: { ability: AbilityKey; train
       </div>
       <MiniBars days={days} />
       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{weekSentence(week)}</p>
+      {isGraduated(ability, stats) && (
+        <p className="mt-1 text-xs leading-relaxed text-primary">已毕业：挑战档最近 20 题答对九成以上，每日训练不再出这类题。</p>
+      )}
     </div>
   );
 }

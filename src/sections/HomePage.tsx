@@ -4,7 +4,7 @@ import { AppButton, AppCard, Chip, HeroCard } from '@/components/app';
 import { LESSON_ORDER } from '@/data/lessons';
 import { QUIZ_KINDS, TIER_NAMES } from '@/domain/quiz';
 import type { QuizKind } from '@/domain/quiz';
-import { abilityAccuracy, ABILITY_NAMES, isSessionActive, startNewSession, tierFor } from '@/lib/dailyTraining';
+import { abilityAccuracy, ABILITY_NAMES, isGraduated, isSessionActive, startNewSession, tierFor } from '@/lib/dailyTraining';
 import { getLocalDateKey, loadStats, loadTraining } from '@/lib/storage';
 import type { AbilityKey } from '@/types/training';
 
@@ -109,7 +109,7 @@ export function HomePage({ onOpenTraining }: HomePageProps) {
                       {ABILITY_NAMES[key]}
                       {isQuizKind(key) && (
                         <Chip tone={weak ? 'warn' : 'default'} className="ml-1.5 align-middle">
-                          {weak ? '多练' : TIER_NAMES[tierFor(ability)]}
+                          {weak ? '多练' : isGraduated(key, ability) ? '已毕业' : TIER_NAMES[tierFor(ability)]}
                         </Chip>
                       )}
                     </span>
