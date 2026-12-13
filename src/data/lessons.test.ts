@@ -4,6 +4,8 @@ import { returnCandidates, tributeCandidates } from '@/domain/guandanMatch';
 import { solveHand } from '@/domain/handSolver';
 import { playSignature } from '@/domain/moveGenerator';
 import { SAYINGS, SAYINGS_INTRO } from '@/domain/sayings';
+import { chooseReturnCard } from '@/domain/tableAI';
+import { TEAMPLAY_INTRO } from '@/domain/teamplay';
 import { exampleCards, getLesson, LESSONS } from './lessons';
 
 describe('短课示例由规则引擎核对', () => {
@@ -33,8 +35,8 @@ describe('短课示例由规则引擎核对', () => {
 describe('口诀短课', () => {
   const sayingLessons = (['sayCount', 'sayLead', 'sayTeam'] as const).map(getLesson);
 
-  it('三节课排在最后，合起来正好讲到 12 条口诀，不重不漏', () => {
-    expect(LESSONS.slice(-3).map((lesson) => lesson.id)).toEqual(['sayCount', 'sayLead', 'sayTeam']);
+  it('三节课连在一起、排在配合短课前面，合起来正好讲到 12 条口诀，不重不漏', () => {
+    expect(LESSONS.slice(-5).map((lesson) => lesson.id)).toEqual(['sayCount', 'sayLead', 'sayTeam', 'teamGive', 'teamBlock']);
     const taught = sayingLessons.flatMap((lesson) => lesson.pages.flatMap((page) => page.sayings ?? []));
     expect([...taught].sort()).toEqual(SAYINGS.map((saying) => saying.id).sort());
   });
@@ -77,8 +79,33 @@ describe('口诀短课', () => {
   });
 
   it('只有口诀短课的页面带口诀', () => {
-    for (const lesson of LESSONS.slice(0, -3)) {
+    for (const lesson of LESSONS.filter((item) => !sayingLessons.includes(item))) {
       for (const page of lesson.pages) expect(page.sayings, lesson.id).toBeUndefined();
     }
+  });
+});
+
+describe('配合短课', () => {
+  const teamLessons = (['teamGive', 'teamBlock'] as const).map(getLesson);
+
+  it('每节第一页先说清楚这是教练思路、不是规则', () => {
+    for (const lesson of teamLessons) expect(lesson.pages[0].points[0], lesson.id).toBe(TEAMPLAY_INTRO);
+  });
+
+  it('不写“最优”“保证”，“最少手数”只用在“一种最少手数的分法”里', () => {
+    for (const lesson of teamLessons) {
+      const texts = [lesson.title, ...lesson.pages.flatMap((page) => [page.title, ...page.points, ...page.examples.map((example) => example.caption)])];
+      for (const text of texts) {
+        for (const banned of ['最优', '最佳', '保证', '必胜', '正确打法']) expect(text, banned).not.toContain(banned);
+        expect(text.replaceAll('一种最少手数的分法', ''), text).not.toContain('最少手数');
+      }
+    }
+  });
+
+  it('还贡示例和教练（tableAI）还的牌一致', () => {
+    const example = getLesson('teamBlock').pages[1].examples[0];
+    const cards = exampleCards(example, 'r');
+    const { card } = chooseReturnCard(cards, example.level);
+    expect(example.cards[cards.findIndex((item) => item.id === card.id)]).toBe('4d');
   });
 });

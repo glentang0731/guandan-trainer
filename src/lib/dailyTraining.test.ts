@@ -90,6 +90,26 @@ describe('每日训练排课', () => {
     expect(answered.abilities.saying!.attempts).toBe(sayings.length);
   });
 
+  it('两节配合短课没学完不出配合判断题；学完后热身里出现，答错进复习队列，复习时原样重出', () => {
+    const kindsOf = (data: TrainingData) => data.session!.items.flatMap(({ item }) => (item.type === 'quiz' ? [item.kind] : []));
+    expect(unlockedKinds(LESSON_ORDER.filter((id) => id !== 'teamBlock'))).not.toContain('teamplay');
+    expect(unlockedKinds(LESSON_ORDER.filter((id) => id !== 'teamGive'))).not.toContain('teamplay');
+    const partial = plan({ ...defaultTrainingData(), sessionCount: 9, lessonsDone: LESSON_ORDER.filter((id) => id !== 'teamBlock' && id !== 'teamGive') }, 31);
+    expect(partial.session!.items[0].item).toEqual({ type: 'lesson', lessonId: 'teamGive' });
+    expect(kindsOf(partial)).not.toContain('teamplay');
+    const lastLesson = plan({ ...defaultTrainingData(), sessionCount: 9, lessonsDone: LESSON_ORDER.filter((id) => id !== 'teamBlock') }, 31);
+    expect(lastLesson.session!.items[0].item).toEqual({ type: 'lesson', lessonId: 'teamBlock' });
+
+    const all = plan({ ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER] }, 32);
+    const teamplay = all.session!.items.filter(({ segment, item }) => segment === 'warmup' && item.type === 'quiz' && item.kind === 'teamplay');
+    expect(teamplay.length).toBeGreaterThan(0);
+    const wrong = teamplay[0].item as Extract<SessionItem, { type: 'quiz' }>;
+    const answered = finish(all, (index) => all.session!.items[index].item !== wrong);
+    expect(answered.reviewQueue).toEqual([expect.objectContaining({ kind: 'teamplay', seed: wrong.seed, tier: wrong.tier, step: 1 })]);
+    const review = answered.reviewQueue[0];
+    expect(quizSignature(generateQuiz('teamplay', review.seed, review.tier))).toBe(quizSignature(generateQuiz('teamplay', wrong.seed, wrong.tier)));
+  });
+
   it('入门理牌题都通过后，理牌日改为 2 手随机牌，难度跟着理牌正确率走', () => {
     const passedAll = getDefaultProgress();
     for (const level of LEVEL_CONFIGS.filter((item) => item.type === 'arrange')) {
@@ -324,10 +344,10 @@ describe('每日训练排课', () => {
     const data = { ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER], abilities, reviewQueue };
     const session = planSession(data, { date: '2026-12-13', short: false, seedBase: 8, now: 0, progress }).session!;
     const warmup = session.items.filter(({ segment }) => segment === 'warmup').map(({ item }) => (item.type === 'quiz' ? item.kind : ''));
-    expect(warmup.sort()).toEqual(['saying', 'saying', 'tribute', 'tribute', 'upgrade', 'upgrade']);
+    expect(warmup.sort()).toEqual(['saying', 'saying', 'teamplay', 'teamplay', 'tribute', 'tribute', 'upgrade', 'upgrade']);
     expect(session.items.filter(({ item }) => item.type === 'quiz' && item.kind === 'find')).toHaveLength(2);
     const short = planSession(data, { date: '2026-12-13', short: true, seedBase: 8, now: 0, progress }).session!;
-    expect(short.items.filter(({ segment }) => segment === 'warmup')).toHaveLength(6);
+    expect(short.items.filter(({ segment }) => segment === 'warmup')).toHaveLength(8);
 
     const basicsOnly = { ...defaultTrainingData(), sessionCount: 3, lessonsDone: ['power', 'basic', 'sequence', 'bombs', 'follow', 'wild'], abilities } as TrainingData;
     const next = planSession(basicsOnly, { date: '2026-12-13', short: false, seedBase: 9, now: 0, progress }).session!;

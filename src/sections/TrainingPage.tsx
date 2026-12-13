@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Layers, Brain, ArrowRight, Lock, CheckCircle2, Star, Gamepad2, ListChecks, ChevronDown, ChevronUp, MessageSquareQuote } from 'lucide-react';
-import { AppButton, AppCard, Chip } from '@/components/app';
+import { Layers, Brain, ArrowRight, Lock, CheckCircle2, Star, Gamepad2, ListChecks, ChevronDown, ChevronUp, MessageSquareQuote, Handshake } from 'lucide-react';
+import { AppButton, AppCard } from '@/components/app';
 import { getAllLevelConfigs, loadProgress, loadTraining } from '@/lib/storage';
 import { KIND_PREREQUISITES, tierFor } from '@/lib/dailyTraining';
 import type { MatchQuizKind } from './MatchQuizPractice';
@@ -14,7 +14,6 @@ interface TrainingPageProps {
   onArrange: (levelKey: string) => void;
   onRandomArrange: (tier: QuizTier) => void;
   onMemory: (levelKey: string) => void;
-  onDecision: (levelKey: string) => void;
   onSimulation: () => void;
   onMatch: () => void;
   onMatchQuiz: (kind: MatchQuizKind) => void;
@@ -30,7 +29,6 @@ export function TrainingPage({
   onMatchQuiz,
   onMemoryReplay,
 }: TrainingPageProps) {
-  // onDecision 仍由 App 传入；决策题关闭期间入口不展示。
   const [levelsOpen, setLevelsOpen] = useState(false);
   const [levelTab, setLevelTab] = useState<'arrange' | 'memory'>('arrange');
   const progress = loadProgress();
@@ -40,7 +38,7 @@ export function TrainingPage({
   const tableStats = training.tableStats;
   const match = peekActiveMatch(training.match);
   const levels = getAllLevelConfigs().filter((level) => level.type === levelTab);
-  const sayingsLearned = KIND_PREREQUISITES.saying.every((id) => training.lessonsDone.includes(id));
+  const learned = (kind: MatchQuizKind) => KIND_PREREQUISITES[kind].every((id) => training.lessonsDone.includes(id));
 
   return (
     <div className="space-y-5">
@@ -97,21 +95,27 @@ export function TrainingPage({
           </div>
         </AppCard>
 
-        <button
-          type="button"
-          onClick={() => onMatchQuiz('saying')}
-          className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-border bg-card p-4 text-left shadow-soft"
-        >
-          <span className="rounded-xl bg-accent p-2 text-accent-foreground"><MessageSquareQuote className="h-5 w-5" /></span>
-          <span className="min-w-0 flex-1">
-            <b className="block text-foreground">口诀题</b>
-            <span className="block text-xs text-muted-foreground">朋友常说的口诀：什么场景用、口诀怎么说。没学过的先上短课。</span>
-            <span className="mt-0.5 block text-[11px] text-muted-foreground">
-              {sayingsLearned ? `难度：${TIER_NAMES[tierFor(training.abilities.saying)]}` : '先上短课'}
+        {([
+          { kind: 'saying' as const, title: '口诀题', text: '朋友常说的口诀：什么场景用、口诀怎么说。没学过的先上短课。', icon: <MessageSquareQuote className="h-5 w-5" /> },
+          { kind: 'teamplay' as const, title: '配合判断', text: '还贡还哪张、拆不拆牌去压、队友的牌压不压。按教练思路判对错，没学过的先上短课。', icon: <Handshake className="h-5 w-5" /> },
+        ]).map((entry) => (
+          <button
+            key={entry.kind}
+            type="button"
+            onClick={() => onMatchQuiz(entry.kind)}
+            className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-border bg-card p-4 text-left shadow-soft"
+          >
+            <span className="rounded-xl bg-accent p-2 text-accent-foreground">{entry.icon}</span>
+            <span className="min-w-0 flex-1">
+              <b className="block text-foreground">{entry.title}</b>
+              <span className="block text-xs text-muted-foreground">{entry.text}</span>
+              <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                {learned(entry.kind) ? `难度：${TIER_NAMES[tierFor(training.abilities[entry.kind])]}` : '先上短课'}
+              </span>
             </span>
-          </span>
-          <ArrowRight className="h-5 w-5 shrink-0 text-muted-foreground" />
-        </button>
+            <ArrowRight className="h-5 w-5 shrink-0 text-muted-foreground" />
+          </button>
+        ))}
 
         <AppCard className="space-y-3">
           <div className="flex items-center gap-2">
@@ -242,7 +246,6 @@ export function TrainingPage({
         {!levelsOpen && (
           <p className="text-xs text-muted-foreground">
             点上面展开。固定关卡是入门题；日常更推荐「专项练习」里的随机理牌和回放题。
-            <Chip className="ml-1 align-middle">决策题暂未开放</Chip>
           </p>
         )}
       </section>

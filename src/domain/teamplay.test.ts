@@ -1,0 +1,213 @@
+import { describe, expect, it } from 'vitest';
+import { classifyHand, createDeck, getPreferredPattern, RULESET_ID } from './guandanRules';
+import type { Play } from './moveGenerator';
+import { checkReturn, extraHands, flawsOf, flawText, returnFlaws, TEAMPLAY_TAKEAWAYS } from './teamplay';
+import type { FlawId } from './teamplay';
+import type { Card } from '@/types/guandan';
+import type { GameState, PlayerPosition } from '@/types/simulation';
+
+const deck = createDeck();
+function hand(...faces: string[]): Card[] {
+  const used = new Set<string>();
+  return faces.map((face) => {
+    const [rank, suit] = face.split(':');
+    const card = deck.find((item) => item.rank === rank && (item.suit ?? 'joker') === suit && !used.has(item.id))!;
+    used.add(card.id);
+    return card;
+  });
+}
+
+/** 张数够用就行的填充牌，ID 各不相同。 */
+const filler = (seat: string, count: number): Card[] => Array.from({ length: count }, (_, index) => ({ ...deck[0], id: `${seat}-${index}` }));
+
+function play(cards: Card[], level: string): Play {
+  return { cards, pattern: getPreferredPattern(classifyHand(cards, level).patterns)! };
+}
+
+function table(options: {
+  self: Card[];
+  counts?: Partial<Record<Exclude<PlayerPosition, 'self'>, number>>;
+  last?: { player: PlayerPosition; cards: Card[] };
+  level?: string;
+}): GameState {
+  const level = options.level ?? '2';
+  const players = Object.fromEntries((['self', 'enemy1', 'teammate', 'enemy2'] as PlayerPosition[]).map((seat) => {
+    const cards = seat === 'self' ? options.self : filler(seat, options.counts?.[seat] ?? 10);
+    return [seat, { position: seat, name: seat, cards, cardCount: cards.length, isOut: cards.length === 0, finishOrder: 0 }];
+  })) as GameState['players'];
+  const last = options.last;
+  return {
+    players,
+    table: {
+      phase: 'playing',
+      rulesetId: RULESET_ID,
+      currentPlayer: 'self',
+      lastHand: last ? { player: last.player, cards: last.cards, type: '', pattern: play(last.cards, level).pattern } : null,
+      lastValidPlayer: last?.player ?? 'self',
+      roundStarter: last?.player ?? 'self',
+      passCount: 0,
+      level,
+    },
+    history: [],
+    selfIndex: 0,
+  };
+}
+
+const pick = (cards: Card[], ...indexes: number[]) => indexes.map((index) => cards[index]);
+const flaws = (state: GameState, cards?: Card[]): FlawId[] => flawsOf(state, 'self', cards ? play(cards, state.table.level) : undefined);
+
+describe('拆牌多出几手', () => {
+  const triple = hand('8:spades', '8:hearts', '8:diamonds', '3:clubs', 'K:diamonds');
+
+  it('从三张里拆一对出去，剩下的牌多出 1 手；出闲着的单张不多出', () => {
+    expect(extraHands(triple, play(pick(triple, 0, 1), '2'), '2')).toBe(1);
+    expect(extraHands(triple, play(pick(triple, 3), '2'), '2')).toBe(0);
+  });
+
+  it('一手出完算 0 手，不算多出', () => {
+    const pair = hand('8:spades', '8:hearts');
+    expect(extraHands(pair, play(pair, '2'), '2')).toBe(0);
+  });
+});
+
+describe('跟牌：对手出的牌', () => {
+  const self = hand('8:spades', '8:hearts', '8:diamonds', '3:clubs', 'K:diamonds');
+  const pair5 = hand('5:clubs', '5:diamonds');
+  const at = (count: number) => table({ self, counts: { enemy1: count }, last: { player: 'enemy1', cards: pair5 } });
+
+  it('对手剩 3 张以上：拆牌压要多出手数，算不行；对手剩 2 张：拆了也该拦，不算', () => {
+    expect(flaws(at(10), pick(self, 0, 1))).toEqual(['extraHands']);
+    expect(flaws(at(3), pick(self, 0, 1))).toEqual(['extraHands']);
+    expect(flaws(at(2), pick(self, 0, 1))).toEqual([]);
+  });
+
+  it('对手剩 1、2 张还能用普通牌压却过，算放他走；剩 3 张过不算', () => {
+    expect(flaws(at(2))).toEqual(['letThrough']);
+    expect(flaws(at(1))).toEqual(['letThrough']);
+    expect(flaws(at(3))).toEqual([]);
+  });
+
+  it('只有炸弹能压时，对手报单也不算“能压却过”', () => {
+    const bombOnly = hand('9:spades', '9:hearts', '9:diamonds', '9:clubs', '3:clubs');
+    const state = table({ self: bombOnly, counts: { enemy1: 1 }, last: { player: 'enemy1', cards: hand('K:clubs') } });
+    expect(flaws(state)).toEqual([]);
+  });
+
+  it('对手还有 10 张以上、自己还要出 3 手以上时用炸弹，算太早；9 张不算；只剩两手也不算', () => {
+    const withBomb = hand('9:spades', '9:hearts', '9:diamonds', '9:clubs', '3:clubs', '5:diamonds', 'K:hearts');
+    const bomb = pick(withBomb, 0, 1, 2, 3);
+    const queen = hand('Q:clubs', 'Q:diamonds');
+    const following = (count: number, cards = withBomb) => table({ self: cards, counts: { enemy1: count }, last: { player: 'enemy1', cards: queen } });
+    expect(flaws(following(10), bomb)).toEqual(['wasteBomb']);
+    expect(flaws(following(9), bomb)).toEqual([]);
+    const short = pick(withBomb, 0, 1, 2, 3, 4);
+    expect(flaws(following(10, short), pick(short, 0, 1, 2, 3))).toEqual([]);
+  });
+});
+
+describe('跟牌：队友出的牌', () => {
+  const self = hand('7:spades', '9:hearts', 'K:clubs');
+  const state = table({ self, last: { player: 'teammate', cards: hand('5:clubs') } });
+
+  it('压队友算不行，过没有问题', () => {
+    expect(flaws(state, pick(self, 0))).toEqual(['pressPartner']);
+    expect(flaws(state)).toEqual([]);
+  });
+
+  it('压了正好出完就没有问题', () => {
+    const last = hand('7:spades');
+    expect(flaws(table({ self: last, last: { player: 'teammate', cards: hand('5:clubs') } }), last)).toEqual([]);
+  });
+});
+
+describe('领出', () => {
+  const triple = hand('8:spades', '8:hearts', '8:diamonds', '3:clubs', 'K:diamonds');
+
+  it('拆组合领出多出手数算不行；对手报单报双时不算', () => {
+    expect(flaws(table({ self: triple }), pick(triple, 0))).toEqual(['extraHands']);
+    expect(flaws(table({ self: triple }), pick(triple, 3))).toEqual([]);
+    expect(flaws(table({ self: triple, counts: { enemy1: 2 } }), pick(triple, 0))).toEqual([]);
+  });
+
+  it('对手报单时出单张、报双时出对子算喂牌；张数对不上不算；对手已出完不算', () => {
+    const pairHand = hand('8:spades', '8:hearts', '3:clubs', 'K:diamonds');
+    expect(flaws(table({ self: pairHand, counts: { enemy2: 1 } }), pick(pairHand, 2))).toEqual(['feedLast']);
+    expect(flaws(table({ self: pairHand, counts: { enemy1: 2 } }), pick(pairHand, 0, 1))).toEqual(['feedLast']);
+    expect(flaws(table({ self: pairHand, counts: { enemy1: 2 } }), pick(pairHand, 2))).toEqual([]);
+    expect(flaws(table({ self: pairHand, counts: { enemy1: 0 } }), pick(pairHand, 2))).toEqual([]);
+  });
+
+  it('队友报单：送小单张没问题（拆对子送也不算多出手数）；送 A、级牌算太大；送对子算他接不了；队友已出完都不算', () => {
+    const own = hand('8:spades', '8:hearts', '3:clubs', 'A:diamonds', '2:spades');
+    const gift = table({ self: own, counts: { teammate: 1 } });
+    expect(flaws(gift, pick(own, 2))).toEqual([]);
+    expect(flaws(gift, pick(own, 0))).toEqual([]);
+    expect(flaws(gift, pick(own, 3))).toEqual(['giftTooBig']);
+    expect(flaws(gift, pick(own, 4))).toEqual(['giftTooBig']);
+    expect(flaws(gift, pick(own, 0, 1))).toEqual(['giftUnusable']);
+    expect(flaws(table({ self: own, counts: { teammate: 0 } }), pick(own, 0, 1))).toEqual([]);
+  });
+
+  it('还有普通牌、要出 3 手以上、对手都不急时领出炸弹算太早；对手报双时不算；只剩两手不算', () => {
+    const withBomb = hand('9:spades', '9:hearts', '9:diamonds', '9:clubs', '3:clubs', '5:diamonds', 'K:hearts');
+    const bomb = pick(withBomb, 0, 1, 2, 3);
+    expect(flaws(table({ self: withBomb }), bomb)).toEqual(['wasteBomb']);
+    expect(flaws(table({ self: withBomb, counts: { enemy2: 2 } }), bomb)).toEqual([]);
+    const short = pick(withBomb, 0, 1, 2, 3, 4);
+    expect(flaws(table({ self: short }), pick(short, 0, 1, 2, 3))).toEqual([]);
+  });
+
+  it('一手出完永远没有问题', () => {
+    const pair = hand('8:spades', '8:hearts');
+    expect(flaws(table({ self: pair, counts: { teammate: 1, enemy1: 2 } }), pair)).toEqual([]);
+  });
+});
+
+describe('还贡', () => {
+  it('闲着的单张是“干净”的；拆对子去还算不行', () => {
+    const own = hand('4:diamonds', '8:spades', '8:hearts', 'Q:spades', 'A:spades');
+    expect(checkReturn(own, 'J', own[0])).toEqual({ handsAfter: 3, bombsLost: 0, clean: true });
+    expect(checkReturn(own, 'J', own[1]).clean).toBe(false);
+    expect(returnFlaws(own, 'J', own[0])).toEqual([]);
+    expect(returnFlaws(own, 'J', own[1])).toEqual(['breakForReturn']);
+  });
+
+  it('拆炸弹去还：手数一样也算，记下少了几个炸弹', () => {
+    const own = hand('6:spades', '6:hearts', '6:diamonds', '6:clubs', '9:spades', 'K:diamonds');
+    expect(checkReturn(own, '2', own[0])).toMatchObject({ bombsLost: 1, clean: false });
+    expect(returnFlaws(own, '2', own[0])).toEqual(['breakForReturn']);
+    expect(returnFlaws(own, '2', own[4])).toEqual([]);
+  });
+
+  it('还逢人配算不行（有别的牌能还时）', () => {
+    const own = hand('5:hearts', '3:clubs', 'K:spades', 'K:diamonds');
+    expect(returnFlaws(own, '5', own[0])).toContain('giveWild');
+    expect(returnFlaws(own, '5', own[1])).toEqual([]);
+  });
+
+  it('每张能还的牌都要拆组合时，不算谁“不行”', () => {
+    const straight = hand('3:spades', '4:diamonds', '5:clubs', '6:spades', '7:hearts');
+    for (const card of straight) expect(returnFlaws(straight, 'A', card)).toEqual([]);
+  });
+});
+
+describe('文案', () => {
+  it('理由和要点不写“最优”“最佳”，“最少手数”只用在“一种最少手数的分法”里', () => {
+    const texts = [
+      ...(['pressPartner', 'extraHands', 'wasteBomb', 'feedLast', 'giftUnusable', 'giftTooBig', 'letThrough', 'giveWild'] as FlawId[]).map((flaw) => flawText(flaw)),
+      flawText('wasteBomb', { leading: true }),
+      flawText('feedLast', { seat: 'enemy1', extra: 2 }),
+      flawText('breakForReturn', { handsAfter: 7, cleanHands: 6, bombsLost: 1 }),
+      flawText('breakForReturn', { handsAfter: 6, cleanHands: 6, bombsLost: 1 }),
+      ...Object.values(TEAMPLAY_TAKEAWAYS),
+    ];
+    for (const text of texts) {
+      for (const banned of ['最优', '最佳', '保证', '必胜']) expect(text, banned).not.toContain(banned);
+      expect(text.replaceAll('一种最少手数的分法', ''), text).not.toContain('最少手数');
+    }
+  });
+
+  it('拆炸弹但手数不变时不说“多出几手”', () => {
+    expect(flawText('breakForReturn', { handsAfter: 6, cleanHands: 6, bombsLost: 1 })).toBe('还它会拆开炸弹：剩下的牌手数一样，但炸弹少了 1 个');
+  });
+});

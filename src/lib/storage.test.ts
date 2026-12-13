@@ -4,6 +4,7 @@ import {
   clearTrainingData,
   DATA_KEY,
   defaultTrainingData,
+  getAllLevelConfigs,
   loadProgress,
   loadStats,
   loadTraining,
@@ -121,6 +122,32 @@ describe('versioned local data', () => {
     saveTraining({ ...loadTraining(), sayingTips: false });
     expect(loadTraining().sayingTips).toBe(false);
     expect(loadTraining().tableQuiz).toBe(false);
+  });
+
+  it('reads a full save from before the old fixed decision questions were removed: nothing lost, the old decision levels just no longer show', () => {
+    const progress = {
+      levels: {
+        'arr-1-v2': { status: 'passed', passedCount: 3, masteredCount: 0 },
+        'dec-1': { status: 'available', passedCount: 1, masteredCount: 0 },
+      },
+      problemMap: {
+        'a1-v2': { problemId: 'a1-v2', type: 'arrange', status: 'passed', attempts: 1, correctStreak: 1, lastCorrectAt: 1, lastAttemptAt: 1 },
+        d2: { problemId: 'd2', type: 'decision', status: 'passed', attempts: 2, correctStreak: 1, lastCorrectAt: 1, lastAttemptAt: 1 },
+      },
+    };
+    const stats = {
+      totalAttempts: 3,
+      correctAttempts: 2,
+      decisionStats: { total: 2, correct: 1 },
+      history: [{ id: 'h', type: 'decision', problemId: 'd2', correct: true, timestamp: 1, timeSpent: 9 }],
+    };
+    const training = { ...defaultTrainingData(), lessonsDone: ['power', 'sayTeam'], sessionCount: 5 };
+    values.set(DATA_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, savedAt: 1, stats, progress, training }));
+    expect(loadProgress().problemMap.d2.status).toBe('passed');
+    expect(loadProgress().levels['dec-1'].passedCount).toBe(1);
+    expect(loadStats()).toMatchObject(stats);
+    expect(loadTraining()).toEqual(training);
+    expect(getAllLevelConfigs().map((level) => level.type)).not.toContain('decision');
   });
 
   it('“partner” table tips: at most 2 turns a day, a turn counts once however often it is re-shown, a new day starts over', () => {

@@ -30,6 +30,7 @@ export const KIND_PREREQUISITES: Record<QuizKind, LessonId[]> = {
   tribute: ['tribute'],
   upgrade: ['upgrade'],
   saying: ['sayCount', 'sayLead', 'sayTeam'],
+  teamplay: ['teamGive', 'teamBlock'],
 };
 
 export const ABILITY_NAMES: Record<AbilityKey, string> = { ...QUIZ_KIND_NAMES, arrange: '理牌', memory: '记牌' };
@@ -41,7 +42,7 @@ export const SEGMENT_NAMES: Record<SegmentKey, string> = {
   practice: '实战练习',
 };
 
-const WARMUP_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wild', 'tribute', 'upgrade', 'saying'];
+const WARMUP_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wild', 'tribute', 'upgrade', 'saying', 'teamplay'];
 /** 这几类基础题毕业后不再进每日训练（Glen 2026-12-13 定：不抽查）。 */
 export const GRADUATING_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'wild'];
 const GRADUATE_ANSWERED = 20;

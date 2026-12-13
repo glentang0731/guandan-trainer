@@ -26,9 +26,10 @@ describe('validated memory-question bank', () => {
     );
   });
 
-  it('keeps only the verified arrange and memory modules available until decision content is reviewed', () => {
+  it('opens decision practice only as the engine-checked teamplay quiz', () => {
     const enabled = Object.entries(QUESTION_BANK_STATUS).filter(([, status]) => status.enabled).map(([type]) => type);
-    expect(enabled).toEqual(['arrange', 'memory']);
+    expect(enabled).toEqual(['arrange', 'memory', 'decision']);
+    expect(QUESTION_BANK_STATUS.decision.reason).toContain('teamplay');
   });
 
   it('rejects question text drifting away from the single structured source', () => {

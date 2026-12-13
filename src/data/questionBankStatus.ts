@@ -12,9 +12,9 @@ export const QUESTION_BANK_STATUS: Record<ProblemType, { enabled: boolean; label
     reason: '',
   },
   decision: {
-    enabled: false,
-    label: '开发中',
-    reason: '现有策略题的牌局状态和唯一正确答案尚未通过规则核验。',
+    enabled: true,
+    label: '可练习',
+    reason: '旧的固定决策题已删除，改以“配合判断”（quiz 题型 teamplay）开放：局面由出题器按规则引擎生成，对的选项就是教练（tableAI）给的那一手，错的选项各有程序能核对的理由，测试逐题复算（Glen 2026-12-14 定）。',
   },
 };
 

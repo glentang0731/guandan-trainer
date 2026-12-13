@@ -1,0 +1,196 @@
+import type { Card, CardRank } from '@/types/guandan';
+import type { GameState, PlayerPosition } from '@/types/simulation';
+import { POSITION_NAMES } from '@/types/simulation';
+import { PARTNER, TURN_ORDER } from './guandanGame';
+import { returnCandidates } from './guandanMatch';
+import { isWildCard, rankPower } from './guandanRules';
+import { generatePlays } from './moveGenerator';
+import type { Play } from './moveGenerator';
+import { isBombLike, planHand, threatOf, threatText } from './tableAI';
+
+/**
+ * 配合判断题的判断条件（阶段 8，Glen 2026-12-14 确认）：只认“明显不行”的出法，不给打法排名次。
+ * 出题、测试、以后可能的牌桌提醒都用这一份，页面里不另写。
+ * 与 tableAI.ts、quiz.ts 有运行时循环引用：模块顶层不能调用它们的函数。
+ */
+
+export type TeamplayCategory = 'return' | 'split' | 'teammate';
+
+export const TEAMPLAY_CATEGORIES: readonly TeamplayCategory[] = ['return', 'split', 'teammate'];
+
+export const TEAMPLAY_CATEGORY_NAMES: Record<TeamplayCategory, string> = {
+  return: '还贡取舍',
+  split: '跟牌拆不拆',
+  teammate: '队友配合',
+};
+
+export const TEAMPLAY_INTRO = '下面是教练的打法思路，大多数时候这样打不吃亏，但不是规则。';
+
+export type FlawId =
+  | 'pressPartner' | 'extraHands' | 'wasteBomb' | 'feedLast' | 'giftUnusable'
+  | 'giftTooBig' | 'letThrough' | 'giveWild' | 'breakForReturn';
+
+/** 拆牌的代价：出完这一手后，剩下的牌按一种最少手数的分法要几手，比原来多出几手（出完了算 0 手）。 */
+export function extraHands(hand: Card[], play: Play, level: string): number {
+  const used = new Set(play.cards.map((card) => card.id));
+  const rest = hand.filter((card) => !used.has(card.id));
+  const after = rest.length === 0 ? 0 : planHand(rest, level).length;
+  return after + 1 - planHand(hand, level).length;
+}
+
+function isEnemy(me: PlayerPosition, other: PlayerPosition): boolean {
+  return other !== me && PARTNER[me] !== other;
+}
+
+function activeEnemies(state: GameState, me: PlayerPosition): PlayerPosition[] {
+  return TURN_ORDER.filter((seat) => isEnemy(me, seat) && !state.players[seat].isOut);
+}
+
+/** 正好剩 count 张、还没出完的对手。 */
+export function enemiesWith(state: GameState, me: PlayerPosition, count: number): PlayerPosition[] {
+  return activeEnemies(state, me).filter((seat) => state.players[seat].cardCount === count);
+}
+
+const A_POWER = (level: string) => rankPower('A', level);
+
+/**
+ * 这一手（过为 undefined）有哪些“明显不行”的理由；空数组表示没有。
+ * 出完手牌的那一手永远没有问题。各理由的条件见 docs/阶段8-配合判断题-设计与计划.md 第 5.1 节。
+ */
+export function flawsOf(state: GameState, me: PlayerPosition, play: Play | undefined): FlawId[] {
+  const level = state.table.level;
+  const hand = state.players[me].cards;
+  if (play && play.cards.length === hand.length) return [];
+  const plan = planHand(hand, level);
+  const last = state.table.lastHand;
+  const flaws: FlawId[] = [];
+
+  if (!last || last.player === me) {
+    if (!play) return flaws;
+    const type = play.pattern.type;
+    const urgent = activeEnemies(state, me).some((seat) => state.players[seat].cardCount <= 2);
+    const partner = state.players[PARTNER[me]];
+    const partnerLast = !partner.isOut && partner.cardCount === 1;
+    if (!urgent && !(partnerLast && type === 'single') && extraHands(hand, play, level) >= 1) flaws.push('extraHands');
+    if (isBombLike(play.pattern) && plan.length >= 3 && !urgent && generatePlays(hand, level).some((item) => !isBombLike(item.pattern))) {
+      flaws.push('wasteBomb');
+    }
+    if ((type === 'single' && enemiesWith(state, me, 1).length > 0) || (type === 'pair' && enemiesWith(state, me, 2).length > 0)) flaws.push('feedLast');
+    if (partnerLast) {
+      if (type !== 'single') flaws.push('giftUnusable');
+      else if (rankPower(play.pattern.mainRank as CardRank, level) >= A_POWER(level)) flaws.push('giftTooBig');
+    }
+    return flaws;
+  }
+
+  const fromPartner = last.player === PARTNER[me];
+  const threat = threatOf(state, last.player);
+  if (play) {
+    if (fromPartner) return ['pressPartner'];
+    const count = threat?.count ?? Infinity;
+    if (count > 2 && extraHands(hand, play, level) >= 1) flaws.push('extraHands');
+    if (isBombLike(play.pattern) && plan.length >= 3 && count >= 10) flaws.push('wasteBomb');
+    return flaws;
+  }
+  if (!fromPartner && threat && threat.count <= 2 && last.pattern
+    && generatePlays(hand, level, last.pattern).some((item) => !isBombLike(item.pattern))) {
+    flaws.push('letThrough');
+  }
+  return flaws;
+}
+
+function bombCount(plan: Play[]): number {
+  return plan.filter((play) => isBombLike(play.pattern)).length;
+}
+
+export interface ReturnCheck {
+  /** 还掉后剩下的牌按一种最少手数的分法要几手。 */
+  handsAfter: number;
+  /** 还掉后少了几个炸弹类。 */
+  bombsLost: number;
+  /** 还掉后手数正好少 1、炸弹不少：这张是闲着的单张。 */
+  clean: boolean;
+}
+
+/** 还掉这张牌对自己的牌有什么影响。 */
+export function checkReturn(hand: Card[], level: string, card: Card): ReturnCheck {
+  const base = planHand(hand, level);
+  const rest = planHand(hand.filter((item) => item.id !== card.id), level);
+  const bombsLost = Math.max(0, bombCount(base) - bombCount(rest));
+  return { handsAfter: rest.length, bombsLost, clean: rest.length === base.length - 1 && bombsLost === 0 };
+}
+
+/** 还贡这张牌有哪些“明显不行”的理由。checks 可传入已算好的结果（按牌 ID）。 */
+export function returnFlaws(hand: Card[], level: string, card: Card, checks?: Map<string, ReturnCheck>): FlawId[] {
+  const check = (item: Card) => checks?.get(item.id ?? '') ?? checkReturn(hand, level, item);
+  const candidates = returnCandidates(hand, level).filter((item) => !isWildCard(item, level));
+  const flaws: FlawId[] = [];
+  if (isWildCard(card, level) && candidates.length > 0) flaws.push('giveWild');
+  if (check(card).clean) return flaws;
+  const known = candidates.filter((item) => checks?.has(item.id ?? ''));
+  const cleanExists = known.some((item) => check(item).clean) || candidates.some((item) => check(item).clean);
+  if (cleanExists) flaws.push('breakForReturn');
+  return flaws;
+}
+
+export interface FlawDetail {
+  extra?: number;
+  /** 正好剩 1 或 2 张的对手（feedLast）。 */
+  seat?: PlayerPosition;
+  /** letThrough：threatText 的文字。 */
+  threat?: string;
+  /** breakForReturn：还它之后要几手、还闲着的单张要几手、少了几个炸弹。 */
+  handsAfter?: number;
+  cleanHands?: number;
+  bombsLost?: number;
+  leading?: boolean;
+}
+
+export function flawText(flaw: FlawId, detail: FlawDetail = {}): string {
+  switch (flaw) {
+    case 'pressPartner': return '压了队友的牌，又没能因此出完；出牌权本来就在你们这边';
+    case 'extraHands': return `要拆开组好的牌，剩下的牌按一种最少手数的分法多出 ${detail.extra ?? 1} 手`;
+    case 'wasteBomb': return detail.leading ? '手里还有普通牌，对手也不急，先别动炸弹' : '对手还剩不少牌，这时用炸弹太早，炸弹留着拦人';
+    case 'feedLast': {
+      const seat = detail.seat ? POSITION_NAMES[detail.seat] : '对手';
+      return detail.extra === 2 ? `${seat}报双，出对子可能正好让他出完` : `${seat}报单，出单张他只要比你大就出完了`;
+    }
+    case 'giftUnusable': return '队友只剩 1 张，只能接单张，这手他接不了';
+    case 'giftTooBig': return '牌太大，队友那 1 张多半压不过，送不走他';
+    case 'letThrough': return `${detail.threat ?? '对手快出完了'}，能压却过，等于放他走`;
+    case 'giveWild': return '把逢人配还给了对手，自己少了一张万能牌';
+    case 'breakForReturn': {
+      const bombs = detail.bombsLost ? `炸弹少了 ${detail.bombsLost} 个` : '';
+      if (detail.handsAfter === detail.cleanHands) return `还它会拆开炸弹：剩下的牌手数一样，但${bombs}`;
+      return `还它要拆开组好的牌：剩下的牌按一种最少手数的分法要 ${detail.handsAfter} 手，还一张闲着的单张只要 ${detail.cleanHands} 手${bombs ? `，而且${bombs}` : ''}`;
+    }
+  }
+}
+
+/** 为某一手算 flawText 需要的细节。 */
+export function flawDetail(state: GameState, me: PlayerPosition, play: Play | undefined, flaw: FlawId): FlawDetail {
+  const level = state.table.level;
+  const hand = state.players[me].cards;
+  const last = state.table.lastHand;
+  switch (flaw) {
+    case 'extraHands': return { extra: play ? extraHands(hand, play, level) : 0 };
+    case 'wasteBomb': return { leading: !last || last.player === me };
+    case 'feedLast': {
+      const count = play?.pattern.type === 'pair' ? 2 : 1;
+      return { seat: enemiesWith(state, me, count)[0], extra: count };
+    }
+    case 'letThrough': {
+      const threat = last ? threatOf(state, last.player) : null;
+      return { threat: threat ? threatText(threat) : undefined };
+    }
+    default: return {};
+  }
+}
+
+/** 每类一句要点（Glen 2026-12-14 确认文案）。 */
+export const TEAMPLAY_TAKEAWAYS = {
+  return: '还贡先还闲着的小单张，别拆自己的组合，逢人配留着自己用。',
+  split: '对手还早，拆牌多出手数就先过；对手报单报双，拆了也要拦。',
+  teammateHold: '队友出的牌不压，出牌权已经在自己这边。（口诀：对家的牌不压）',
+  teammateGift: '队友报单，送最小的单张；送对子他接不了，送大牌他压不过。',
+} as const;

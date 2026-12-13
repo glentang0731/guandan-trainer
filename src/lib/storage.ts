@@ -305,10 +305,6 @@ export const LEVEL_CONFIGS = [
   { id: 'mem-1-v2', type: 'memory' as ProblemType, stage: 1, title: '记牌基础', description: '级牌与数量计数', problemIds: ['m1-v2', 'm2-v2', 'm3-v2', 'm4-v2'], unlockCondition: 'none' as const },
   { id: 'mem-2-v2', type: 'memory' as ProblemType, stage: 2, title: '扣除手牌', description: '已出牌与自己持牌的数量核算', problemIds: ['m5-v2', 'm6-v2', 'm7-v2', 'm8-v2'], unlockCondition: { type: 'memory' as ProblemType, stage: 1 } },
   { id: 'mem-3-v2', type: 'memory' as ProblemType, stage: 3, title: '残局算牌', description: '复杂残局推理', problemIds: ['m9-v2', 'm10-v2'], unlockCondition: { type: 'memory' as ProblemType, stage: 2 } },
-  // Decision: 3 stages
-  { id: 'dec-1', type: 'decision' as ProblemType, stage: 1, title: '喂牌入门', description: '基础喂牌与首攻', problemIds: ['d1', 'd2', 'd3'], unlockCondition: { type: 'arrange' as ProblemType, stage: 3 } },
-  { id: 'dec-2', type: 'decision' as ProblemType, stage: 2, title: '炸弹管理', description: '什么时候该炸', problemIds: ['d4', 'd5', 'd6'], unlockCondition: { type: 'decision' as ProblemType, stage: 1 } },
-  { id: 'dec-3', type: 'decision' as ProblemType, stage: 3, title: '综合决策', description: '复杂场景判断', problemIds: ['d7', 'd8'], unlockCondition: { type: 'decision' as ProblemType, stage: 2 } },
 ];
 
 export function getAccuracy(stats: UserStats): number {

@@ -4,9 +4,10 @@ import { PLAY_FLOW_RULES } from '@/domain/guandanGame';
 import { MATCH_RULES } from '@/domain/guandanMatch';
 import { SAYINGS_INTRO } from '@/domain/sayings';
 import type { SayingId } from '@/domain/sayings';
+import { TEAMPLAY_INTRO, TEAMPLAY_TAKEAWAYS } from '@/domain/teamplay';
 import type { Card, GameLevel, Suit } from '@/types/guandan';
 
-export type LessonId = 'power' | 'basic' | 'sequence' | 'bombs' | 'follow' | 'wild' | 'tribute' | 'upgrade' | 'sayCount' | 'sayLead' | 'sayTeam';
+export type LessonId = 'power' | 'basic' | 'sequence' | 'bombs' | 'follow' | 'wild' | 'tribute' | 'upgrade' | 'sayCount' | 'sayLead' | 'sayTeam' | 'teamGive' | 'teamBlock';
 
 export interface LessonExample {
   caption: string;
@@ -247,6 +248,57 @@ export const LESSONS: Lesson[] = [
         points: [SAYINGS_INTRO, '对家就是坐你对面的队友。'],
         sayings: ['partner', 'lastOneTwo'],
         examples: [],
+      },
+    ],
+  },
+  {
+    id: 'teamGive',
+    title: '配合：让牌、送牌',
+    pages: [
+      {
+        title: '队友的牌不压',
+        points: [
+          TEAMPLAY_INTRO,
+          TEAMPLAY_TAKEAWAYS.teammateHold,
+          '这类题只出下家还剩 7 张以上的局面；下家快出完时要不要顶，是另一回事。',
+        ],
+        examples: [],
+      },
+      {
+        title: '队友报单，送他走',
+        points: [
+          TEAMPLAY_TAKEAWAYS.teammateGift,
+          '队友只剩 1 张、轮到你领出时，出你最小的单张，他只要比这张大就出完了。',
+          'A、级牌、大小王这类大牌，队友那一张多半压不过，送不走。',
+        ],
+        examples: [{ caption: '打 5：队友报单，送 ♣3；♠5 是级牌，太大', level: '5', cards: ['3c', 'Kd', 'Kh', '5s'], expect: null }],
+      },
+    ],
+  },
+  {
+    id: 'teamBlock',
+    title: '跟牌：拆不拆、还贡',
+    pages: [
+      {
+        title: '组好的牌压不住时',
+        points: [
+          TEAMPLAY_INTRO,
+          '要拆牌才能压时，先数一数：拆完剩下的牌比原来多出几手。',
+          '对手还剩 10 张以上：拆了要多出手数就先过，炸弹也先留着。',
+          '对手报单、报双（只剩 1、2 张）：能压就压，拆了也要拦。',
+          '拆了不多出手数，就放心压。',
+        ],
+        examples: [],
+      },
+      {
+        title: '还贡：还闲着的小单张',
+        points: [
+          TEAMPLAY_TAKEAWAYS.return,
+          '先找不在任何组合里的 2–10 单张，再挑其中最小的；拆开对子、顺子、炸弹去还，剩下的牌更难出。',
+        ],
+        examples: [
+          { caption: '打 J：♦4 是闲着的单张，还它；两张 8 是一对，别拆', level: 'J', cards: ['4d', '8s', '8h', 'Qs', 'As'], expect: null, match: { returnable: ['4d', '8s', '8h'] } },
+        ],
       },
     ],
   },

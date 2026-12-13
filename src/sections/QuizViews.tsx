@@ -42,7 +42,7 @@ function CardRow({ cards, level, label, pattern }: { cards: Card[]; level: strin
   );
 }
 
-function Feedback({ correct, text, onNext, nextLabel = '下一题' }: { correct: boolean; text: string; onNext: () => void; nextLabel?: string }) {
+function Feedback({ correct, text, takeaway, onNext, nextLabel = '下一题' }: { correct: boolean; text: string; takeaway?: string; onNext: () => void; nextLabel?: string }) {
   return (
     <div className="space-y-3">
       <div
@@ -57,6 +57,7 @@ function Feedback({ correct, text, onNext, nextLabel = '下一题' }: { correct:
           {correct ? '答对了' : '答错了'}
         </p>
         <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">{text}</p>
+        {takeaway && <p className="mt-2 text-sm font-bold leading-relaxed text-foreground">要点：{takeaway}</p>}
       </div>
       <AppButton block onClick={onNext}>{nextLabel}</AppButton>
     </div>
@@ -64,7 +65,7 @@ function Feedback({ correct, text, onNext, nextLabel = '下一题' }: { correct:
 }
 
 /** 选择题界面需要的字段；记牌题等不在 quiz.ts 生成器里的题也用它。 */
-export type ChoiceQuestion = Pick<ChoiceQuiz, 'level' | 'tier' | 'prompt' | 'groups' | 'options' | 'correctIndex' | 'explanation'>;
+export type ChoiceQuestion = Pick<ChoiceQuiz, 'level' | 'tier' | 'prompt' | 'groups' | 'options' | 'correctIndex' | 'explanation' | 'takeaway'>;
 
 export function ChoiceQuizView({ quiz, review, onDone, nextLabel }: QuizViewProps<ChoiceQuestion> & { nextLabel?: string }) {
   const [startedAt] = useState(() => performance.now());
@@ -105,7 +106,7 @@ export function ChoiceQuizView({ quiz, review, onDone, nextLabel }: QuizViewProp
           );
         })}
       </div>
-      {answer && <Feedback correct={correct} text={quiz.explanation} nextLabel={nextLabel} onNext={() => onDone({ correct, ms: answer.ms })} />}
+      {answer && <Feedback correct={correct} text={quiz.explanation} takeaway={quiz.takeaway} nextLabel={nextLabel} onNext={() => onDone({ correct, ms: answer.ms })} />}
     </div>
   );
 }

@@ -16,14 +16,15 @@ import { generatePlays } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { createRng, pickOne, randomLevel, shuffle } from './random';
 import { generateSayingQuiz } from './sayingQuiz';
+import { generateTeamplayQuiz } from './teamplayQuiz';
 import type { Rng } from './random';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { Card, CardRank, GameLevel, Suit, WildAssignment } from '@/types/guandan';
 
-export type QuizKind = 'identify' | 'compare' | 'beat' | 'find' | 'wild' | 'tribute' | 'upgrade' | 'saying';
+export type QuizKind = 'identify' | 'compare' | 'beat' | 'find' | 'wild' | 'tribute' | 'upgrade' | 'saying' | 'teamplay';
 
 /** 新题型只能加在末尾：前面的顺序参与出题种子，改了旧题会变。 */
-export const QUIZ_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'find', 'wild', 'tribute', 'upgrade', 'saying'];
+export const QUIZ_KINDS: QuizKind[] = ['identify', 'compare', 'beat', 'find', 'wild', 'tribute', 'upgrade', 'saying', 'teamplay'];
 
 /** 难度：1 入门、2 进阶、3 挑战。 */
 export type QuizTier = 1 | 2 | 3;
@@ -41,6 +42,7 @@ export const QUIZ_KIND_NAMES: Record<QuizKind, string> = {
   tribute: '进贡还贡',
   upgrade: '升几级',
   saying: '口诀',
+  teamplay: '配合判断',
 };
 
 export interface CardGroup {
@@ -63,6 +65,8 @@ export interface ChoiceQuiz extends QuizBase {
   groups: CardGroup[];
   options: string[];
   correctIndex: number;
+  /** 解析末尾加粗显示的一句要点。 */
+  takeaway?: string;
 }
 
 export interface FindQuiz extends QuizBase {
@@ -505,6 +509,7 @@ const GENERATORS: Record<QuizKind, (seed: number, tier: QuizTier) => Quiz> = {
   tribute: generateTributeQuiz,
   upgrade: generateUpgradeQuiz,
   saying: generateSayingQuiz,
+  teamplay: generateTeamplayQuiz,
 };
 
 export function generateQuiz(kind: QuizKind, seed: number, tier: QuizTier = 1): Quiz {
@@ -524,6 +529,6 @@ export function quizSignature(quiz: Quiz): string {
   const parts = quiz.mode === 'find'
     ? [faces(quiz.table.cards), faces(quiz.hand)]
     : quiz.groups.map((item) => faces(item.cards));
-  if (quiz.kind === 'tribute' || quiz.kind === 'upgrade' || quiz.kind === 'saying') parts.push(quiz.prompt);
+  if (quiz.kind === 'tribute' || quiz.kind === 'upgrade' || quiz.kind === 'saying' || quiz.kind === 'teamplay') parts.push(quiz.prompt);
   return `${quiz.kind}|${quiz.level}|${parts.join('/')}`;
 }

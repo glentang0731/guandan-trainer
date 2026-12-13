@@ -52,18 +52,7 @@ export interface MemoryProblem {
   difficulty: 'easy' | 'medium' | 'hard';
 }
 
-export interface DecisionProblem {
-  id: string;
-  scenario: string;
-  yourHand: Card[];
-  teammateCards: number;
-  enemyCards: [number, number];
-  options: string[];
-  correctIndex: number;
-  explanation: string;
-  difficulty: 'easy' | 'medium' | 'hard';
-}
-
+/** 'decision' 只为读旧存档里的决策题记录保留；旧的固定决策题已删除，现在的配合判断题是 quiz 题型 'teamplay'。 */
 export type ProblemType = 'arrange' | 'memory' | 'decision';
 
 export interface AttemptRecord {

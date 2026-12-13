@@ -3,14 +3,22 @@ import { BookOpen } from 'lucide-react';
 import { AppButton, SubHeader } from '@/components/app';
 import { generateQuiz, QUIZ_KIND_NAMES } from '@/domain/quiz';
 import type { ChoiceQuiz } from '@/domain/quiz';
+import { TEAMPLAY_CATEGORIES, TEAMPLAY_CATEGORY_NAMES, TEAMPLAY_INTRO } from '@/domain/teamplay';
+import type { TeamplayCategory } from '@/domain/teamplay';
+import { generateTeamplayQuiz } from '@/domain/teamplayQuiz';
 import { KIND_PREREQUISITES, markLessonDone, recordPracticeResult, tierFor } from '@/lib/dailyTraining';
 import { loadTraining } from '@/lib/storage';
+import { cn } from '@/lib/utils';
 import { getLesson } from '@/data/lessons';
 import type { LessonId } from '@/data/lessons';
 import { ChoiceQuizView } from './QuizViews';
 import { LessonView } from './LessonView';
 
-export type MatchQuizKind = 'tribute' | 'upgrade' | 'saying';
+export type MatchQuizKind = 'tribute' | 'upgrade' | 'saying' | 'teamplay';
+
+type CategoryChoice = TeamplayCategory | 'all';
+
+const TITLES: Partial<Record<MatchQuizKind, string>> = { saying: '口诀题', teamplay: '配合判断' };
 
 function nextQuestion(kind: MatchQuizKind) {
   return { seed: Math.floor(Math.random() * 2 ** 32), tier: tierFor(loadTraining().abilities[kind]) };
@@ -21,12 +29,38 @@ function pendingLessons(kind: MatchQuizKind): LessonId[] {
   return KIND_PREREQUISITES[kind].filter((id) => !done.includes(id));
 }
 
-/** 单独练整局流程题或口诀题：没学过的短课按顺序先上，之后一题接一题，难度跟着这类题的正确率走。 */
+function CategoryPicker({ value, onChange }: { value: CategoryChoice; onChange: (value: CategoryChoice) => void }) {
+  const choices: CategoryChoice[] = ['all', ...TEAMPLAY_CATEGORIES];
+  return (
+    <div role="group" aria-label="题目类别" className="flex flex-wrap gap-2">
+      {choices.map((choice) => (
+        <button
+          key={choice}
+          type="button"
+          aria-pressed={value === choice}
+          onClick={() => onChange(choice)}
+          className={cn(
+            'min-h-11 rounded-full border px-4 text-sm font-semibold',
+            value === choice ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground',
+          )}
+        >
+          {choice === 'all' ? '全部' : TEAMPLAY_CATEGORY_NAMES[choice]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 单独练整局流程题、口诀题或配合判断题：没学过的短课按顺序先上，之后一题接一题，难度跟着这类题的正确率走。 */
 export function MatchQuizPractice({ kind, onBack }: { kind: MatchQuizKind; onBack: () => void }) {
   const [lessons, setLessons] = useState<LessonId[]>(() => pendingLessons(kind));
   const [question, setQuestion] = useState(() => nextQuestion(kind));
+  const [category, setCategory] = useState<CategoryChoice>('all');
   const [score, setScore] = useState({ answered: 0, correct: 0 });
-  const quiz = useMemo(() => generateQuiz(kind, question.seed, question.tier) as ChoiceQuiz, [kind, question]);
+  const quiz = useMemo(() => {
+    if (kind === 'teamplay') return generateTeamplayQuiz(question.seed, question.tier, category === 'all' ? undefined : category);
+    return generateQuiz(kind, question.seed, question.tier) as ChoiceQuiz;
+  }, [kind, question, category]);
   const lessonId = lessons[0];
 
   const finishLesson = () => {
@@ -36,10 +70,15 @@ export function MatchQuizPractice({ kind, onBack }: { kind: MatchQuizKind; onBac
     window.scrollTo({ top: 0 });
   };
 
+  const pickCategory = (value: CategoryChoice) => {
+    setCategory(value);
+    setQuestion(nextQuestion(kind));
+  };
+
   return (
     <div className="space-y-4">
       <SubHeader
-        title={kind === 'saying' ? '口诀题' : `整局流程题 · ${QUIZ_KIND_NAMES[kind]}`}
+        title={TITLES[kind] ?? `整局流程题 · ${QUIZ_KIND_NAMES[kind]}`}
         meta={score.answered > 0 ? `这次答了 ${score.answered} 题，对 ${score.correct} 题` : '一题接一题，想停就点左上角返回'}
         onClose={onBack}
         closeLabel="返回训练"
@@ -48,7 +87,13 @@ export function MatchQuizPractice({ kind, onBack }: { kind: MatchQuizKind; onBac
         <LessonView key={lessonId} lessonId={lessonId} onDone={finishLesson} />
       ) : (
         <>
-          <ChoiceQuizView key={`${question.seed}-${question.tier}`} quiz={quiz} onDone={(answer) => {
+          {kind === 'teamplay' && (
+            <>
+              <p className="text-sm leading-relaxed text-muted-foreground">{TEAMPLAY_INTRO}</p>
+              <CategoryPicker value={category} onChange={pickCategory} />
+            </>
+          )}
+          <ChoiceQuizView key={`${question.seed}-${question.tier}-${category}`} quiz={quiz} onDone={(answer) => {
             recordPracticeResult(kind, answer.correct, answer.ms);
             setScore((current) => ({ answered: current.answered + 1, correct: current.correct + (answer.correct ? 1 : 0) }));
             setQuestion(nextQuestion(kind));

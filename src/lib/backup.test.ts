@@ -79,6 +79,23 @@ describe('备份：导出、导入、清空', () => {
     expect(values.get(DATA_KEY)).toBe(raw);
   });
 
+  it('学过配合短课、答错过配合判断题的数据导出再导入后一字不差', () => {
+    let data = planSession({ ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER] }, { date: '2026-12-08', short: false, seedBase: 8, now: NOW, progress: getDefaultProgress() });
+    const index = data.session!.items.findIndex(({ item }) => item.type === 'quiz' && item.kind === 'teamplay');
+    expect(index).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i <= index; i += 1) data = recordItemResult(data, { correct: i !== index, ms: 5000 }, NOW);
+    saveTraining(data);
+    expect(loadTraining().reviewQueue.some((ref) => ref.kind === 'teamplay')).toBe(true);
+    expect(loadTraining().lessonsDone).toEqual(expect.arrayContaining(['teamGive', 'teamBlock']));
+    const raw = values.get(DATA_KEY);
+    const { text } = exportBackup(NOW);
+    clearTrainingData();
+    const parsed = parseBackup(text);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) importBackup(parsed.data);
+    expect(values.get(DATA_KEY)).toBe(raw);
+  });
+
   it('什么都没练过也能导出，导入后仍是空白', () => {
     const parsed = parseBackup(exportBackup(NOW).text);
     expect(parsed.ok).toBe(true);
