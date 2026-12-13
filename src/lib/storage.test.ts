@@ -94,10 +94,31 @@ describe('versioned local data', () => {
       match: null,
     };
     values.set(DATA_KEY, JSON.stringify({ schemaVersion: 2, savedAt: 1, training: before }));
-    expect(loadTraining()).toEqual({ ...before, tableQuiz: true, daily: {} });
+    expect(loadTraining()).toEqual({ ...before, tableQuiz: true, sayingTips: true, daily: {} });
     saveTraining({ ...loadTraining(), tableQuiz: false });
     expect(loadTraining().tableQuiz).toBe(false);
     expect(loadTraining().sessionCount).toBe(4);
+  });
+
+  it('reads a full save from before the saying-tips switch: everything kept, tips default to on and the off state sticks', () => {
+    const before = {
+      lessonsDone: ['power', 'sayCount', 'sayLead', 'sayTeam'],
+      abilities: { saying: { attempts: 2, correct: 1, totalMs: 4000, recent: [1, 0] } },
+      reviewQueue: [{ kind: 'saying', seed: 7, tier: 2, due: '2026-12-13', step: 1 }],
+      recentSignatures: ['y'],
+      sessionCount: 11,
+      session: null,
+      tables: {},
+      tableStats: { games: 6, wins: 3 },
+      match: null,
+      tableQuiz: false,
+      daily: { '2026-12-12': { saying: { answered: 2, correct: 1, totalMs: 4000 } } },
+    };
+    values.set(DATA_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, savedAt: 1, training: before }));
+    expect(loadTraining()).toEqual({ ...before, sayingTips: true });
+    saveTraining({ ...loadTraining(), sayingTips: false });
+    expect(loadTraining().sayingTips).toBe(false);
+    expect(loadTraining().tableQuiz).toBe(false);
   });
 
   it('clears the current envelope and any Manus-era keys together', () => {

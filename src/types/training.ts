@@ -83,6 +83,8 @@ export interface TrainingData {
   match: MatchSave | null;
   /** 教练牌桌上每打十来手问一道记牌题；false 为关掉。 */
   tableQuiz: boolean;
+  /** 教练牌桌上轮到你时提醒用得上的口诀；false 为关掉。 */
+  sayingTips: boolean;
   /** 按本地日期记的每天答题情况（只留最近 60 天），进度页画趋势用。 */
   daily: Record<string, DayStats>;
 }

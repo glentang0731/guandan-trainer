@@ -5,6 +5,8 @@ import type { HandPattern, PatternType } from './guandanRules';
 import { generatePlays, playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { describePattern, explainComparison } from './quiz';
+import { adviceText, followsSaying, matchSayings, sceneText } from './sayings';
+import type { SayingId } from './sayings';
 import { DANGER_CARDS, decideAction, isBombLike, planHand, threatOf, threatText } from './tableAI';
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
@@ -90,6 +92,17 @@ export interface OpeningReview {
   text: string;
 }
 
+/** 你遇到的一次口诀场景和你实际的出法（口诀是经验，不算对错）。 */
+export interface SayingReview {
+  index: number;
+  id: SayingId;
+  situation: string;
+  advice: string;
+  /** 你出的牌；过牌时为空。 */
+  actual?: Play;
+  followed: boolean;
+}
+
 export interface DealReview {
   steps: ReviewStep[];
   notes: ReviewNote[];
@@ -97,6 +110,8 @@ export interface DealReview {
   decisions: DecisionReview[];
   /** 全副的关键时刻：炸弹、出完、接风。 */
   moments: ReviewNote[];
+  /** 口诀对照：只收能对照的场景（正好出完、“七张八张”不收）。 */
+  sayings: SayingReview[];
   summary: string;
 }
 
@@ -192,6 +207,7 @@ export function reviewDeal(game: TableGame, start: GameState = openingState(game
   const { replayed, final } = replay(game, start);
   const decisions: DecisionReview[] = [];
   const moments: ReviewNote[] = [];
+  const sayings: SayingReview[] = [];
 
   for (const { step, before, after } of replayed) {
     const { index, play, leads, player } = step;
@@ -231,6 +247,11 @@ export function reviewDeal(game: TableGame, start: GameState = openingState(game
     const impact = agrees ? undefined
       : `按最少手数算：出牌前你还要 ${now.hands} 手出完。你：${outcome(play, mine)}；照建议：${outcome(suggestion.play, coach)}。`;
     decisions.push({ index, situation, actual: play, suggested: suggestion.play, suggestedReason: suggestion.reason, agrees, impact, planBefore: planHand(hand, level) });
+    for (const scene of matchSayings(before, 'self')) {
+      const followed = followsSaying(scene, play, step.cardsBefore, level);
+      if (followed === null) continue;
+      sayings.push({ index, id: scene.id, situation: sceneText(before, scene), advice: adviceText(scene.advice), actual: play, followed });
+    }
 
     const finishing = play && play.cards.length === step.cardsBefore;
     const teammate = before.players.teammate;
@@ -292,6 +313,7 @@ export function reviewDeal(game: TableGame, start: GameState = openingState(game
     opening: describeOpening(start.players.self.cards, level),
     decisions,
     moments,
+    sayings,
     summary,
   };
 }
