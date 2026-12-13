@@ -10,7 +10,7 @@ import type { HandPattern } from '@/domain/guandanRules';
 import { playSignature } from '@/domain/moveGenerator';
 import type { Play } from '@/domain/moveGenerator';
 import { describePattern, typeLabel } from '@/domain/quiz';
-import { differingNote, matchSayings } from '@/domain/sayings';
+import { differingNote, matchSayings, PARTNER_TIPS_PER_DAY, tableTips } from '@/domain/sayings';
 import { decideAction } from '@/domain/tableAI';
 import { explainIllegal, legalOptions, playChoices, replayDeal, reviewDeal } from '@/domain/tableCoach';
 import type { DecisionReview, ReviewStep } from '@/domain/tableCoach';
@@ -19,7 +19,7 @@ import { lastQuizMark, playCount, TABLE_QUIZ_EVERY, tableQuestion } from '@/doma
 import { recordPracticeResult, recordTableResult, tierFor } from '@/lib/dailyTraining';
 import { ChoiceQuizView } from './QuizViews';
 import { SayingReviewBlock, SayingTips } from './SayingTableParts';
-import { loadTraining, saveTraining } from '@/lib/storage';
+import { addPartnerTip, getLocalDateKey, loadTraining, partnerTipAllowed, saveTraining } from '@/lib/storage';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { GameLevel } from '@/types/guandan';
 import type { SavedTable } from '@/types/training';
@@ -210,7 +210,18 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
     setTipsOn(on);
     saveTraining({ ...loadTraining(), sayingTips: on });
   };
-  const sayingScenes = useMemo(() => (canAct && tipsOn ? matchSayings(state, 'self') : []), [canAct, tipsOn, state]);
+  const matched = useMemo(() => (canAct && tipsOn ? matchSayings(state, 'self') : []), [canAct, tipsOn, state]);
+  const tips = useMemo(() => tableTips(state, matched, true), [state, matched]);
+  const today = getLocalDateKey(new Date());
+  const partnerTurn = `${game.seed}:${state.history.length}`;
+  const partnerAllowed = tips.some((scene) => scene.id === 'partner') && partnerTipAllowed(loadTraining(), today, partnerTurn, PARTNER_TIPS_PER_DAY);
+  useEffect(() => {
+    if (!partnerAllowed) return;
+    const training = loadTraining();
+    const next = addPartnerTip(training, today, partnerTurn, PARTNER_TIPS_PER_DAY);
+    if (next !== training) saveTraining(next);
+  }, [partnerAllowed, today, partnerTurn]);
+  const sayingScenes = useMemo(() => (partnerAllowed ? tips : tips.filter((scene) => scene.id !== 'partner')), [tips, partnerAllowed]);
 
   useEffect(() => {
     if (state.table.phase !== 'playing' || state.table.currentPlayer === 'self') return undefined;
@@ -263,7 +274,8 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
 
   const hint = () => {
     const decision = decideAction(state, 'self');
-    const saying = differingNote(matchSayings(state, 'self'), decision.play, state.players.self.cardCount, level) ?? undefined;
+    // 每天的次数上限只管自动弹出的提醒；点“提示”是自己要看的，不受限。
+    const saying = differingNote(tableTips(state, matchSayings(state, 'self'), true), decision.play, state.players.self.cardCount, level) ?? undefined;
     if (decision.play) {
       pick(decision.play);
       setMessage({ tone: 'hint', text: `教练建议：出 ${describePattern(decision.play.pattern)}${wildNote(decision.play.pattern, level)}（已帮你选好）。${decision.reason}`, saying });
@@ -316,7 +328,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
             <b className={tipsOn ? 'text-yellow-300' : 'text-gray-400'}>{tipsOn ? '开' : '关'}</b>
           </button>
           <p className="text-[11px] text-gray-400">
-            {tipsOn ? '轮到你时，用得上的口诀显示在手牌上方，点开看意思。' : '打开后，轮到你时提醒用得上的口诀。'}
+            {tipsOn ? `轮到你时，用得上的口诀显示在手牌上方，点开看意思。“对家的牌不压”只在你能用炸弹压队友时提醒，每天最多 ${PARTNER_TIPS_PER_DAY} 次。` : '打开后，轮到你时提醒用得上的口诀。'}
           </p>
         </div>
       )}

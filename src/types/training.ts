@@ -85,6 +85,8 @@ export interface TrainingData {
   tableQuiz: boolean;
   /** 教练牌桌上轮到你时提醒用得上的口诀；false 为关掉。 */
   sayingTips: boolean;
+  /** 牌桌上“对家的牌不压”哪天在哪几个回合（“牌局种子:步号”）提醒过，只记最近一天。 */
+  partnerTips: { date: string; turns: string[] };
   /** 按本地日期记的每天答题情况（只留最近 60 天），进度页画趋势用。 */
   daily: Record<string, DayStats>;
 }
