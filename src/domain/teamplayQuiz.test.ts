@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { returnCandidates } from './guandanMatch';
 import { canBeat, classifyHand, getPreferredPattern, isWildCard, rankPower } from './guandanRules';
 import { solveHand } from './handSolver';
@@ -17,9 +17,12 @@ import type { GameState } from '@/types/simulation';
 
 /**
  * 对照表：不调用出题代码和 teamplay.ts 的判断，只用规则引擎和独立的最少手数求解器复算。
- * 题量：队友配合每档 1000 道；拆不拆每档 300 道、还贡每档 100 道（28 张的求解较慢，按设计文档允许的降量）。
+ * 题量：队友配合每档 1000 道；拆不拆、顶牌、接风每档 300 道、还贡每档 100 道（求解较慢，按设计文档允许的降量）。
  */
-const COUNTS: Record<TeamplayCategory, number> = { teammate: 1000, split: 300, return: 100 };
+const COUNTS: Record<TeamplayCategory, number> = { teammate: 1000, split: 300, return: 100, block: 300, jiefeng: 300 };
+
+beforeEach(yieldToEventLoop);
+const SMALL_RANK = /^(10|[2-9])$/;
 
 const ids = (cards: Card[]) => cards.map((card) => card.id).sort().join(',');
 const hands = (cards: Card[], level: string) => (cards.length === 0 ? 0 : solveHand(cards, level).plays.length);
@@ -146,6 +149,42 @@ function checkPlayQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>, exhaustive: { wait
       for (const play of wrong) expect(play!.pattern.type !== 'single' || power(play!) >= rankPower('A', level)).toBe(true);
       break;
     }
+    case 'block': {
+      const power = (play: Play) => rankPower(play.pattern.mainRank as CardRank, level);
+      const aPower = rankPower('A', level);
+      const type = last!.pattern!.type;
+      expect(last!.player, '上家出的').toBe('enemy2');
+      expect(['single', 'pair']).toContain(type);
+      expect(last!.cards.every((card) => SMALL_RANK.test(card.rank) && card.rank !== level), '2–10 的小牌，不是级牌').toBe(true);
+      expect(counts.enemy1, '下家快出完').toBeLessThanOrEqual(5);
+      expect(counts.enemy1).toBeGreaterThanOrEqual(1);
+      expect(counts.teammate, '队友不是只剩 1、2 张').toBeGreaterThanOrEqual(3);
+      expect(correct!.pattern.type).toBe(type);
+      expect(power(correct!), '用 A 以上顶').toBeGreaterThanOrEqual(aPower);
+      expect(correct!.cards.some((card) => isWildCard(card, level)), '不用逢人配').toBe(false);
+      expect(bombs(without(self, correct!.cards), level), '不拆炸弹').toBeGreaterThanOrEqual(bombs(self, level));
+      expect(extra(self, correct!, level), '拆普通组合最多多出 1 手').toBeLessThanOrEqual(1);
+      for (const play of wrong) {
+        if (play === null) expect(counts.enemy1, '“过”只在下家剩 1、2 张时放进选项').toBeLessThanOrEqual(2);
+        else {
+          expect(play.pattern.type).toBe(type);
+          expect(power(play), '错的是小牌跟').toBeLessThan(aPower);
+        }
+      }
+      break;
+    }
+    case 'jiefeng':
+      expect(last).toBeNull();
+      expect(state.players.teammate.isOut, '队友已出完').toBe(true);
+      expect(state.table.lastValidPlayer, '上一手是队友出的').toBe('teammate');
+      expect(correct!.cards.length).toBeLessThan(self.length);
+      for (const play of wrong) {
+        if (play && isBombLike(play.pattern) && flawsOf(state, 'self', play).includes('wasteBomb')) {
+          expect(hands(self, level), '组好的牌还有 4 手以上才算炸弹用早了').toBeGreaterThanOrEqual(4);
+          expect(Math.min(counts.enemy1, counts.enemy2), '对手不急').toBeGreaterThan(2);
+        }
+      }
+      break;
     default:
       throw new Error(`出牌题不该有分段 ${quiz.band}`);
   }
@@ -214,8 +253,8 @@ describe('配合判断题', () => {
   }
 
   it('每条“不行的理由”、每个分段都出现过', () => {
-    expect([...seen].sort()).toEqual(['breakForReturn', 'extraHands', 'feedLast', 'giftTooBig', 'giftUnusable', 'giveWild', 'letThrough', 'pressPartner', 'wasteBomb']);
-    expect([...bands].sort()).toEqual(['return', 'split-free', 'split-stop', 'split-wait', 'teammate-gift', 'teammate-hold']);
+    expect([...seen].sort()).toEqual(['breakForReturn', 'extraHands', 'feedLast', 'giftTooBig', 'giftUnusable', 'giveWild', 'letThrough', 'pressPartner', 'tooSmallBlock', 'wasteBomb']);
+    expect([...bands].sort()).toEqual(['block', 'jiefeng', 'return', 'split-free', 'split-stop', 'split-wait', 'teammate-gift', 'teammate-hold']);
   });
 });
 
@@ -232,7 +271,7 @@ describe('出题入口', () => {
     }
   }, 180_000);
 
-  it('不指定类别时三类都会出', () => {
+  it('不指定类别时五类都会出', () => {
     const categories = new Set(Array.from({ length: 60 }, (_, index) => generateTeamplayQuiz(index + 1, 2).category));
     expect([...categories].sort()).toEqual([...TEAMPLAY_CATEGORIES].sort());
   });

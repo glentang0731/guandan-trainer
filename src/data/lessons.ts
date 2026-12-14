@@ -21,6 +21,8 @@ export interface LessonExample {
 
 export interface LessonPage {
   title: string;
+  /** 页首说明（比如“这是教练思路，不是规则”），和要点分开显示。 */
+  note?: string;
   points: readonly string[];
   examples: LessonExample[];
   /** 这一页讲的口诀，文字取自 SAYINGS。 */
@@ -253,12 +255,12 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'teamGive',
-    title: '配合：让牌、送牌',
+    title: '配合：让牌、送牌、接风',
     pages: [
       {
         title: '队友的牌不压',
+        note: TEAMPLAY_INTRO,
         points: [
-          TEAMPLAY_INTRO,
           TEAMPLAY_TAKEAWAYS.teammateHold,
           '这类题只出下家还剩 7 张以上的局面；下家快出完时要不要顶，是另一回事。',
         ],
@@ -273,16 +275,26 @@ export const LESSONS: Lesson[] = [
         ],
         examples: [{ caption: '打 5：队友报单，送 ♣3；♠5 是级牌，太大', level: '5', cards: ['3c', 'Kd', 'Kh', '5s'], expect: null }],
       },
+      {
+        title: '接风后第一手',
+        points: [
+          TEAMPLAY_TAKEAWAYS.jiefeng,
+          '队友出完那一手没人压，出牌权轮到你，这叫接风。',
+          '一手能出完就直接出完；对手报单别出单张，报双别出对子；其他时候先出组好的牌里最小的一手普通牌。',
+          '手里还有普通牌、组好的牌还有 4 手以上、对手也不急时，别领出炸弹。',
+        ],
+        examples: [],
+      },
     ],
   },
   {
     id: 'teamBlock',
-    title: '跟牌：拆不拆、还贡',
+    title: '跟牌：顶牌、拆不拆、还贡',
     pages: [
       {
         title: '组好的牌压不住时',
+        note: TEAMPLAY_INTRO,
         points: [
-          TEAMPLAY_INTRO,
           '要拆牌才能压时，先数一数：连这一手在内，出完要比原来多出几手。',
           '上家出的牌，你过了队友还能管；下家出的牌、队友和上家都过了，你就是最后一个能拦的。',
           '对手还剩 10 张以上：拆了要多出手数就先过，炸弹也先留着。',
@@ -290,6 +302,16 @@ export const LESSONS: Lesson[] = [
           '拆了不多出手数，就放心压。',
         ],
         examples: [],
+      },
+      {
+        title: '下家快出完：顶牌',
+        points: [
+          TEAMPLAY_TAKEAWAYS.block,
+          '上家出了 2–10 的小单张或小对子（不是级牌），下家只剩 5 张以内：用同类牌里 A 以上（A、级牌、大小王）最小的一手顶住。',
+          '你用小牌跟，下家正好用他的小牌压过去，顺手把牌走掉。下家只剩 1、2 张时更不能过。',
+          '队友只剩 1、2 张时先不顶，可能要让给队友；顶牌不用逢人配、不拆炸弹。',
+        ],
+        examples: [{ caption: '打 5：上家出单张 4、下家剩 3 张，用 ♠A 顶；K、9、6 都太小', level: '5', cards: ['6c', '9d', 'Kh', 'As'], expect: null }],
       },
       {
         title: '还贡：还闲着的小单张',

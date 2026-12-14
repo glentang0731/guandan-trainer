@@ -15,7 +15,8 @@ import { POSITION_NAMES } from '@/types/simulation';
  * 电脑玩家第一版（基础水平）。只看自己的手牌和桌面上公开的信息（上一手、各家剩几张）。
  * 规则：先用求解器把手牌规划成最少手数；领出先出小的；队友只剩一两张时送牌；
  * 下家快出完时避开他能接的牌型；跟牌用规划里刚好够大的一手，只有不多拆牌或对手快出完时才拆牌
- * （对手只剩 1–2 张时怎么拆都要拦）；炸弹留到对手快出完或自己快出完时再用；队友的牌不压。
+ * （对手只剩 1–2 张时怎么拆都要拦）；炸弹留到对手快出完或自己快出完时再用；队友的牌不压；
+ * 上家出小单张、小对子而下家快出完时用 A 以上的牌顶住（blockPlay）。
  * “对手快出完”看的是不压就会拿到出牌权的人：出牌的对手，或者他已出完时接风的搭档。
  */
 
@@ -184,6 +185,47 @@ function lead(state: GameState, position: PlayerPosition, hand: Card[], plan: Pl
   return playDecision(bombs[0], `只剩炸弹了，先出小的 ${describePattern(bombs[0].pattern)}。`);
 }
 
+/** 下家剩这么多张或更少时，上家出的小单张、小对子要顶住。 */
+export const BLOCK_NEXT_CARDS = 5;
+
+/**
+ * 顶牌（阶段 8，Glen 2026-12-14 定）：上家出了 2–10 的小单张或小对子（不是级牌），下家没出完、只剩 ≤ 5 张，
+ * 队友没有只剩 1、2 张，就用同类牌里 A 以上（A、级牌、王）最小的一手顶住，别让下家顺手走小牌。
+ * 不用逢人配，不拆炸弹，拆普通组合最多多出 1 手；找不到这样的牌返回 null。
+ */
+export function blockPlay(state: GameState, position: PlayerPosition): Play | null {
+  const last = state.table.lastHand;
+  const previous = last?.pattern;
+  if (!last || !previous || (previous.type !== 'single' && previous.type !== 'pair')) return null;
+  const level = state.table.level;
+  const index = TURN_ORDER.indexOf(position);
+  const prev = TURN_ORDER[(index + TURN_ORDER.length - 1) % TURN_ORDER.length];
+  const next = state.players[TURN_ORDER[(index + 1) % TURN_ORDER.length]];
+  if (last.player !== prev || next.isOut || next.cardCount > BLOCK_NEXT_CARDS) return null;
+  const partner = state.players[PARTNER[position]];
+  if (!partner.isOut && partner.cardCount <= 2) return null;
+  const rank = previous.mainRank as string;
+  if (!/^(10|[2-9])$/.test(rank) || rank === level) return null;
+
+  const hand = state.players[position].cards;
+  const plan = planHand(hand, level);
+  const planBombs = plan.filter((play) => isBombLike(play.pattern));
+  const protectedIds = new Set(planBombs.flatMap((play) => play.cards.map((card) => card.id)));
+  const aPower = rankPower('A', level);
+  const blocks = generatePlays(hand, level, previous)
+    .filter((play) => play.pattern.type === previous.type && play.cards.length < hand.length
+      && !play.cards.some((card) => isWildCard(card, level)) && rankPower(play.pattern.mainRank as CardRank, level) >= aPower)
+    .map((play) => preferLooseCards(play, hand, plan, level))
+    .filter((play) => {
+      if (play.cards.some((card) => protectedIds.has(card.id))) return false;
+      const used = new Set(play.cards.map((card) => card.id));
+      const rest = planHand(hand.filter((card) => !used.has(card.id)), level);
+      return rest.length + 1 - plan.length <= 1 && rest.filter((item) => isBombLike(item.pattern)).length >= planBombs.length;
+    })
+    .sort(byPower(level));
+  return blocks[0] ?? null;
+}
+
 function follow(state: GameState, position: PlayerPosition, hand: Card[], plan: Play[]): Decision {
   const level = state.table.level;
   const last = state.table.lastHand!;
@@ -196,6 +238,13 @@ function follow(state: GameState, position: PlayerPosition, hand: Card[], plan: 
   if (finishing) return playDecision(finishing, `用 ${describePattern(finishing.pattern)} 压上去正好出完。`);
 
   if (!isEnemy(position, last.player)) return PASS('这是队友出的牌，不压队友。');
+
+  const block = blockPlay(state, position);
+  if (block) {
+    const count = state.players[TURN_ORDER[(TURN_ORDER.indexOf(position) + 1) % TURN_ORDER.length]].cardCount;
+    const name = previous.type === 'single' ? '单张' : '对子';
+    return playDecision(block, `下家只剩 ${count} 张，上家出的是小${name}，用 ${describePattern(block.pattern)} 顶住，别让下家顺手走小牌。`);
+  }
 
   const threat = threatOf(state, last.player);
   const urgent = !!threat && threat.count <= DANGER_CARDS;

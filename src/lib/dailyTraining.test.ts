@@ -92,7 +92,8 @@ describe('每日训练排课', () => {
     expect(answered.abilities.saying!.attempts).toBe(sayings.length);
   });
 
-  it('配合判断按类别解锁：只学“配合”那节只出队友配合，只学“跟牌”那节只出拆不拆和还贡；两节都学完三类都出；答错进复习队列，复习时原样重出', () => {
+  it('配合判断按类别解锁：只学“配合”那节只出队友配合和接风，只学“跟牌”那节只出拆不拆、还贡和顶牌；两节都学完五类都出；答错进复习队列，复习时原样重出', () => {
+    const giveCategories = ['teammate', 'jiefeng'];
     const teamplayItems = (data: TrainingData) => data.session!.items.flatMap(({ item }) => (item.type === 'quiz' && item.kind === 'teamplay' ? [item] : []));
     const categories = (data: TrainingData) => new Set(teamplayItems(data).map((item) => generateTeamplayQuiz(item.seed, item.tier!).category));
     const neither = LESSON_ORDER.filter((id) => id !== 'teamBlock' && id !== 'teamGive');
@@ -101,7 +102,7 @@ describe('每日训练排课', () => {
     expect(unlockedKinds([...neither, 'teamBlock'])).toContain('teamplay');
 
     for (let seed = 0; seed < 60; seed += 1) {
-      const isTeammate = teamplayCategoryOf(seed, 1) === 'teammate';
+      const isTeammate = giveCategories.includes(teamplayCategoryOf(seed, 1));
       expect(quizLessonsDone('teamplay', seed, 1, [...neither, 'teamGive'])).toBe(isTeammate);
       expect(quizLessonsDone('teamplay', seed, 1, [...neither, 'teamBlock'])).toBe(!isTeammate);
       expect(quizLessonsDone('teamplay', seed, 1, [...LESSON_ORDER])).toBe(true);
@@ -112,14 +113,14 @@ describe('每日训练排课', () => {
       expect(giveOnly.session!.items[0].item).toEqual({ type: 'lesson', lessonId: 'teamGive' });
       expect(giveOnly.session!.items.some(({ item }) => item.type === 'lesson' && item.lessonId === 'teamBlock')).toBe(false);
       giveOnlyCount += teamplayItems(giveOnly).length;
-      expect([...categories(giveOnly)].every((category) => category === 'teammate')).toBe(true);
+      expect([...categories(giveOnly)].every((category) => giveCategories.includes(category))).toBe(true);
     }
     expect(giveOnlyCount).toBeGreaterThan(0);
     const seen = new Set<string>();
-    for (let base = 50; base < 60; base += 1) {
+    for (let base = 50; base < 70; base += 1) {
       for (const category of categories(plan({ ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER] }, base))) seen.add(category);
     }
-    expect([...seen].sort()).toEqual(['return', 'split', 'teammate']);
+    expect([...seen].sort()).toEqual(['block', 'jiefeng', 'return', 'split', 'teammate']);
 
     const seedOf = (category: string) => Array.from({ length: 50 }, (_, seed) => seed).find((seed) => teamplayCategoryOf(seed, 1) === category)!;
     const splitRef = { kind: 'teamplay' as const, seed: seedOf('split'), tier: 1 as const };

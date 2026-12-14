@@ -97,7 +97,7 @@ export function TrainingPage({
 
         {([
           { kind: 'saying' as const, title: '口诀题', text: '朋友常说的口诀：什么场景用、口诀怎么说。没学过的先上短课。', icon: <MessageSquareQuote className="h-5 w-5" /> },
-          { kind: 'teamplay' as const, title: '配合判断', text: '还贡还哪张、拆不拆牌去压、队友的牌压不压。按教练思路判对错，没学过的先上短课。', icon: <Handshake className="h-5 w-5" /> },
+          { kind: 'teamplay' as const, title: '配合判断', text: '还贡还哪张、拆不拆牌去压、队友的牌压不压、下家快出完怎么顶、接风先出什么。按教练思路判对错，没学过的先上短课。', icon: <Handshake className="h-5 w-5" /> },
         ]).map((entry) => (
           <button
             key={entry.kind}

@@ -1,9 +1,9 @@
-import type { Card } from '@/types/guandan';
+import type { Card, CardRank } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 import { TURN_ORDER } from './guandanGame';
 import { cardText, returnCandidates } from './guandanMatch';
-import { canBeat, createDeck, isWildCard, RULESET_ID } from './guandanRules';
+import { canBeat, classifyHand, createDeck, isWildCard, rankPower, RULESET_ID } from './guandanRules';
 import type { PatternType } from './guandanRules';
 import { generatePlays } from './moveGenerator';
 import type { Play } from './moveGenerator';
@@ -11,7 +11,7 @@ import { createRng, pickOne, randomInt, randomLevel, shuffle } from './random';
 import type { Rng } from './random';
 import type { ChoiceQuiz, QuizTier } from './quiz';
 import { describePattern, describeWild } from './quiz';
-import { chooseReturnCard, decideAction, isBombLike, planHand } from './tableAI';
+import { BLOCK_NEXT_CARDS, blockPlay, chooseReturnCard, decideAction, isBombLike, planHand } from './tableAI';
 import {
   checkReturn,
   extraHands,
@@ -31,7 +31,7 @@ import type { FlawId, ReturnCheck, TeamplayCategory } from './teamplay';
  * 与 quiz.ts、tableAI.ts、teamplay.ts 有运行时循环引用：模块顶层不能调用它们的函数。
  */
 
-export type TeamplayBand = 'return' | 'split-wait' | 'split-stop' | 'split-free' | 'teammate-hold' | 'teammate-gift';
+export type TeamplayBand = 'return' | 'split-wait' | 'split-stop' | 'split-free' | 'teammate-hold' | 'teammate-gift' | 'block' | 'jiefeng';
 
 export interface TeamplayQuiz extends ChoiceQuiz {
   kind: 'teamplay';
@@ -50,11 +50,13 @@ type Seat = Exclude<PlayerPosition, 'self'>;
 const ENEMIES: Seat[] = ['enemy1', 'enemy2'];
 export const PASS_OPTION = '过';
 const MAX_OPTIONS: Record<QuizTier, number> = { 1: 3, 2: 4, 3: 4 };
-/** 第一批出题的分段；挑战档与进阶档同样的分段，手牌更多。 */
+/** 各类出题的分段；挑战档与进阶档同样的分段，手牌更多。 */
 export const TEAMPLAY_BANDS: Record<TeamplayCategory, Record<QuizTier, readonly TeamplayBand[]>> = {
   return: { 1: ['return'], 2: ['return'], 3: ['return'] },
   split: { 1: ['split-wait', 'split-stop'], 2: ['split-wait', 'split-stop', 'split-free'], 3: ['split-wait', 'split-stop', 'split-free'] },
   teammate: { 1: ['teammate-hold', 'teammate-gift'], 2: ['teammate-hold', 'teammate-gift'], 3: ['teammate-hold', 'teammate-gift'] },
+  block: { 1: ['block'], 2: ['block'], 3: ['block'] },
+  jiefeng: { 1: ['jiefeng'], 2: ['jiefeng'], 3: ['jiefeng'] },
 };
 
 function handSize(rng: Rng, tier: QuizTier): number {
@@ -73,10 +75,12 @@ interface Setup {
   level: string;
   hands: Record<PlayerPosition, Card[]>;
   last?: { player: Seat; play: Play };
+  /** 队友刚出完、没人压，你接风领出（队友的手牌传空数组）。 */
+  jiefeng?: boolean;
 }
 
 /** 轮到你的局面：上一手是谁出的、后面的人都过了。 */
-function makeState({ level, hands, last }: Setup): GameState {
+function makeState({ level, hands, last, jiefeng }: Setup): GameState {
   const history: GameState['history'] = [];
   let passCount = 0;
   if (last) {
@@ -107,7 +111,7 @@ function makeState({ level, hands, last }: Setup): GameState {
       rulesetId: RULESET_ID,
       currentPlayer: 'self',
       lastHand,
-      lastValidPlayer: last ? last.player : 'self',
+      lastValidPlayer: last ? last.player : jiefeng ? 'teammate' : 'self',
       roundStarter: last ? last.player : 'self',
       passCount,
       level,
@@ -308,6 +312,68 @@ function buildTeammate(rng: Rng, seed: number, tier: QuizTier, band: TeamplayBan
     TEAMPLAY_TAKEAWAYS.teammateGift, decision.reason, [handGroup(state)]);
 }
 
+const SMALL_RANK = /^(10|[2-9])$/;
+
+/** 从没发出去的牌里抽上家出的小单张或小对子（2–10，不是级牌）。 */
+function smallTablePlay(rng: Rng, pool: Card[], level: string, type: 'single' | 'pair'): Play | null {
+  const need = type === 'single' ? 1 : 2;
+  const byRank = new Map<string, Card[]>();
+  for (const card of pool) {
+    if (card.suit === null || !SMALL_RANK.test(card.rank) || card.rank === level) continue;
+    byRank.set(card.rank, [...(byRank.get(card.rank) ?? []), card]);
+  }
+  const ranks = [...byRank.keys()].filter((rank) => byRank.get(rank)!.length >= need);
+  if (ranks.length === 0) return null;
+  const cards = byRank.get(pickOne(rng, ranks))!.slice(0, need);
+  const used = new Set(cards.map((card) => card.id));
+  pool.splice(0, pool.length, ...pool.filter((card) => !used.has(card.id)));
+  const pattern = classifyHand(cards, level).patterns.find((item) => item.type === type);
+  return pattern ? { cards, pattern } : null;
+}
+
+function buildBlock(rng: Rng, seed: number, tier: QuizTier): TeamplayQuiz | null {
+  const level = randomLevel(rng);
+  const pool = shuffle(rng, createDeck());
+  const self = take(pool, handSize(rng, tier));
+  const play = smallTablePlay(rng, pool, level, pickOne(rng, ['single', 'single', 'pair'] as const));
+  if (!play) return null;
+  const counts = { enemy1: between(rng, 1, BLOCK_NEXT_CARDS), teammate: between(rng, 3, 18), enemy2: between(rng, 3, 18) };
+  const hands = { self, enemy1: take(pool, counts.enemy1), teammate: take(pool, counts.teammate), enemy2: take(pool, counts.enemy2) };
+  const state = makeState({ level, hands, last: { player: 'enemy2', play } });
+  const block = blockPlay(state, 'self');
+  const decision = decideAction(state, 'self');
+  const ids = (item: Play) => item.cards.map((card) => card.id).sort().join(',');
+  if (!block || !decision.play || ids(decision.play) !== ids(block)) return null;
+
+  const aPower = rankPower('A', level);
+  const small = generatePlays(self, level, play.pattern)
+    .filter((item) => item.pattern.type === play.pattern.type && rankPower(item.pattern.mainRank as CardRank, level) < aPower);
+  if (small.length === 0) return null;
+  const wrong = [small[0], ...(counts.enemy1 <= 2 ? [null] : []), ...shuffle(rng, small.slice(1))];
+  return playQuiz(rng, { seed, tier, category: 'block', band: 'block' }, state, decision.play, wrong,
+    `${countsLine(state)}。上家出了 ${playLabel(play, level)}，轮到你。按教练思路，这一手怎么打？`,
+    TEAMPLAY_TAKEAWAYS.block, decision.reason, [...tableGroup(state), handGroup(state)]);
+}
+
+function buildJiefeng(rng: Rng, seed: number, tier: QuizTier): TeamplayQuiz | null {
+  const level = randomLevel(rng);
+  const pool = shuffle(rng, createDeck());
+  const self = take(pool, handSize(rng, tier));
+  const hands = { self, enemy1: take(pool, between(rng, 1, 15)), teammate: [], enemy2: take(pool, between(rng, 1, 15)) };
+  const state = makeState({ level, hands, jiefeng: true });
+  const decision = decideAction(state, 'self');
+  if (!decision.play || decision.play.cards.length === self.length) return null;
+  const plays = generatePlays(self, level).filter((item) => item.cards.length < self.length);
+  const bombs = plays.filter((item) => isBombLike(item.pattern));
+  const byType: Play[] = [];
+  for (const item of shuffle(rng, plays.filter((option) => !isBombLike(option.pattern)))) {
+    if (!byType.some((chosen) => chosen.pattern.type === item.pattern.type)) byType.push(item);
+  }
+  return playQuiz(rng, { seed, tier, category: 'jiefeng', band: 'jiefeng' }, state, decision.play, [...bombs.slice(0, 1), ...byType],
+    `${countsLine(state)}。队友最后一手下家、上家都没压，轮到你接风领出。按教练思路，出哪一手？`,
+    TEAMPLAY_TAKEAWAYS.jiefeng, `队友已经出完，你一个人对两家。${decision.reason}`, [handGroup(state)]);
+}
+
 /** 还贡选项的牌名：红桃级牌写“（配）”，其他级牌写“（级牌）”。 */
 export function returnLabel(card: Card, level: string): string {
   if (isWildCard(card, level)) return `${cardText(card)}（配）`;
@@ -381,6 +447,8 @@ const BUILDERS: Record<TeamplayCategory, (rng: Rng, seed: number, tier: QuizTier
   return: buildReturn,
   split: buildSplit,
   teammate: buildTeammate,
+  block: buildBlock,
+  jiefeng: buildJiefeng,
 };
 
 const MAX_ATTEMPTS = 600;

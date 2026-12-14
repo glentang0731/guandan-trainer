@@ -6,7 +6,7 @@ import { returnCandidates } from './guandanMatch';
 import { classifyHand, isWildCard, rankPower, SUITS } from './guandanRules';
 import { generatePlays, playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
-import { isBombLike, planHand, threatOf, threatText } from './tableAI';
+import { blockPlay, isBombLike, planHand, threatOf, threatText } from './tableAI';
 
 /**
  * 配合判断题的判断条件（阶段 8，Glen 2026-12-14 确认）：只认“明显不行”的出法，不给打法排名次。
@@ -14,24 +14,31 @@ import { isBombLike, planHand, threatOf, threatText } from './tableAI';
  * 与 tableAI.ts、quiz.ts 有运行时循环引用：模块顶层不能调用它们的函数。
  */
 
-export type TeamplayCategory = 'return' | 'split' | 'teammate';
+export type TeamplayCategory = 'return' | 'split' | 'teammate' | 'block' | 'jiefeng';
 
-export const TEAMPLAY_CATEGORIES: readonly TeamplayCategory[] = ['return', 'split', 'teammate'];
+export const TEAMPLAY_CATEGORIES: readonly TeamplayCategory[] = ['return', 'split', 'teammate', 'block', 'jiefeng'];
 
 export const TEAMPLAY_CATEGORY_NAMES: Record<TeamplayCategory, string> = {
   return: '还贡取舍',
   split: '跟牌拆不拆',
   teammate: '队友配合',
+  block: '顶牌',
+  jiefeng: '接风后第一手',
 };
 
 /** 每类题要先学哪节短课（每日训练按这个分类解锁）。 */
-export const TEAMPLAY_CATEGORY_LESSON = { return: 'teamBlock', split: 'teamBlock', teammate: 'teamGive' } as const satisfies Record<TeamplayCategory, string>;
+export const TEAMPLAY_CATEGORY_LESSON = {
+  return: 'teamBlock', split: 'teamBlock', teammate: 'teamGive', block: 'teamBlock', jiefeng: 'teamGive',
+} as const satisfies Record<TeamplayCategory, string>;
 
 export const TEAMPLAY_INTRO = '下面是教练的打法思路，大多数时候这样打不吃亏，但不是规则。';
 
+/** 组好的牌还有这么多手或更多，才算“不急着用炸弹”（Glen 2026-12-14 定，与电脑玩家“自己剩 3 手可以炸”一致）。 */
+export const WASTE_BOMB_MIN_HANDS = 4;
+
 export type FlawId =
   | 'pressPartner' | 'extraHands' | 'wasteBomb' | 'feedLast' | 'giftUnusable'
-  | 'giftTooBig' | 'letThrough' | 'giveWild' | 'breakForReturn';
+  | 'giftTooBig' | 'letThrough' | 'giveWild' | 'breakForReturn' | 'tooSmallBlock';
 
 /** 拆牌的代价：连这一手在内，出完要几手，比原来按一种最少手数的分法多出几手（出完了算 0 手）。 */
 export function extraHands(hand: Card[], play: Play, level: string): number {
@@ -133,7 +140,7 @@ export function flawsOf(state: GameState, me: PlayerPosition, play: Play | undef
     const partner = state.players[PARTNER[me]];
     const partnerLast = !partner.isOut && partner.cardCount === 1;
     if (!urgent && !(partnerLast && type === 'single') && leastExtraHands(hand, play, level) >= 1) flaws.push('extraHands');
-    if (isBombLike(play.pattern) && plan.length >= 3 && !urgent && generatePlays(hand, level).some((item) => !isBombLike(item.pattern))) {
+    if (isBombLike(play.pattern) && plan.length >= WASTE_BOMB_MIN_HANDS && !urgent && generatePlays(hand, level).some((item) => !isBombLike(item.pattern))) {
       flaws.push('wasteBomb');
     }
     if ((type === 'single' && enemiesWith(state, me, 1).length > 0) || (type === 'pair' && enemiesWith(state, me, 2).length > 0)) flaws.push('feedLast');
@@ -146,18 +153,27 @@ export function flawsOf(state: GameState, me: PlayerPosition, play: Play | undef
 
   const fromPartner = last.player === PARTNER[me];
   const threat = threatOf(state, last.player);
+  const block = fromPartner ? null : blockPlay(state, me);
   if (play) {
     if (fromPartner) return ['pressPartner'];
     const count = threat?.count ?? Infinity;
-    if (count > 2 && leastExtraHands(hand, play, level) >= 1) flaws.push('extraHands');
-    if (isBombLike(play.pattern) && plan.length >= 3 && count >= 10) flaws.push('wasteBomb');
+    const sameAsBlock = !!block && !isBombLike(play.pattern) && play.pattern.type === block.pattern.type;
+    const big = sameAsBlock && rankPower(play.pattern.mainRank as CardRank, level) >= A_POWER(level);
+    const least = leastExtraHands(hand, play, level);
+    if (count > 2 && least >= 1 && !(big && least <= 1)) flaws.push('extraHands');
+    if (isBombLike(play.pattern) && plan.length >= WASTE_BOMB_MIN_HANDS && count >= 10) flaws.push('wasteBomb');
+    if (sameAsBlock && !big) flaws.push('tooSmallBlock');
     return flaws;
   }
-  if (!fromPartner && threat && threat.count <= 2 && last.pattern && !partnerStillToAct(state, me, last.player)
-    && generatePlays(hand, level, last.pattern).some((item) => !isBombLike(item.pattern))) {
+  if (!fromPartner && last.pattern && generatePlays(hand, level, last.pattern).some((item) => !isBombLike(item.pattern))
+    && ((threat && threat.count <= 2 && !partnerStillToAct(state, me, last.player)) || (block && nextOf(state, me).cardCount <= 2))) {
     flaws.push('letThrough');
   }
   return flaws;
+}
+
+function nextOf(state: GameState, me: PlayerPosition) {
+  return state.players[TURN_ORDER[(TURN_ORDER.indexOf(me) + 1) % TURN_ORDER.length]];
 }
 
 function bombCount(plan: Play[]): number {
@@ -220,6 +236,7 @@ export function flawText(flaw: FlawId, detail: FlawDetail = {}): string {
     case 'giftTooBig': return '牌太大，队友那 1 张多半压不过，送不走他';
     case 'letThrough': return `${detail.threat ?? '对手快出完了'}，能压却过，等于放他走`;
     case 'giveWild': return '把逢人配还给了对手，自己少了一张万能牌';
+    case 'tooSmallBlock': return `下家只剩 ${detail.extra ?? '几'} 张，用小牌跟，等于给下家留了走小牌的口子`;
     case 'breakForReturn': {
       const bombs = detail.bombsLost ? `炸弹（含同花顺）少了 ${detail.bombsLost} 个` : '';
       if (detail.handsAfter === detail.cleanHands) return `还它要拆开组好的牌：剩下的牌照样少一手，但重新组牌后${bombs}`;
@@ -242,8 +259,10 @@ export function flawDetail(state: GameState, me: PlayerPosition, play: Play | un
     }
     case 'letThrough': {
       const threat = last ? threatOf(state, last.player) : null;
-      return { threat: threat ? threatText(threat) : undefined };
+      if (threat && last && threat.count <= 2 && !partnerStillToAct(state, me, last.player)) return { threat: threatText(threat) };
+      return { threat: `下家只剩 ${nextOf(state, me).cardCount} 张` };
     }
+    case 'tooSmallBlock': return { extra: nextOf(state, me).cardCount };
     default: return {};
   }
 }
@@ -254,4 +273,6 @@ export const TEAMPLAY_TAKEAWAYS = {
   split: '对手还早，拆牌多出手数就先过；对手报单报双，拆了也要拦。',
   teammateHold: '队友出的牌不压，出牌权已经在自己这边。（口诀：对家的牌不压）',
   teammateGift: '队友报单，送最小的单张；送对子他接不了，送大牌他压不过。',
+  block: '上家出小牌、下家快出完，用 A 以上的牌顶住，别让下家顺手走牌。',
+  jiefeng: '接了风一个人对两家，先走规划里的小牌，炸弹留着拦人。',
 } as const;

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { classifyHand, getPreferredPattern } from '@/domain/guandanRules';
+import { classifyHand, getPreferredPattern, RULESET_ID } from '@/domain/guandanRules';
 import { returnCandidates, tributeCandidates } from '@/domain/guandanMatch';
 import { solveHand } from '@/domain/handSolver';
 import { playSignature } from '@/domain/moveGenerator';
 import { SAYINGS, SAYINGS_INTRO } from '@/domain/sayings';
-import { chooseReturnCard } from '@/domain/tableAI';
+import { blockPlay, chooseReturnCard, decideAction } from '@/domain/tableAI';
 import { TEAMPLAY_INTRO } from '@/domain/teamplay';
+import type { Card } from '@/types/guandan';
+import type { GameState, PlayerPosition } from '@/types/simulation';
 import { exampleCards, getLesson, LESSONS } from './lessons';
 
 describe('短课示例由规则引擎核对', () => {
@@ -89,7 +91,10 @@ describe('配合短课', () => {
   const teamLessons = (['teamGive', 'teamBlock'] as const).map(getLesson);
 
   it('每节第一页先说清楚这是教练思路、不是规则', () => {
-    for (const lesson of teamLessons) expect(lesson.pages[0].points[0], lesson.id).toBe(TEAMPLAY_INTRO);
+    for (const lesson of teamLessons) {
+      expect(lesson.pages[0].note, lesson.id).toBe(TEAMPLAY_INTRO);
+      expect(lesson.pages[0].points, '说明单独显示，不混在要点里').not.toContain(TEAMPLAY_INTRO);
+    }
   });
 
   it('不写“最优”“保证”，“最少手数”只用在“一种最少手数的分法”里', () => {
@@ -103,9 +108,35 @@ describe('配合短课', () => {
   });
 
   it('还贡示例和教练（tableAI）还的牌一致', () => {
-    const example = getLesson('teamBlock').pages[1].examples[0];
+    const example = getLesson('teamBlock').pages.find((page) => page.title.startsWith('还贡'))!.examples[0];
     const cards = exampleCards(example, 'r');
     const { card } = chooseReturnCard(cards, example.level);
     expect(example.cards[cards.findIndex((item) => item.id === card.id)]).toBe('4d');
+  });
+
+  it('顶牌示例和教练（tableAI）一致：用 ♠A 顶', () => {
+    const example = getLesson('teamBlock').pages.find((page) => page.title.includes('顶牌'))!.examples[0];
+    const own = exampleCards(example, 'b');
+    const others = (seat: PlayerPosition, count: number) => exampleCards({ ...example, cards: Array(count).fill('Qc') }, seat);
+    const lead = exampleCards({ ...example, cards: ['4c'] }, 'lead');
+    const seats: [PlayerPosition, Card[]][] = [['self', own], ['enemy1', others('enemy1', 3)], ['teammate', others('teammate', 8)], ['enemy2', others('enemy2', 10)]];
+    const state: GameState = {
+      players: Object.fromEntries(seats.map(([position, cards]) => [position, { position, name: position, cards, cardCount: cards.length, isOut: false, finishOrder: 0 }])) as GameState['players'],
+      table: {
+        phase: 'playing',
+        rulesetId: RULESET_ID,
+        currentPlayer: 'self',
+        lastHand: { player: 'enemy2', cards: lead, type: '', pattern: getPreferredPattern(classifyHand(lead, example.level).patterns) },
+        lastValidPlayer: 'enemy2',
+        roundStarter: 'enemy2',
+        passCount: 0,
+        level: example.level,
+      },
+      history: [],
+      selfIndex: 0,
+    };
+    const chosen = decideAction(state, 'self').play!;
+    expect(chosen.cards.map((card) => example.cards[own.findIndex((item) => item.id === card.id)])).toEqual(['As']);
+    expect(blockPlay(state, 'self')?.cards.map((card) => card.id)).toEqual(chosen.cards.map((card) => card.id));
   });
 });

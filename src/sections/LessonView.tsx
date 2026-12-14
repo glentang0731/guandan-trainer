@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, Info } from 'lucide-react';
 import { AppButton, AppCard, Chip, Felt } from '@/components/app';
 import { CardView } from '@/components/CardView';
 import { SayingCard } from '@/components/SayingCard';
@@ -41,6 +41,12 @@ export function LessonView({ lessonId, onDone }: { lessonId: LessonId; onDone: (
       </div>
       <AppCard>
         <h3 ref={pageTitle} tabIndex={-1} className="font-bold text-foreground outline-none">{page.title}</h3>
+        {page.note && (
+          <p className="mt-3 flex gap-2 rounded-xl bg-secondary px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{page.note}</span>
+          </p>
+        )}
         <ul className="mt-3 space-y-2 text-sm leading-relaxed text-foreground/90">
           {page.points.map((point) => (
             <li key={point} className="flex gap-2">
