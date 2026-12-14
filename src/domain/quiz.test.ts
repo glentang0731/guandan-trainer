@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { canBeat, classifyHand, comparePatterns, getPreferredPattern, isWildCard } from './guandanRules';
 import type { HandPattern } from './guandanRules';
 import { checkFind, FIND_HAND_SIZE, generateQuiz, NOT_A_PATTERN, QUIZ_TIERS, quizSignature, trickiness, typeLabel } from './quiz';
 import type { ChoiceQuiz, FindQuiz, QuizKind, QuizTier } from './quiz';
+import { yieldToEventLoop } from './selfPlay.checks/runPart';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { Card, Suit } from '@/types/guandan';
 
 const COUNT = 1000;
+
+beforeEach(yieldToEventLoop);
 
 function each<T>(kind: QuizKind, tier: QuizTier, check: (quiz: T) => void, count = COUNT) {
   const signatures = new Set<string>();

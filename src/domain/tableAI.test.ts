@@ -6,9 +6,9 @@ import { generatePlays } from './moveGenerator';
 import { followsSaying, matchSayings } from './sayings';
 import { selfPlay } from './selfPlay';
 import { yieldToEventLoop } from './selfPlay.checks/runPart';
-import { decideAction, planHand, preferLooseCards } from './tableAI';
+import { blockPlay, decideAction, isBombLike, planHand, preferLooseCards } from './tableAI';
 import { explainIllegal, legalOptions, playChoices, reviewDeal } from './tableCoach';
-import type { Card } from '@/types/guandan';
+import type { Card, GameLevel } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 
 const deck = createDeck();
@@ -216,6 +216,95 @@ describe('电脑玩家的几条规则', () => {
     const state = table({ current: 'self', hands: { self: cards, enemy2: many('e2', 20) }, last: { player: 'enemy2', cards: hand('5:hearts') } });
     const decision = decideAction(state, 'self');
     expect(decision.play?.cards.map((card) => card.suit)).toEqual(['clubs']);
+  });
+
+  describe('顶牌：上家出小牌、下家快出完时用 A 以上顶住', () => {
+    const level = '5';
+    const block = (self: Card[], last: Card[], counts: { enemy1?: number; teammate?: number; level?: GameLevel } = {}) => {
+      const state = table({
+        level: counts.level ?? level,
+        current: 'self',
+        hands: { self, enemy1: many('e1', counts.enemy1 ?? 3), teammate: many('t', counts.teammate ?? 8), enemy2: many('e2', 10) },
+        last: { player: 'enemy2', cards: last },
+      });
+      return decideAction(state, 'self');
+    };
+    const singles = () => hand('6:clubs', '9:diamonds', 'K:hearts', 'A:spades');
+
+    it('下家剩 3 张：不用 6、9、K 跟，用 A 顶，理由说清楚', () => {
+      const decision = block(singles(), hand('4:clubs'));
+      expect(decision.play?.cards.map((card) => card.rank)).toEqual(['A']);
+      expect(decision.reason).toBe('下家只剩 3 张，上家出的是小单张，用 单张 A 顶住，别让下家顺手走小牌。');
+    });
+
+    it('边界：下家 5 张顶、6 张不顶；队友剩 2 张不顶、3 张顶', () => {
+      expect(block(singles(), hand('4:clubs'), { enemy1: 5 }).play?.cards[0].rank).toBe('A');
+      expect(block(singles(), hand('4:clubs'), { enemy1: 6 }).play?.cards[0].rank).toBe('6');
+      expect(block(singles(), hand('4:clubs'), { teammate: 2 }).play?.cards[0].rank).toBe('6');
+      expect(block(singles(), hand('4:clubs'), { teammate: 3 }).play?.cards[0].rank).toBe('A');
+    });
+
+    it('上家出的不是 2–10 的小牌（J、级牌）不顶', () => {
+      expect(block(singles(), hand('J:clubs')).play?.cards[0].rank).toBe('K');
+      expect(block(hand('6:clubs', '9:diamonds', 'A:spades', 'K:hearts', 'J:hearts'), hand('5:clubs')).play?.cards[0].rank).not.toBe('A');
+    });
+
+    it('下家出的牌不顶（顶的是上家的小牌）', () => {
+      const state = table({
+        level,
+        current: 'self',
+        hands: { self: singles(), enemy1: many('e1', 3), teammate: many('t', 8), enemy2: many('e2', 3) },
+        last: { player: 'enemy1', cards: hand('4:clubs') },
+      });
+      expect(decideAction(state, 'self').reason).not.toContain('顶住');
+    });
+
+    it('对子用 A 对顶；级牌单张也算 A 以上', () => {
+      const pairs = hand('7:clubs', '7:diamonds', 'A:spades', 'A:hearts', '9:clubs');
+      expect(block(pairs, hand('4:clubs', '4:diamonds')).play?.cards.map((card) => card.rank)).toEqual(['A', 'A']);
+      expect(block(hand('6:clubs', '9:diamonds', 'K:hearts', '5:spades'), hand('4:clubs')).play?.cards.map((card) => card.rank)).toEqual(['5']);
+    });
+
+    it('先挑不用拆的：有对 A 又有一张闲着的级牌时，出级牌顶，不拆对 A', () => {
+      const decision = block(hand('A:hearts', 'A:spades', '5:clubs', '7:diamonds', '9:clubs'), hand('4:clubs'));
+      expect(decision.play?.cards.map((card) => `${card.rank}:${card.suit}`)).toEqual(['5:clubs']);
+      expect(decision.reason).toContain('用 单张 5（级牌） 顶住');
+      const bothSplit = block(hand('A:hearts', 'A:spades', '5:clubs', '5:diamonds', '7:diamonds', '9:clubs'), hand('4:clubs'));
+      expect(bothSplit.play?.cards[0].rank, '对 A 和对级牌都要拆、剩的手数一样时挑小的 A').toBe('A');
+    });
+
+    it('比的是剩下的牌重新组好后的手数：A 与级牌都能让余牌组成一手时挑小的 A', () => {
+      expect(block(hand('A:spades', '2:clubs', '3:diamonds', '4:hearts', '5:clubs', '6:spades'), hand('4:clubs'), { level: '6' }).play?.cards[0].rank).toBe('A');
+    });
+
+    it('下家张数不够接这一手（剩 1 张、上家出对子）时不顶', () => {
+      const pairs = hand('7:clubs', '7:diamonds', 'A:spades', 'A:hearts', '9:clubs');
+      expect(block(pairs, hand('4:clubs', '4:diamonds'), { enemy1: 1 }).play?.cards.map((card) => card.rank)).toEqual(['7', '7']);
+      expect(block(pairs, hand('4:clubs', '4:diamonds'), { enemy1: 2 }).play?.cards.map((card) => card.rank)).toEqual(['A', 'A']);
+    });
+
+    it('按实体牌逐对试：两张同花色的级牌也能顶，不拆同花顺', () => {
+      const own = hand('Q:diamonds', '2:clubs', '6:clubs', 'Q:spades', '6:diamonds', 'A:spades', '3:clubs', '6:hearts', '5:clubs', '6:diamonds', 'A:clubs');
+      const state = table({
+        level: '6',
+        current: 'self',
+        hands: { self: own, enemy1: many('e1', 3), teammate: many('t', 8), enemy2: many('e2', 10) },
+        last: { player: 'enemy2', cards: hand('4:spades', '4:hearts') },
+      });
+      const chosen = blockPlay(state, 'self')!;
+      expect(chosen.pattern.type).toBe('pair');
+      const used = new Set(chosen.cards.map((card) => card.id));
+      const bombsOf = (cards: Card[]) => planHand(cards, '6').filter((play) => isBombLike(play.pattern)).length;
+      expect(bombsOf(own.filter((card) => !used.has(card.id)))).toBeGreaterThanOrEqual(bombsOf(own));
+      expect(decideAction(state, 'self').play?.cards.map((card) => card.id)).toEqual(chosen.cards.map((card) => card.id));
+    });
+
+    it('不用逢人配顶，不拆炸弹顶', () => {
+      const wildOnly = block(hand('6:clubs', '9:diamonds', 'K:hearts', '5:hearts'), hand('4:clubs'));
+      expect(wildOnly.reason).not.toContain('顶住');
+      const bombAces = block(hand('A:spades', 'A:hearts', 'A:clubs', 'A:diamonds', '9:clubs', 'K:clubs'), hand('4:clubs'));
+      expect(bombAces.play?.cards.map((card) => card.rank)).toEqual(['9']);
+    });
   });
 });
 

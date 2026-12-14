@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { classifyHand, createDeck, isWildCard, STANDARD_RANKS } from './guandanRules';
 import { checkPartition, solveHand } from './handSolver';
 import { createRng, dealCards, randomInt, randomLevel, shuffle } from './random';
+import { yieldToEventLoop } from './selfPlay.checks/runPart';
 import type { Rng } from './random';
 import type { Card } from '@/types/guandan';
 
@@ -46,9 +47,12 @@ function expectSolution(hand: Card[], level: string) {
 }
 
 describe('最少手数求解器', () => {
-  it('小手牌上与“穷举全部分法”的最少手数完全一致（400 手，含王和逢人配）', () => {
+  beforeEach(yieldToEventLoop);
+
+  it('小手牌上与“穷举全部分法”的最少手数完全一致（400 手，含王和逢人配）', async () => {
     const rng = createRng(20261202);
     for (let i = 0; i < 400; i += 1) {
+      if (i % 20 === 0) await yieldToEventLoop();
       const size = 8 + randomInt(rng, 4);
       const { hand, level } = i % 4 === 0
         ? { hand: dealCards(rng, size), level: randomLevel(rng) }
@@ -58,9 +62,10 @@ describe('最少手数求解器', () => {
     }
   }, 120_000);
 
-  it('13 张、带两张逢人配的密集牌也与穷举一致（25 手）', () => {
+  it('13 张、带两张逢人配的密集牌也与穷举一致（25 手）', async () => {
     const rng = createRng(99);
     for (let i = 0; i < 25; i += 1) {
+      await yieldToEventLoop();
       const { hand: base, level } = clusteredHand(rng, 11);
       const wilds = createDeck().filter((card) => isWildCard(card, level));
       const hand = [...base.filter((card) => !isWildCard(card, level)).slice(0, 11), ...wilds];
@@ -69,11 +74,12 @@ describe('最少手数求解器', () => {
     }
   }, 300_000);
 
-  it('1000 手随机 27 张牌：分法用完全部实体牌、每手都过规则引擎；记录耗时', () => {
+  it('1000 手随机 27 张牌：分法用完全部实体牌、每手都过规则引擎；记录耗时', async () => {
     const rng = createRng(7);
     let slowest = 0;
     let total = 0;
     for (let i = 0; i < 1000; i += 1) {
+      if (i % 50 === 0) await yieldToEventLoop();
       const level = randomLevel(rng);
       const hand = dealCards(rng, 27);
       const started = performance.now();

@@ -6,7 +6,7 @@ import type { ChoiceQuiz } from '@/domain/quiz';
 import { TEAMPLAY_CATEGORIES, TEAMPLAY_CATEGORY_NAMES, TEAMPLAY_INTRO } from '@/domain/teamplay';
 import type { TeamplayCategory } from '@/domain/teamplay';
 import { generateTeamplayQuiz } from '@/domain/teamplayQuiz';
-import { KIND_PREREQUISITES, markLessonDone, recordPracticeResult, tierFor } from '@/lib/dailyTraining';
+import { KIND_PREREQUISITES, lessonUpdates, markLessonDone, recordPracticeResult, tierFor } from '@/lib/dailyTraining';
 import { loadTraining } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { getLesson } from '@/data/lessons';
@@ -24,9 +24,20 @@ function nextQuestion(kind: MatchQuizKind) {
   return { seed: Math.floor(Math.random() * 2 ** 32), tier: tierFor(loadTraining().abilities[kind]) };
 }
 
-function pendingLessons(kind: MatchQuizKind): LessonId[] {
-  const done = loadTraining().lessonsDone;
-  return KIND_PREREQUISITES[kind].filter((id) => !done.includes(id));
+interface PendingLesson {
+  lessonId: LessonId;
+  /** 补课：只上这一版之后新加的页。 */
+  fromRevision?: number;
+}
+
+/** 没学过的短课按顺序整节上；学过但后来加了页的，只补新页。 */
+function pendingLessons(kind: MatchQuizKind): PendingLesson[] {
+  const data = loadTraining();
+  const required = KIND_PREREQUISITES[kind];
+  return [
+    ...required.filter((id) => !data.lessonsDone.includes(id)).map((lessonId) => ({ lessonId })),
+    ...lessonUpdates(data, required),
+  ];
 }
 
 function CategoryPicker({ value, onChange }: { value: CategoryChoice; onChange: (value: CategoryChoice) => void }) {
@@ -53,11 +64,11 @@ function CategoryPicker({ value, onChange }: { value: CategoryChoice; onChange: 
 
 /** 单独练整局流程题、口诀题或配合判断题：没学过的短课按顺序先上，之后一题接一题，难度跟着这类题的正确率走。 */
 export function MatchQuizPractice({ kind, onBack }: { kind: MatchQuizKind; onBack: () => void }) {
-  const [lessons, setLessons] = useState<LessonId[]>(() => pendingLessons(kind));
+  const [lessons, setLessons] = useState<PendingLesson[]>(() => pendingLessons(kind));
   const [question, setQuestion] = useState(() => nextQuestion(kind));
   const [category, setCategory] = useState<CategoryChoice>('all');
   const [score, setScore] = useState({ answered: 0, correct: 0 });
-  const lessonId = lessons[0];
+  const lessonId = lessons[0]?.lessonId;
   const quiz = useMemo(() => {
     if (lessonId) return null;
     if (kind === 'teamplay') return generateTeamplayQuiz(question.seed, question.tier, category === 'all' ? undefined : category);
@@ -85,7 +96,7 @@ export function MatchQuizPractice({ kind, onBack }: { kind: MatchQuizKind; onBac
         closeLabel="返回训练"
       />
       {lessonId || !quiz ? (
-        <LessonView key={lessonId} lessonId={lessonId} onDone={finishLesson} />
+        <LessonView key={`${lessonId}-${lessons[0]?.fromRevision ?? 'all'}`} lessonId={lessonId} fromRevision={lessons[0]?.fromRevision} onDone={finishLesson} />
       ) : (
         <>
           {kind === 'teamplay' && (
@@ -101,7 +112,7 @@ export function MatchQuizPractice({ kind, onBack }: { kind: MatchQuizKind; onBac
             window.scrollTo({ top: 0 });
           }} />
           {KIND_PREREQUISITES[kind].map((id) => (
-            <AppButton key={id} variant="ghost" block onClick={() => setLessons([id])}>
+            <AppButton key={id} variant="ghost" block onClick={() => setLessons([{ lessonId: id }])}>
               <BookOpen className="h-4 w-4" />再看一遍短课「{getLesson(id).title}」
             </AppButton>
           ))}

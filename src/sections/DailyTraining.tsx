@@ -9,6 +9,7 @@ import {
   SEGMENT_NAMES,
   segmentProgress,
   summarizeSession,
+  supplementFrom,
 } from '@/lib/dailyTraining';
 import { loadTraining, recordQuizAnswer, saveTraining } from '@/lib/storage';
 import type { PlannedItem, SessionState, TrainingData } from '@/types/training';
@@ -56,8 +57,9 @@ function SessionHeader({ session, startedAt, onPause }: { session: SessionState;
   );
 }
 
-function ItemContent({ planned, saveKey, onResult, onPause }: {
+function ItemContent({ planned, lessonRevisions, saveKey, onResult, onPause }: {
   planned: PlannedItem;
+  lessonRevisions: TrainingData['lessonRevisions'];
   saveKey: string;
   onResult: (correct: boolean | null, ms: number) => void;
   onPause: () => void;
@@ -69,7 +71,7 @@ function ItemContent({ planned, saveKey, onResult, onPause }: {
   const replay = useMemo(() => (item.type === 'replay' ? generateReplay(item.seed, item.tier) : null), [item]);
   switch (item.type) {
     case 'lesson':
-      return <LessonView lessonId={item.lessonId} onDone={() => onResult(null, Date.now() - startedAt)} />;
+      return <LessonView lessonId={item.lessonId} fromRevision={supplementFrom({ lessonRevisions }, item.lessonId, item.fromRevision)} onDone={() => onResult(null, Date.now() - startedAt)} />;
     case 'arrange':
       return <ArrangeMode levelKey={levelKeyForProblem(item.problemId)} problemId={item.problemId} onBack={onPause}
         onFinish={(correct) => onResult(correct, Date.now() - startedAt)} />;
@@ -92,7 +94,7 @@ function ItemContent({ planned, saveKey, onResult, onPause }: {
 }
 
 function SummaryView({ data, onExit }: { data: TrainingData; onExit: () => void }) {
-  const summary = summarizeSession(data.session!, data.lessonsDone);
+  const summary = summarizeSession(data.session!, data);
   return (
     <div className="space-y-4">
       <AppCard className="border-ok/25 bg-ok/10">
@@ -148,7 +150,7 @@ export function DailyTraining({ onExit }: { onExit: () => void }) {
   return (
     <div className="space-y-4">
       <SessionHeader key={session.index} session={session} startedAt={itemStartedAt} onPause={onExit} />
-      <ItemContent key={`${session.id}-${session.index}`} planned={planned} saveKey={`${session.id}-${session.index}`} onResult={onResult} onPause={onExit} />
+      <ItemContent key={`${session.id}-${session.index}`} planned={planned} lessonRevisions={data.lessonRevisions} saveKey={`${session.id}-${session.index}`} onResult={onResult} onPause={onExit} />
     </div>
   );
 }

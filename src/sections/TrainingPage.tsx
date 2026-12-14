@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Layers, Brain, ArrowRight, Lock, CheckCircle2, Star, Gamepad2, ListChecks, ChevronDown, ChevronUp, MessageSquareQuote, Handshake } from 'lucide-react';
 import { AppButton, AppCard } from '@/components/app';
 import { getAllLevelConfigs, loadProgress, loadTraining } from '@/lib/storage';
-import { KIND_PREREQUISITES, tierFor } from '@/lib/dailyTraining';
+import { KIND_PREREQUISITES, lessonUpdates, tierFor } from '@/lib/dailyTraining';
 import type { MatchQuizKind } from './MatchQuizPractice';
 import { ARRANGE_WILDS } from '@/domain/arrangeDeal';
 import { peekActiveMatch } from '@/domain/matchTable';
@@ -97,7 +97,7 @@ export function TrainingPage({
 
         {([
           { kind: 'saying' as const, title: '口诀题', text: '朋友常说的口诀：什么场景用、口诀怎么说。没学过的先上短课。', icon: <MessageSquareQuote className="h-5 w-5" /> },
-          { kind: 'teamplay' as const, title: '配合判断', text: '还贡还哪张、拆不拆牌去压、队友的牌压不压。按教练思路判对错，没学过的先上短课。', icon: <Handshake className="h-5 w-5" /> },
+          { kind: 'teamplay' as const, title: '配合判断', text: '还贡还哪张、拆不拆牌去压、队友的牌压不压、下家快出完怎么顶、接风先出什么。按教练思路判对错，没学过的先上短课。', icon: <Handshake className="h-5 w-5" /> },
         ]).map((entry) => (
           <button
             key={entry.kind}
@@ -110,7 +110,8 @@ export function TrainingPage({
               <b className="block text-foreground">{entry.title}</b>
               <span className="block text-xs text-muted-foreground">{entry.text}</span>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                {learned(entry.kind) ? `难度：${TIER_NAMES[tierFor(training.abilities[entry.kind])]}` : '先上短课'}
+                {!learned(entry.kind) ? '先上短课' : lessonUpdates(training, KIND_PREREQUISITES[entry.kind]).length > 0
+                  ? '短课有新内容，先补上' : `难度：${TIER_NAMES[tierFor(training.abilities[entry.kind])]}`}
               </span>
             </span>
             <ArrowRight className="h-5 w-5 shrink-0 text-muted-foreground" />
