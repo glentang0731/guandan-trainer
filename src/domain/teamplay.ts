@@ -31,6 +31,11 @@ export const TEAMPLAY_CATEGORY_LESSON = {
   return: 'teamBlock', split: 'teamBlock', teammate: 'teamGive', block: 'teamBlock', jiefeng: 'teamGive',
 } as const satisfies Record<TeamplayCategory, string>;
 
+/** 那节短课学到第几版才讲到这类题（顶牌、接风是第 2 版加的页）。 */
+export const TEAMPLAY_CATEGORY_SINCE: Record<TeamplayCategory, number> = {
+  return: 1, split: 1, teammate: 1, block: 2, jiefeng: 2,
+};
+
 export const TEAMPLAY_INTRO = '下面是教练的打法思路，大多数时候这样打不吃亏，但不是规则。';
 
 /** 组好的牌还有这么多手或更多，才算“不急着用炸弹”（Glen 2026-12-14 定，与电脑玩家“自己剩 3 手可以炸”一致）。 */

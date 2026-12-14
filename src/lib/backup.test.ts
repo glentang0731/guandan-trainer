@@ -134,7 +134,7 @@ describe('备份：导出、导入、清空', () => {
       ['短课版本记了不认识的课', edit((file) => { file.data.training.lessonRevisions = { magic: 2 }; }), '短课版本'],
       ['只有一版的课排了补课', edit((file) => { file.data.training.session.items[0].item = { type: 'lesson', lessonId: 'power', fromRevision: 1 }; }), '今天的训练'],
       ['补课从 0 版起', edit((file) => { file.data.training.session.items[0].item = { type: 'lesson', lessonId: 'teamGive', fromRevision: 0 }; }), '今天的训练'],
-      ['补课从现有版本起（没有可补的）', edit((file) => { file.data.training.session.items[0].item = { type: 'lesson', lessonId: 'teamGive', fromRevision: 99 }; }), '今天的训练'],
+      ['补课从现有版本起（没有可补的）', edit((file) => { file.data.training.session.items[0].item = { type: 'lesson', lessonId: 'teamGive', fromRevision: 2 }; }), '今天的训练'],
       ['正确记录不是 0/1', edit((file) => { Object.values(file.data.training.abilities as Record<string, { recent: number[] }>)[0].recent.push(2); }), '各项能力'],
       ['不认识的能力', edit((file) => { file.data.training.abilities.flying = { attempts: 1, correct: 1, totalMs: 1, recent: [1] }; }), '各项能力'],
       ['错题题型不对', edit((file) => { file.data.training.reviewQueue[0].kind = 'x'; }), '错题复习'],

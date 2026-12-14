@@ -94,7 +94,7 @@ function ItemContent({ planned, lessonRevisions, saveKey, onResult, onPause }: {
 }
 
 function SummaryView({ data, onExit }: { data: TrainingData; onExit: () => void }) {
-  const summary = summarizeSession(data.session!, data.lessonsDone);
+  const summary = summarizeSession(data.session!, data);
   return (
     <div className="space-y-4">
       <AppCard className="border-ok/25 bg-ok/10">
