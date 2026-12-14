@@ -12,6 +12,7 @@ export function AboutPage({ onBack }: { onBack: () => void }) {
         <p className="text-sm text-muted-foreground">个人练习工具：每天练一会儿，目标是跟朋友打牌过得去。不保证提升，也不替代真人对局。</p>
       </AppCard>
       <AppCard className="space-y-2 text-sm">
+        <Row label="开发者" value="Glen Tang" />
         <Row label="应用版本" value={APP_VERSION} />
         <Row label="规则版本" value={RULESET_ID} />
         <Row label="规则说明" value={RULES_OVERVIEW.deck} />
