@@ -87,6 +87,7 @@ describe('备份：导出、导入、清空', () => {
     saveTraining(data);
     expect(loadTraining().reviewQueue.some((ref) => ref.kind === 'teamplay')).toBe(true);
     expect(loadTraining().lessonsDone).toEqual(expect.arrayContaining(['teamGive', 'teamBlock']));
+    expect(loadTraining().lessonRevisions, '补过新页的课版本也一起导出').toMatchObject({ teamGive: 2, teamBlock: 2 });
     const raw = values.get(DATA_KEY);
     const { text } = exportBackup(NOW);
     clearTrainingData();
@@ -126,6 +127,9 @@ describe('备份：导出、导入、清空', () => {
       ['关卡进度坏了', edit((file) => { file.data.progress.problemMap['a1-v2'] = 3; }), '关卡进度'],
       ['缺训练记录', edit((file) => { delete file.data.training; }), '训练记录'],
       ['不认识的短课', edit((file) => { file.data.training.lessonsDone.push('magic'); }), '已学短课'],
+      ['短课版本不是整数', edit((file) => { file.data.training.lessonRevisions = { teamBlock: 1.5 }; }), '短课版本'],
+      ['短课版本记了不认识的课', edit((file) => { file.data.training.lessonRevisions = { magic: 2 }; }), '短课版本'],
+      ['补课页版本不对', edit((file) => { file.data.training.session.items[0].item = { type: 'lesson', lessonId: 'power', fromRevision: -1 }; }), '今天的训练'],
       ['正确记录不是 0/1', edit((file) => { Object.values(file.data.training.abilities as Record<string, { recent: number[] }>)[0].recent.push(2); }), '各项能力'],
       ['不认识的能力', edit((file) => { file.data.training.abilities.flying = { attempts: 1, correct: 1, totalMs: 1, recent: [1] }; }), '各项能力'],
       ['错题题型不对', edit((file) => { file.data.training.reviewQueue[0].kind = 'x'; }), '错题复习'],

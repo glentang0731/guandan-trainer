@@ -49,7 +49,7 @@ function checkItem(item: unknown): boolean {
   if (!isObj(item)) return false;
   const tierOk = (value: unknown) => oneOf(QUIZ_TIERS, value);
   switch (item.type) {
-    case 'lesson': return oneOf(LESSON_ORDER, item.lessonId);
+    case 'lesson': return oneOf(LESSON_ORDER, item.lessonId) && (item.fromRevision === undefined || isCount(item.fromRevision));
     case 'quiz': return oneOf(QUIZ_KINDS, item.kind) && isCount(item.seed) && (item.tier === undefined || tierOk(item.tier));
     case 'arrange':
     case 'memory': return typeof item.problemId === 'string';
@@ -73,6 +73,8 @@ function checkSession(session: unknown): boolean {
 function checkTraining(training: Obj): void {
   const abilityKeys = Object.keys(ABILITY_NAMES);
   optional(training, 'lessonsDone', (value) => Array.isArray(value) && value.every((id) => oneOf(LESSON_ORDER, id)), '已学短课');
+  optional(training, 'lessonRevisions', (value) => isObj(value)
+    && Object.entries(value).every(([id, revision]) => oneOf(LESSON_ORDER, id) && isCount(revision)), '短课版本');
   optional(training, 'abilities', (value) => isObj(value) && Object.entries(value).every(([key, line]) => oneOf(abilityKeys, key)
     && isObj(line) && isCount(line.attempts) && isCount(line.correct) && isNum(line.totalMs)
     && Array.isArray(line.recent) && line.recent.every((bit: unknown) => bit === 0 || bit === 1)), '各项能力');

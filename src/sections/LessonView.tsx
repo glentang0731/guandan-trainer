@@ -6,7 +6,7 @@ import { SayingCard } from '@/components/SayingCard';
 import { classifyHand, getPreferredPattern } from '@/domain/guandanRules';
 import { describePattern } from '@/domain/quiz';
 import { getSaying } from '@/domain/sayings';
-import { exampleCards, getLesson } from '@/data/lessons';
+import { exampleCards, getLesson, lessonPages } from '@/data/lessons';
 import type { LessonExample, LessonId } from '@/data/lessons';
 
 function verdict(example: LessonExample, prefix: string): string {
@@ -16,8 +16,12 @@ function verdict(example: LessonExample, prefix: string): string {
   return pattern ? describePattern(pattern) : '不成牌型';
 }
 
-export function LessonView({ lessonId, onDone }: { lessonId: LessonId; onDone: () => void }) {
+/** fromRevision：补课，只上这一版之后新加的页。 */
+export function LessonView({ lessonId, fromRevision, onDone }: { lessonId: LessonId; fromRevision?: number; onDone: () => void }) {
   const lesson = getLesson(lessonId);
+  const added = lessonPages(lessonId, fromRevision);
+  const update = fromRevision !== undefined && added.length > 0;
+  const pages = update ? added : lesson.pages;
   const [pageIndex, setPageIndex] = useState(0);
   const top = useRef<HTMLDivElement>(null);
   const pageTitle = useRef<HTMLHeadingElement>(null);
@@ -31,14 +35,17 @@ export function LessonView({ lessonId, onDone }: { lessonId: LessonId; onDone: (
     turned.current = true;
     setPageIndex(index);
   };
-  const page = lesson.pages[pageIndex];
-  const last = pageIndex === lesson.pages.length - 1;
+  const page = pages[pageIndex];
+  const last = pageIndex === pages.length - 1;
   return (
     <div className="space-y-4">
       <div ref={top} className="flex scroll-mt-4 items-center gap-2">
         <Chip tone="primary"><BookOpen className="mr-1 inline h-3.5 w-3.5" />短课</Chip>
         <h2 className="text-title text-foreground">{lesson.title}</h2>
       </div>
+      {update && (
+        <p className="text-sm text-muted-foreground">这节课你学过，后来新加了 {pages.length} 页，补上就行。</p>
+      )}
       <AppCard>
         <h3 ref={pageTitle} tabIndex={-1} className="font-bold text-foreground outline-none">{page.title}</h3>
         {page.note && (

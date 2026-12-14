@@ -265,6 +265,13 @@ describe('电脑玩家的几条规则', () => {
       expect(block(hand('6:clubs', '9:diamonds', 'K:hearts', '5:spades'), hand('4:clubs')).play?.cards.map((card) => card.rank)).toEqual(['5']);
     });
 
+    it('先挑不用拆的：有对 A 又有一张闲着的级牌时，出级牌顶，不拆对 A', () => {
+      const decision = block(hand('A:hearts', 'A:spades', '5:clubs', '7:diamonds', '9:clubs'), hand('4:clubs'));
+      expect(decision.play?.cards.map((card) => `${card.rank}:${card.suit}`)).toEqual(['5:clubs']);
+      expect(decision.reason).toContain('用 单张 5（级牌） 顶住');
+      expect(block(hand('A:hearts', 'A:spades', 'K:clubs', '7:diamonds', '9:clubs'), hand('4:clubs')).play?.cards[0].rank, '都要拆时照样用 A').toBe('A');
+    });
+
     it('下家张数不够接这一手（剩 1 张、上家出对子）时不顶', () => {
       const pairs = hand('7:clubs', '7:diamonds', 'A:spades', 'A:hearts', '9:clubs');
       expect(block(pairs, hand('4:clubs', '4:diamonds'), { enemy1: 1 }).play?.cards.map((card) => card.rank)).toEqual(['7', '7']);

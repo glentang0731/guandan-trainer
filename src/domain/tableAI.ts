@@ -190,9 +190,9 @@ export const BLOCK_NEXT_CARDS = 5;
 
 /**
  * 顶牌（阶段 8，Glen 2026-12-14 定）：上家出了 2–10 的小单张或小对子（不是级牌），下家没出完、只剩 ≤ 5 张
- * 且张数够接这一手，队友没有只剩 1、2 张，就用同类牌里 A 以上（A、级牌、王）最小的一手顶住，别让下家顺手走小牌。
+ * 且张数够接这一手，队友没有只剩 1、2 张，就用同类牌里 A 以上（A、级牌、王）的一手顶住，别让下家顺手走小牌。
  * 不用逢人配，不动组好的炸弹，剩下的牌最多多出 1 手、炸弹不能变少；按实体牌逐张（逐对）试，
- * 同样大时选剩下手数少的。找不到这样的牌返回 null。
+ * 先挑剩下手数少的（不用拆的优先，Glen 2026-12-14 定），一样时挑小的。找不到这样的牌返回 null。
  */
 export function blockPlay(state: GameState, position: PlayerPosition): Play | null {
   const last = state.table.lastHand;
@@ -230,7 +230,7 @@ export function blockPlay(state: GameState, position: PlayerPosition): Play | nu
       return { play, rest: planHand(hand.filter((card) => !used.has(card.id)), level) };
     })
     .filter(({ rest }) => rest.length + 1 - plan.length <= 1 && rest.filter((item) => isBombLike(item.pattern)).length >= planBombs)
-    .sort((a, b) => byPower(level)(a.play, b.play) || a.rest.length - b.rest.length);
+    .sort((a, b) => a.rest.length - b.rest.length || byPower(level)(a.play, b.play));
   return blocks[0]?.play ?? null;
 }
 

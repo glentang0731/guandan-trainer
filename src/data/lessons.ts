@@ -23,6 +23,8 @@ export interface LessonPage {
   title: string;
   /** 页首说明（比如“这是教练思路，不是规则”），和要点分开显示。 */
   note?: string;
+  /** 课程第几版加的这一页（没有 = 第 1 版）。已学过旧版的人会自动补上新页。 */
+  addedIn?: number;
   points: readonly string[];
   examples: LessonExample[];
   /** 这一页讲的口诀，文字取自 SAYINGS。 */
@@ -277,6 +279,7 @@ export const LESSONS: Lesson[] = [
       },
       {
         title: '接风后第一手',
+        addedIn: 2,
         points: [
           TEAMPLAY_TAKEAWAYS.jiefeng,
           '队友出完那一手没人压，出牌权轮到你，这叫接风。',
@@ -306,9 +309,10 @@ export const LESSONS: Lesson[] = [
       },
       {
         title: '下家快出完：顶牌',
+        addedIn: 2,
         points: [
           TEAMPLAY_TAKEAWAYS.block,
-          '上家出了 2–10 的小单张或小对子（不是级牌），下家只剩 5 张以内：用同类牌里 A 以上（A、级牌、大小王）最小的一手顶住。',
+          '上家出了 2–10 的小单张或小对子（不是级牌），下家只剩 5 张以内：用同类牌里 A 以上（A、级牌、大小王）的牌顶住，先挑不用拆组合的，一样时挑最小的。',
           '你用小牌跟，下家正好用他的小牌压过去，顺手把牌走掉。下家只剩 1、2 张时更不能过。',
           '能一手压上去出完就直接出完；下家只剩 1 张时对子他接不了，不用顶。',
           '队友只剩 1、2 张时先不顶，可能要让给队友；顶牌不用逢人配、不拆炸弹，拆普通组合最多多出 1 手，拆得更多就照平时的跟法。',
@@ -333,6 +337,17 @@ export const LESSON_ORDER: LessonId[] = LESSONS.map((lesson) => lesson.id);
 
 export function getLesson(id: LessonId): Lesson {
   return LESSONS.find((lesson) => lesson.id === id)!;
+}
+
+/** 课程现在是第几版（各页 addedIn 的最大值）。 */
+export function lessonRevision(id: LessonId): number {
+  return Math.max(1, ...getLesson(id).pages.map((page) => page.addedIn ?? 1));
+}
+
+/** 学过第 fromRevision 版的人要补的页；不传时是整节课。 */
+export function lessonPages(id: LessonId, fromRevision?: number): LessonPage[] {
+  const pages = getLesson(id).pages;
+  return fromRevision === undefined ? pages : pages.filter((page) => (page.addedIn ?? 1) > fromRevision);
 }
 
 const SUIT_BY_LETTER: Record<string, Suit> = { h: 'hearts', s: 'spades', d: 'diamonds', c: 'clubs' };

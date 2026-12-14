@@ -97,7 +97,7 @@ describe('versioned local data', () => {
       match: null,
     };
     values.set(DATA_KEY, JSON.stringify({ schemaVersion: 2, savedAt: 1, training: before }));
-    expect(loadTraining()).toEqual({ ...before, tableQuiz: true, sayingTips: true, partnerTips: { date: '', turns: [] }, daily: {} });
+    expect(loadTraining()).toEqual({ ...before, lessonRevisions: {}, tableQuiz: true, sayingTips: true, partnerTips: { date: '', turns: [] }, daily: {} });
     saveTraining({ ...loadTraining(), tableQuiz: false });
     expect(loadTraining().tableQuiz).toBe(false);
     expect(loadTraining().sessionCount).toBe(4);
@@ -118,7 +118,7 @@ describe('versioned local data', () => {
       daily: { '2026-12-12': { saying: { answered: 2, correct: 1, totalMs: 4000 } } },
     };
     values.set(DATA_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, savedAt: 1, training: before }));
-    expect(loadTraining()).toEqual({ ...before, sayingTips: true, partnerTips: { date: '', turns: [] } });
+    expect(loadTraining()).toEqual({ ...before, lessonRevisions: {}, sayingTips: true, partnerTips: { date: '', turns: [] } });
     saveTraining({ ...loadTraining(), sayingTips: false });
     expect(loadTraining().sayingTips).toBe(false);
     expect(loadTraining().tableQuiz).toBe(false);

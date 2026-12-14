@@ -3,7 +3,7 @@ import type { QuizKind, QuizTier } from '@/domain/quiz';
 import { createRng, shuffle } from '@/domain/random';
 import { TEAMPLAY_CATEGORY_LESSON } from '@/domain/teamplay';
 import { teamplayCategoryOf } from '@/domain/teamplayQuiz';
-import { getLesson, LESSON_ORDER } from '@/data/lessons';
+import { getLesson, LESSON_ORDER, lessonRevision } from '@/data/lessons';
 import type { LessonId } from '@/data/lessons';
 import { getLocalDateKey, LEVEL_CONFIGS, loadProgress, loadTraining, recordQuizAnswer, saveTraining } from '@/lib/storage';
 import { TABLE_STATUS } from '@/data/questionBankStatus';
@@ -160,7 +160,10 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
   const newLessons = pendingLessons.slice(0, data.sessionCount === 0 ? FIRST_SESSION_LESSONS : LATER_SESSION_LESSONS);
   const learned = [...data.lessonsDone, ...newLessons];
   const kinds = unlockedKinds(learned);
-  const items: PlannedItem[] = newLessons.map((lessonId) => ({ segment: 'lesson', item: { type: 'lesson', lessonId } }));
+  const items: PlannedItem[] = [
+    ...lessonUpdates(data).map(({ lessonId, fromRevision }): PlannedItem => ({ segment: 'lesson', item: { type: 'lesson', lessonId, fromRevision } })),
+    ...newLessons.map((lessonId): PlannedItem => ({ segment: 'lesson', item: { type: 'lesson', lessonId } })),
+  ];
 
   const used = new Set(data.recentSignatures);
   const newSignatures: string[] = [];
@@ -258,8 +261,24 @@ function updateAbility(stats: AbilityStats | undefined, correct: boolean, ms: nu
 
 /** 在每日训练以外学完一节短课（如单独练整局题前先上的课）。 */
 export function markLessonDone(lessonId: LessonId): void {
-  const data = loadTraining();
-  if (!data.lessonsDone.includes(lessonId)) saveTraining({ ...data, lessonsDone: [...data.lessonsDone, lessonId] });
+  saveTraining(withLessonDone(loadTraining(), lessonId));
+}
+
+/** 记下学完（或补完）一节课：学到现在这一版。 */
+export function withLessonDone(data: TrainingData, lessonId: LessonId): TrainingData {
+  return {
+    ...data,
+    lessonsDone: data.lessonsDone.includes(lessonId) ? data.lessonsDone : [...data.lessonsDone, lessonId],
+    lessonRevisions: { ...data.lessonRevisions, [lessonId]: lessonRevision(lessonId) },
+  };
+}
+
+/** 学过、但后来加了新页还没看的课，以及学到第几版。 */
+export function lessonUpdates(data: Pick<TrainingData, 'lessonsDone' | 'lessonRevisions'>, ids: readonly LessonId[] = LESSON_ORDER): { lessonId: LessonId; fromRevision: number }[] {
+  return ids
+    .filter((id) => data.lessonsDone.includes(id))
+    .map((lessonId) => ({ lessonId, fromRevision: data.lessonRevisions?.[lessonId] ?? 1 }))
+    .filter(({ lessonId, fromRevision }) => fromRevision < lessonRevision(lessonId));
 }
 
 /** 把一题记进当天的统计，只留最近 60 天。 */
@@ -337,10 +356,7 @@ export function recordItemResult(data: TrainingData, result: ItemResult, now: nu
       finishedAt: index >= session.items.length ? now : undefined,
     },
   };
-  if (item.type === 'lesson') {
-    if (!next.lessonsDone.includes(item.lessonId)) next.lessonsDone = [...next.lessonsDone, item.lessonId];
-    return next;
-  }
+  if (item.type === 'lesson') return withLessonDone(next, item.lessonId);
   if (item.type === 'table') return { ...next, tableStats: addTableResult(next.tableStats, result.correct === true) };
   const correct = result.correct === true;
   const answered = addResult(next, abilityOf(item)!, correct, result.ms, now);
@@ -394,7 +410,7 @@ export function summarizeSession(session: SessionState, lessonsDone: readonly Le
     const { item } = session.items[index];
     totalMs += countedMs(item, result.ms);
     if (item.type === 'lesson') {
-      lessons.push(getLesson(item.lessonId).title);
+      lessons.push(`${getLesson(item.lessonId).title}${item.fromRevision === undefined ? '' : '（补新内容）'}`);
       return;
     }
     if (item.type === 'table') {

@@ -37,7 +37,8 @@ export interface DayAbility {
 export type DayStats = Partial<Record<AbilityKey, DayAbility>>;
 
 export type SessionItem =
-  | { type: 'lesson'; lessonId: LessonId }
+  /** fromRevision：补课，只上这一版之后新加的页。 */
+  | { type: 'lesson'; lessonId: LessonId; fromRevision?: number }
   | { type: 'quiz'; kind: QuizKind; seed: number; tier?: QuizTier; review?: boolean }
   | { type: 'arrange'; problemId: string }
   | { type: 'randomArrange'; seed: number; tier: QuizTier }
@@ -71,6 +72,8 @@ export interface SessionState {
 
 export interface TrainingData {
   lessonsDone: LessonId[];
+  /** 每节学过的课学到第几版；没有记的按第 1 版。 */
+  lessonRevisions: Partial<Record<LessonId, number>>;
   abilities: Partial<Record<AbilityKey, AbilityStats>>;
   reviewQueue: ReviewRef[];
   recentSignatures: string[];

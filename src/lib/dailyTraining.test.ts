@@ -2,13 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateQuiz, quizSignature } from '@/domain/quiz';
 import { generateTeamplayQuiz, teamplayCategoryOf } from '@/domain/teamplayQuiz';
 import type { AbilityKey, SessionItem, TrainingData } from '@/types/training';
-import { LESSON_ORDER } from '@/data/lessons';
+import { LESSON_ORDER, lessonPages, lessonRevision } from '@/data/lessons';
+import type { LessonId } from '@/data/lessons';
 import {
   abilityOf,
   addDailyResult,
   addDays,
   countedMs,
   isGraduated,
+  lessonUpdates,
+  withLessonDone,
   planSession,
   quizLessonsDone,
   recordItemResult,
@@ -24,6 +27,9 @@ import { defaultTrainingData, getDefaultProgress, LEVEL_CONFIGS, loadTraining, s
 const progress = getDefaultProgress();
 const plan = (data: TrainingData, seedBase: number, short = false) =>
   planSession(data, { date: '2026-11-30', short, seedBase, now: 1000, progress });
+
+/** 按现在的课程版本学完这些课。 */
+const learnedNow = (ids: readonly LessonId[]): TrainingData => ids.reduce((data, id) => withLessonDone(data, id), defaultTrainingData());
 
 function finish(data: TrainingData, answer: (index: number) => boolean = () => true): TrainingData {
   let next = data;
@@ -74,11 +80,33 @@ describe('每日训练排课', () => {
     expect(unlockedKinds(['power'])).not.toContain('tribute');
   });
 
+  it('学过的课后来加了页：下一节训练先补新页（只补新页），补完记到新版，不再重复补', () => {
+    const learned = { ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER] };
+    expect(lessonUpdates(learned)).toEqual([{ lessonId: 'teamGive', fromRevision: 1 }, { lessonId: 'teamBlock', fromRevision: 1 }]);
+    const first = plan(learned, 40);
+    const lessonItems = first.session!.items.filter(({ segment }) => segment === 'lesson').map(({ item }) => item);
+    expect(lessonItems).toEqual([{ type: 'lesson', lessonId: 'teamGive', fromRevision: 1 }, { type: 'lesson', lessonId: 'teamBlock', fromRevision: 1 }]);
+    expect(lessonPages('teamGive', 1).map((page) => page.title)).toEqual(['接风后第一手']);
+    expect(lessonPages('teamBlock', 1).map((page) => page.title)).toEqual(['下家快出完：顶牌']);
+    const done = finish(first);
+    expect(done.lessonRevisions).toEqual({ teamGive: lessonRevision('teamGive'), teamBlock: lessonRevision('teamBlock') });
+    expect(summarizeSession(done.session!, done.lessonsDone).lessons[0]).toContain('（补新内容）');
+    expect(lessonUpdates(done)).toEqual([]);
+    expect(plan(done, 41).session!.items.some(({ segment }) => segment === 'lesson')).toBe(false);
+  });
+
+  it('第一次学一节课就记到现在这一版，不会再补', () => {
+    const data = withLessonDone(defaultTrainingData(), 'teamBlock');
+    expect(data.lessonRevisions.teamBlock).toBe(lessonRevision('teamBlock'));
+    expect(lessonUpdates(data)).toEqual([]);
+    expect(lessonRevision('power')).toBe(1);
+  });
+
   it('三节口诀课没学完不出口诀题；学完后热身里出现，答错进复习队列', () => {
     const kindsOf = (data: TrainingData) => data.session!.items.flatMap(({ item }) => (item.type === 'quiz' ? [item.kind] : []));
     const before = LESSON_ORDER.filter((id) => id !== 'sayTeam');
     expect(unlockedKinds(before)).not.toContain('saying');
-    const partial = plan({ ...defaultTrainingData(), sessionCount: 9, lessonsDone: before.filter((id) => id !== 'sayLead') }, 21);
+    const partial = plan({ ...learnedNow(before.filter((id) => id !== 'sayLead')), sessionCount: 9 }, 21);
     expect(partial.session!.items[0].item).toEqual({ type: 'lesson', lessonId: 'sayLead' });
     expect(kindsOf(partial)).not.toContain('saying');
     expect(unlockedKinds([...LESSON_ORDER])).toContain('saying');
@@ -126,7 +154,7 @@ describe('每日训练排课', () => {
     const splitRef = { kind: 'teamplay' as const, seed: seedOf('split'), tier: 1 as const };
     const teammateRef = { kind: 'teamplay' as const, seed: seedOf('teammate'), tier: 1 as const };
     const beforeBlock = LESSON_ORDER.filter((id) => id !== 'sayTeam' && id !== 'teamBlock');
-    const withReviews = plan({ ...defaultTrainingData(), sessionCount: 9, lessonsDone: beforeBlock, reviewQueue: [splitRef, teammateRef] }, 33);
+    const withReviews = plan({ ...learnedNow(beforeBlock), sessionCount: 9, reviewQueue: [splitRef, teammateRef] }, 33);
     expect(withReviews.session!.items[0].item).toEqual({ type: 'lesson', lessonId: 'sayTeam' });
     const reviewSeeds = withReviews.session!.items.flatMap(({ item }) => (item.type === 'quiz' && item.review ? [item.seed] : []));
     expect(reviewSeeds, '没学“跟牌”那节，到期的拆不拆错题先不出').toEqual([teammateRef.seed]);

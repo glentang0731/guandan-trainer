@@ -181,12 +181,15 @@ function checkPlayQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>, exhaustive: { wait
       expect(extra(self, correct!, level), '拆普通组合最多多出 1 手').toBeLessThanOrEqual(1);
       const bombIds = new Set(solveHand(self, level).plays.filter((play) => isBombLike(play.pattern)).flatMap((play) => play.cards.map((card) => card.id)));
       expect(correct!.cards.some((card) => bombIds.has(card.id)), '不动组好的炸弹').toBe(false);
+      const correctCost = extra(self, correct!, level);
       const pick = (start: number, chosen: Card[]) => {
         if (chosen.length === last!.cards.length) {
           const pattern = classifyHand(chosen, level).patterns.find((item) => item.type === type);
-          if (!pattern || rankPower(pattern.mainRank as CardRank, level) < aPower || rankPower(pattern.mainRank as CardRank, level) >= power(correct!)) return;
-          const fits = extra(self, { cards: chosen, pattern }, level) <= 1 && bombs(without(self, chosen), level) >= bombs(self, level);
-          expect(fits, `${chosen.map((card) => card.id).join(',')} 比教练的牌小也能顶`).toBe(false);
+          if (!pattern || rankPower(pattern.mainRank as CardRank, level) < aPower) return;
+          const cost = extra(self, { cards: chosen, pattern }, level);
+          if (cost > 1 || bombs(without(self, chosen), level) < bombs(self, level)) return;
+          const better = cost < correctCost || (cost === correctCost && rankPower(pattern.mainRank as CardRank, level) < power(correct!));
+          expect(better, `${chosen.map((card) => card.id).join(',')} 比教练的顶法拆得少，或拆得一样多但更小`).toBe(false);
           return;
         }
         for (let index = start; index < self.length; index += 1) {

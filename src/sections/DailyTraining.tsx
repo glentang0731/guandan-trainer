@@ -69,7 +69,7 @@ function ItemContent({ planned, saveKey, onResult, onPause }: {
   const replay = useMemo(() => (item.type === 'replay' ? generateReplay(item.seed, item.tier) : null), [item]);
   switch (item.type) {
     case 'lesson':
-      return <LessonView lessonId={item.lessonId} onDone={() => onResult(null, Date.now() - startedAt)} />;
+      return <LessonView lessonId={item.lessonId} fromRevision={item.fromRevision} onDone={() => onResult(null, Date.now() - startedAt)} />;
     case 'arrange':
       return <ArrangeMode levelKey={levelKeyForProblem(item.problemId)} problemId={item.problemId} onBack={onPause}
         onFinish={(correct) => onResult(correct, Date.now() - startedAt)} />;
