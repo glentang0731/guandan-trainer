@@ -189,9 +189,10 @@ function lead(state: GameState, position: PlayerPosition, hand: Card[], plan: Pl
 export const BLOCK_NEXT_CARDS = 5;
 
 /**
- * 顶牌（阶段 8，Glen 2026-12-14 定）：上家出了 2–10 的小单张或小对子（不是级牌），下家没出完、只剩 ≤ 5 张，
- * 队友没有只剩 1、2 张，就用同类牌里 A 以上（A、级牌、王）最小的一手顶住，别让下家顺手走小牌。
- * 不用逢人配，不拆炸弹，拆普通组合最多多出 1 手；找不到这样的牌返回 null。
+ * 顶牌（阶段 8，Glen 2026-12-14 定）：上家出了 2–10 的小单张或小对子（不是级牌），下家没出完、只剩 ≤ 5 张
+ * 且张数够接这一手，队友没有只剩 1、2 张，就用同类牌里 A 以上（A、级牌、王）最小的一手顶住，别让下家顺手走小牌。
+ * 不用逢人配，不动组好的炸弹，剩下的牌最多多出 1 手、炸弹不能变少；按实体牌逐张（逐对）试，
+ * 同样大时选剩下手数少的。找不到这样的牌返回 null。
  */
 export function blockPlay(state: GameState, position: PlayerPosition): Play | null {
   const last = state.table.lastHand;
@@ -201,7 +202,7 @@ export function blockPlay(state: GameState, position: PlayerPosition): Play | nu
   const index = TURN_ORDER.indexOf(position);
   const prev = TURN_ORDER[(index + TURN_ORDER.length - 1) % TURN_ORDER.length];
   const next = state.players[TURN_ORDER[(index + 1) % TURN_ORDER.length]];
-  if (last.player !== prev || next.isOut || next.cardCount > BLOCK_NEXT_CARDS) return null;
+  if (last.player !== prev || next.isOut || next.cardCount > BLOCK_NEXT_CARDS || next.cardCount < last.cards.length) return null;
   const partner = state.players[PARTNER[position]];
   if (!partner.isOut && partner.cardCount <= 2) return null;
   const rank = previous.mainRank as string;
@@ -209,21 +210,28 @@ export function blockPlay(state: GameState, position: PlayerPosition): Play | nu
 
   const hand = state.players[position].cards;
   const plan = planHand(hand, level);
-  const planBombs = plan.filter((play) => isBombLike(play.pattern));
-  const protectedIds = new Set(planBombs.flatMap((play) => play.cards.map((card) => card.id)));
+  const planBombs = plan.filter((play) => isBombLike(play.pattern)).length;
+  const protectedIds = new Set(plan.filter((play) => isBombLike(play.pattern)).flatMap((play) => play.cards.map((card) => card.id)));
   const aPower = rankPower('A', level);
-  const blocks = generatePlays(hand, level, previous)
-    .filter((play) => play.pattern.type === previous.type && play.cards.length < hand.length
-      && !play.cards.some((card) => isWildCard(card, level)) && rankPower(play.pattern.mainRank as CardRank, level) >= aPower)
-    .map((play) => preferLooseCards(play, hand, plan, level))
-    .filter((play) => {
-      if (play.cards.some((card) => protectedIds.has(card.id))) return false;
+  const groups = new Map<string, Card[]>();
+  for (const card of hand) {
+    if (isWildCard(card, level) || protectedIds.has(card.id) || rankPower(card.rank as CardRank, level) < aPower) continue;
+    groups.set(card.rank, [...(groups.get(card.rank) ?? []), card]);
+  }
+  const candidates = [...groups.values()].flatMap((group) => (previous.type === 'single'
+    ? group.map((card) => [card])
+    : group.flatMap((card, i) => group.slice(i + 1).map((other) => [card, other]))));
+  const blocks = candidates
+    .filter((cards) => cards.length < hand.length)
+    .map((cards) => ({ cards, pattern: classifyHand(cards, level).patterns.find((pattern) => pattern.type === previous.type) }))
+    .filter((play): play is Play => !!play.pattern && canBeat(play.pattern, previous, level))
+    .map((play) => {
       const used = new Set(play.cards.map((card) => card.id));
-      const rest = planHand(hand.filter((card) => !used.has(card.id)), level);
-      return rest.length + 1 - plan.length <= 1 && rest.filter((item) => isBombLike(item.pattern)).length >= planBombs.length;
+      return { play, rest: planHand(hand.filter((card) => !used.has(card.id)), level) };
     })
-    .sort(byPower(level));
-  return blocks[0] ?? null;
+    .filter(({ rest }) => rest.length + 1 - plan.length <= 1 && rest.filter((item) => isBombLike(item.pattern)).length >= planBombs)
+    .sort((a, b) => byPower(level)(a.play, b.play) || a.rest.length - b.rest.length);
+  return blocks[0]?.play ?? null;
 }
 
 function follow(state: GameState, position: PlayerPosition, hand: Card[], plan: Play[]): Decision {

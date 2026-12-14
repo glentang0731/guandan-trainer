@@ -187,6 +187,19 @@ describe('领出', () => {
     expect(flaws(table({ self: pairHand, counts: { enemy1: 0 } }), pick(pairHand, 2))).toEqual([]);
   });
 
+  it('同牌型里没有比它大的牌（大王单张、对大王；两张大王都在手里时的对小王）不算喂牌', () => {
+    const jokers = hand('JK:joker', 'JK:joker', 'jk:joker', 'jk:joker', '3:clubs', '9:diamonds');
+    expect(flaws(table({ self: jokers, counts: { enemy1: 1 } }), pick(jokers, 0))).toEqual([]);
+    expect(flaws(table({ self: jokers, counts: { enemy1: 1 } }), pick(jokers, 2))).toEqual([]);
+    expect(flaws(table({ self: jokers, counts: { enemy1: 2 } }), pick(jokers, 0, 1))).toEqual([]);
+    expect(flaws(table({ self: jokers, counts: { enemy1: 2 } }), pick(jokers, 2, 3))).toEqual([]);
+    const oneBig = hand('JK:joker', 'jk:joker', 'jk:joker', '3:clubs', '9:diamonds');
+    expect(flaws(table({ self: oneBig, counts: { enemy1: 1 } }), pick(oneBig, 1))).toEqual(['feedLast']);
+    expect(flaws(table({ self: oneBig, counts: { enemy1: 2 } }), pick(oneBig, 1, 2))).toEqual([]);
+    const noBig = hand('jk:joker', 'jk:joker', '3:clubs', '9:diamonds');
+    expect(flaws(table({ self: noBig, counts: { enemy1: 2 } }), pick(noBig, 0, 1))).toEqual(['feedLast']);
+  });
+
   it('队友报单：送小单张没问题（拆对子送也不算多出手数）；送 A、级牌算太大；送对子算他接不了；队友已出完都不算', () => {
     const own = hand('8:spades', '8:hearts', '3:clubs', 'A:diamonds', '2:spades');
     const gift = table({ self: own, counts: { teammate: 1 } });

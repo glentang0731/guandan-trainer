@@ -3,7 +3,7 @@ import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 import { PARTNER, TURN_ORDER } from './guandanGame';
 import { returnCandidates } from './guandanMatch';
-import { classifyHand, isWildCard, rankPower, SUITS } from './guandanRules';
+import { canBeat, classifyHand, createDeck, isWildCard, rankPower, SUITS } from './guandanRules';
 import { generatePlays, playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { blockPlay, isBombLike, planHand, threatOf, threatText } from './tableAI';
@@ -143,7 +143,8 @@ export function flawsOf(state: GameState, me: PlayerPosition, play: Play | undef
     if (isBombLike(play.pattern) && plan.length >= WASTE_BOMB_MIN_HANDS && !urgent && generatePlays(hand, level).some((item) => !isBombLike(item.pattern))) {
       flaws.push('wasteBomb');
     }
-    if ((type === 'single' && enemiesWith(state, me, 1).length > 0) || (type === 'pair' && enemiesWith(state, me, 2).length > 0)) flaws.push('feedLast');
+    if (((type === 'single' && enemiesWith(state, me, 1).length > 0) || (type === 'pair' && enemiesWith(state, me, 2).length > 0))
+      && outsideCanBeat(hand, play, level)) flaws.push('feedLast');
     if (partnerLast) {
       if (type !== 'single') flaws.push('giftUnusable');
       else if (rankPower(play.pattern.mainRank as CardRank, level) >= A_POWER(level)) flaws.push('giftTooBig');
@@ -170,6 +171,20 @@ export function flawsOf(state: GameState, me: PlayerPosition, play: Play | undef
     flaws.push('letThrough');
   }
   return flaws;
+}
+
+/** 自己手里以外的牌（两副牌减去手牌）能不能组出同牌型、压得住这一单张或对子的一手。 */
+export function outsideCanBeat(hand: Card[], play: Play, level: string): boolean {
+  const mine = new Set(hand.map((card) => card.id));
+  const outside = createDeck().filter((card) => !mine.has(card.id));
+  const beats = (cards: Card[]) => classifyHand(cards, level).patterns
+    .some((pattern) => pattern.type === play.pattern.type && canBeat(pattern, play.pattern, level));
+  if (play.pattern.type === 'single') return outside.some((card) => beats([card]));
+  const wild = outside.find((card) => isWildCard(card, level));
+  const groups = new Map<string, Card[]>();
+  for (const card of outside) groups.set(card.rank, [...(groups.get(card.rank) ?? []), card]);
+  return [...groups.values()].some((group) => (group.length >= 2 && beats(group.slice(0, 2)))
+    || (!!wild && group[0].id !== wild.id && beats([group[0], wild])));
 }
 
 function nextOf(state: GameState, me: PlayerPosition) {

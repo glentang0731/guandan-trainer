@@ -6,7 +6,7 @@ import { generatePlays } from './moveGenerator';
 import { followsSaying, matchSayings } from './sayings';
 import { selfPlay } from './selfPlay';
 import { yieldToEventLoop } from './selfPlay.checks/runPart';
-import { decideAction, planHand, preferLooseCards } from './tableAI';
+import { blockPlay, decideAction, isBombLike, planHand, preferLooseCards } from './tableAI';
 import { explainIllegal, legalOptions, playChoices, reviewDeal } from './tableCoach';
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
@@ -263,6 +263,28 @@ describe('电脑玩家的几条规则', () => {
       const pairs = hand('7:clubs', '7:diamonds', 'A:spades', 'A:hearts', '9:clubs');
       expect(block(pairs, hand('4:clubs', '4:diamonds')).play?.cards.map((card) => card.rank)).toEqual(['A', 'A']);
       expect(block(hand('6:clubs', '9:diamonds', 'K:hearts', '5:spades'), hand('4:clubs')).play?.cards.map((card) => card.rank)).toEqual(['5']);
+    });
+
+    it('下家张数不够接这一手（剩 1 张、上家出对子）时不顶', () => {
+      const pairs = hand('7:clubs', '7:diamonds', 'A:spades', 'A:hearts', '9:clubs');
+      expect(block(pairs, hand('4:clubs', '4:diamonds'), { enemy1: 1 }).play?.cards.map((card) => card.rank)).toEqual(['7', '7']);
+      expect(block(pairs, hand('4:clubs', '4:diamonds'), { enemy1: 2 }).play?.cards.map((card) => card.rank)).toEqual(['A', 'A']);
+    });
+
+    it('按实体牌逐对试：两张同花色的级牌也能顶，不拆同花顺', () => {
+      const own = hand('Q:diamonds', '2:clubs', '6:clubs', 'Q:spades', '6:diamonds', 'A:spades', '3:clubs', '6:hearts', '5:clubs', '6:diamonds', 'A:clubs');
+      const state = table({
+        level: '6',
+        current: 'self',
+        hands: { self: own, enemy1: many('e1', 3), teammate: many('t', 8), enemy2: many('e2', 10) },
+        last: { player: 'enemy2', cards: hand('4:spades', '4:hearts') },
+      });
+      const chosen = blockPlay(state, 'self')!;
+      expect(chosen.pattern.type).toBe('pair');
+      const used = new Set(chosen.cards.map((card) => card.id));
+      const bombsOf = (cards: Card[]) => planHand(cards, '6').filter((play) => isBombLike(play.pattern)).length;
+      expect(bombsOf(own.filter((card) => !used.has(card.id)))).toBeGreaterThanOrEqual(bombsOf(own));
+      expect(decideAction(state, 'self').play?.cards.map((card) => card.id)).toEqual(chosen.cards.map((card) => card.id));
     });
 
     it('不用逢人配顶，不拆炸弹顶', () => {
