@@ -8,7 +8,7 @@ import { selfPlay } from './selfPlay';
 import { yieldToEventLoop } from './selfPlay.checks/runPart';
 import { blockPlay, decideAction, isBombLike, planHand, preferLooseCards } from './tableAI';
 import { explainIllegal, legalOptions, playChoices, reviewDeal } from './tableCoach';
-import type { Card } from '@/types/guandan';
+import type { Card, GameLevel } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 
 const deck = createDeck();
@@ -220,9 +220,9 @@ describe('电脑玩家的几条规则', () => {
 
   describe('顶牌：上家出小牌、下家快出完时用 A 以上顶住', () => {
     const level = '5';
-    const block = (self: Card[], last: Card[], counts: { enemy1?: number; teammate?: number } = {}) => {
+    const block = (self: Card[], last: Card[], counts: { enemy1?: number; teammate?: number; level?: GameLevel } = {}) => {
       const state = table({
-        level,
+        level: counts.level ?? level,
         current: 'self',
         hands: { self, enemy1: many('e1', counts.enemy1 ?? 3), teammate: many('t', counts.teammate ?? 8), enemy2: many('e2', 10) },
         last: { player: 'enemy2', cards: last },
@@ -269,7 +269,12 @@ describe('电脑玩家的几条规则', () => {
       const decision = block(hand('A:hearts', 'A:spades', '5:clubs', '7:diamonds', '9:clubs'), hand('4:clubs'));
       expect(decision.play?.cards.map((card) => `${card.rank}:${card.suit}`)).toEqual(['5:clubs']);
       expect(decision.reason).toContain('用 单张 5（级牌） 顶住');
-      expect(block(hand('A:hearts', 'A:spades', 'K:clubs', '7:diamonds', '9:clubs'), hand('4:clubs')).play?.cards[0].rank, '都要拆时照样用 A').toBe('A');
+      const bothSplit = block(hand('A:hearts', 'A:spades', '5:clubs', '5:diamonds', '7:diamonds', '9:clubs'), hand('4:clubs'));
+      expect(bothSplit.play?.cards[0].rank, '对 A 和对级牌都要拆、剩的手数一样时挑小的 A').toBe('A');
+    });
+
+    it('比的是剩下的牌重新组好后的手数：A 与级牌都能让余牌组成一手时挑小的 A', () => {
+      expect(block(hand('A:spades', '2:clubs', '3:diamonds', '4:hearts', '5:clubs', '6:spades'), hand('4:clubs'), { level: '6' }).play?.cards[0].rank).toBe('A');
     });
 
     it('下家张数不够接这一手（剩 1 张、上家出对子）时不顶', () => {

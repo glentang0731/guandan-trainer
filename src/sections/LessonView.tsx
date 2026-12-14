@@ -21,7 +21,7 @@ export function LessonView({ lessonId, fromRevision, onDone }: { lessonId: Lesso
   const lesson = getLesson(lessonId);
   const added = lessonPages(lessonId, fromRevision);
   const update = fromRevision !== undefined && added.length > 0;
-  const pages = update ? added : lesson.pages;
+  const pages = fromRevision === undefined ? lesson.pages : added;
   const [pageIndex, setPageIndex] = useState(0);
   const top = useRef<HTMLDivElement>(null);
   const pageTitle = useRef<HTMLHeadingElement>(null);
@@ -35,6 +35,18 @@ export function LessonView({ lessonId, fromRevision, onDone }: { lessonId: Lesso
     turned.current = true;
     setPageIndex(index);
   };
+  if (fromRevision !== undefined && !update) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Chip tone="primary"><BookOpen className="mr-1 inline h-3.5 w-3.5" />短课</Chip>
+          <h2 className="text-title text-foreground">{lesson.title}</h2>
+        </div>
+        <AppCard><p className="text-sm text-foreground/90">这节课新加的内容你已经补过了。</p></AppCard>
+        <AppButton className="w-full" onClick={onDone}>继续</AppButton>
+      </div>
+    );
+  }
   const page = pages[pageIndex];
   const last = pageIndex === pages.length - 1;
   return (

@@ -1,5 +1,6 @@
 import { QUIZ_KINDS, QUIZ_TIERS } from '@/domain/quiz';
-import { LESSON_ORDER } from '@/data/lessons';
+import { LESSON_ORDER, lessonRevision } from '@/data/lessons';
+import type { LessonId } from '@/data/lessons';
 import { ABILITY_NAMES, SEGMENT_NAMES } from '@/lib/dailyTraining';
 import { getLocalDateKey, readStoredData, replaceStoredData, SCHEMA_VERSION } from '@/lib/storage';
 import type { StoredData } from '@/lib/storage';
@@ -35,6 +36,7 @@ const isNum = (value: unknown): value is number => typeof value === 'number' && 
 const isCount = (value: unknown): value is number => isNum(value) && Number.isInteger(value) && value >= 0;
 const isDate = (value: unknown): boolean => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 const oneOf = <T>(list: readonly T[], value: unknown): boolean => list.includes(value as T);
+const isRevision = (value: unknown, id: LessonId): boolean => isCount(value) && value >= 1 && value <= lessonRevision(id);
 
 function need(ok: boolean, where: string): void {
   if (!ok) throw new Broken(where);
@@ -49,7 +51,8 @@ function checkItem(item: unknown): boolean {
   if (!isObj(item)) return false;
   const tierOk = (value: unknown) => oneOf(QUIZ_TIERS, value);
   switch (item.type) {
-    case 'lesson': return oneOf(LESSON_ORDER, item.lessonId) && (item.fromRevision === undefined || isCount(item.fromRevision));
+    case 'lesson': return oneOf(LESSON_ORDER, item.lessonId)
+      && (item.fromRevision === undefined || (isRevision(item.fromRevision, item.lessonId as LessonId) && (item.fromRevision as number) < lessonRevision(item.lessonId as LessonId)));
     case 'quiz': return oneOf(QUIZ_KINDS, item.kind) && isCount(item.seed) && (item.tier === undefined || tierOk(item.tier));
     case 'arrange':
     case 'memory': return typeof item.problemId === 'string';
@@ -74,7 +77,7 @@ function checkTraining(training: Obj): void {
   const abilityKeys = Object.keys(ABILITY_NAMES);
   optional(training, 'lessonsDone', (value) => Array.isArray(value) && value.every((id) => oneOf(LESSON_ORDER, id)), '已学短课');
   optional(training, 'lessonRevisions', (value) => isObj(value)
-    && Object.entries(value).every(([id, revision]) => oneOf(LESSON_ORDER, id) && isCount(revision)), '短课版本');
+    && Object.entries(value).every(([id, revision]) => oneOf(LESSON_ORDER, id) && isRevision(revision, id as LessonId)), '短课版本');
   optional(training, 'abilities', (value) => isObj(value) && Object.entries(value).every(([key, line]) => oneOf(abilityKeys, key)
     && isObj(line) && isCount(line.attempts) && isCount(line.correct) && isNum(line.totalMs)
     && Array.isArray(line.recent) && line.recent.every((bit: unknown) => bit === 0 || bit === 1)), '各项能力');

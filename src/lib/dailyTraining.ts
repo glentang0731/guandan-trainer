@@ -156,12 +156,13 @@ export interface PlanOptions {
 export function planSession(data: TrainingData, options: PlanOptions): TrainingData {
   const rng = createRng(options.seedBase);
   const sizes = options.short ? SESSION_SIZES.short : SESSION_SIZES.full;
-  const pendingLessons = LESSON_ORDER.filter((id) => !data.lessonsDone.includes(id));
-  const newLessons = pendingLessons.slice(0, data.sessionCount === 0 ? FIRST_SESSION_LESSONS : LATER_SESSION_LESSONS);
+  const lessonSlots = data.sessionCount === 0 ? FIRST_SESSION_LESSONS : LATER_SESSION_LESSONS;
+  const updates = lessonUpdates(data).slice(0, lessonSlots);
+  const newLessons = LESSON_ORDER.filter((id) => !data.lessonsDone.includes(id)).slice(0, lessonSlots - updates.length);
   const learned = [...data.lessonsDone, ...newLessons];
   const kinds = unlockedKinds(learned);
   const items: PlannedItem[] = [
-    ...lessonUpdates(data).map(({ lessonId, fromRevision }): PlannedItem => ({ segment: 'lesson', item: { type: 'lesson', lessonId, fromRevision } })),
+    ...updates.map(({ lessonId, fromRevision }): PlannedItem => ({ segment: 'lesson', item: { type: 'lesson', lessonId, fromRevision } })),
     ...newLessons.map((lessonId): PlannedItem => ({ segment: 'lesson', item: { type: 'lesson', lessonId } })),
   ];
 
@@ -279,6 +280,11 @@ export function lessonUpdates(data: Pick<TrainingData, 'lessonsDone' | 'lessonRe
     .filter((id) => data.lessonsDone.includes(id))
     .map((lessonId) => ({ lessonId, fromRevision: data.lessonRevisions?.[lessonId] ?? 1 }))
     .filter(({ lessonId, fromRevision }) => fromRevision < lessonRevision(lessonId));
+}
+
+/** 补课从第几版之后上：排课后若在别处补过一部分，从已学到的那一版接着补。 */
+export function supplementFrom(data: Pick<TrainingData, 'lessonRevisions'>, lessonId: LessonId, fromRevision: number | undefined): number | undefined {
+  return fromRevision === undefined ? undefined : Math.max(fromRevision, data.lessonRevisions?.[lessonId] ?? 1);
 }
 
 /** 把一题记进当天的统计，只留最近 60 天。 */
