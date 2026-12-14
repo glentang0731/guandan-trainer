@@ -173,10 +173,20 @@ export function flawsOf(state: GameState, me: PlayerPosition, play: Play | undef
   return flaws;
 }
 
-/** 自己手里以外的牌（两副牌减去手牌）能不能组出同牌型、压得住这一单张或对子的一手。 */
+/**
+ * 自己手里以外的牌（两副牌按点数、花色减去手牌）能不能组出同牌型、压得住这一单张或对子的一手。
+ * 只判断单张和对子；别的牌型一律当作压得住。
+ */
 export function outsideCanBeat(hand: Card[], play: Play, level: string): boolean {
-  const mine = new Set(hand.map((card) => card.id));
-  const outside = createDeck().filter((card) => !mine.has(card.id));
+  if (play.pattern.type !== 'single' && play.pattern.type !== 'pair') return true;
+  const face = (card: Card) => `${card.rank}:${card.suit ?? ''}`;
+  const held = new Map<string, number>();
+  for (const card of hand) held.set(face(card), (held.get(face(card)) ?? 0) + 1);
+  const outside = createDeck().filter((card) => {
+    const left = held.get(face(card)) ?? 0;
+    if (left > 0) held.set(face(card), left - 1);
+    return left === 0;
+  });
   const beats = (cards: Card[]) => classifyHand(cards, level).patterns
     .some((pattern) => pattern.type === play.pattern.type && canBeat(pattern, play.pattern, level));
   if (play.pattern.type === 'single') return outside.some((card) => beats([card]));

@@ -239,6 +239,7 @@ function buildSplit(rng: Rng, seed: number, tier: QuizTier, band: TeamplayBand):
   const play = tablePlay(rng, pool, level, pickOne(rng, FOLLOW_TYPES));
   if (!play) return null;
   const state = makeState({ level, hands, last: { player: leader, play } });
+  if (blockPlay(state, 'self')) return null;
 
   const beats = generatePlays(self, level, play.pattern);
   const normal = beats.filter((item) => !isBombLike(item.pattern));
@@ -359,7 +360,7 @@ function buildJiefeng(rng: Rng, seed: number, tier: QuizTier): TeamplayQuiz | nu
   const level = randomLevel(rng);
   const pool = shuffle(rng, createDeck());
   const self = take(pool, handSize(rng, tier));
-  const hands = { self, enemy1: take(pool, between(rng, 1, 15)), teammate: [], enemy2: take(pool, between(rng, 1, 15)) };
+  const hands = { self, enemy1: take(pool, between(rng, 1, 15)), teammate: [], enemy2: take(pool, between(rng, 3, 15)) };
   const state = makeState({ level, hands, jiefeng: true });
   const decision = decideAction(state, 'self');
   if (!decision.play || decision.play.cards.length === self.length) return null;

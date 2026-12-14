@@ -3,7 +3,7 @@ import { classifyHand, createDeck, getPreferredPattern, RULESET_ID } from './gua
 import { playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { blockPlay, decideAction } from './tableAI';
-import { checkReturn, extraHands, flawDetail, flawsOf, flawText, leastExtraHands, returnFlaws, TEAMPLAY_TAKEAWAYS } from './teamplay';
+import { checkReturn, extraHands, flawDetail, flawsOf, flawText, leastExtraHands, outsideCanBeat, returnFlaws, TEAMPLAY_TAKEAWAYS } from './teamplay';
 import type { FlawId } from './teamplay';
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
@@ -198,6 +198,16 @@ describe('领出', () => {
     expect(flaws(table({ self: oneBig, counts: { enemy1: 2 } }), pick(oneBig, 1, 2))).toEqual([]);
     const noBig = hand('jk:joker', 'jk:joker', '3:clubs', '9:diamonds');
     expect(flaws(table({ self: noBig, counts: { enemy1: 2 } }), pick(noBig, 0, 1))).toEqual(['feedLast']);
+  });
+
+  it('“压不压得住”按点数花色数牌，不看牌 ID', () => {
+    const renamed = hand('JK:joker', 'JK:joker', 'jk:joker', 'jk:joker', '3:clubs').map((card, index) => ({ ...card, id: `x${index}` }));
+    expect(outsideCanBeat(renamed, play(pick(renamed, 2), '2'), '2')).toBe(false);
+    expect(outsideCanBeat(renamed, play(pick(renamed, 2, 3), '2'), '2')).toBe(false);
+    expect(outsideCanBeat(renamed, play(pick(renamed, 4), '2'), '2')).toBe(true);
+    const twos = hand('2:hearts', '2:hearts', '2:spades', '2:spades', '2:clubs', '2:clubs', '2:diamonds', 'A:clubs');
+    expect(outsideCanBeat(twos, play(pick(twos, 7), '2'), '2'), '剩下的方块 2 和王都压得住 A').toBe(true);
+    expect(outsideCanBeat(twos, play(pick(twos, 0, 1), '2'), '2'), '王对子压得住级牌对子').toBe(true);
   });
 
   it('队友报单：送小单张没问题（拆对子送也不算多出手数）；送 A、级牌算太大；送对子算他接不了；队友已出完都不算', () => {

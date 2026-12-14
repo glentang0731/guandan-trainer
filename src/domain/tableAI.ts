@@ -251,7 +251,8 @@ function follow(state: GameState, position: PlayerPosition, hand: Card[], plan: 
   if (block) {
     const count = state.players[TURN_ORDER[(TURN_ORDER.indexOf(position) + 1) % TURN_ORDER.length]].cardCount;
     const name = previous.type === 'single' ? '单张' : '对子';
-    return playDecision(block, `下家只剩 ${count} 张，上家出的是小${name}，用 ${describePattern(block.pattern)} 顶住，别让下家顺手走小牌。`);
+    const levelTag = block.pattern.mainRank === level ? '（级牌）' : '';
+    return playDecision(block, `下家只剩 ${count} 张，上家出的是小${name}，用 ${describePattern(block.pattern)}${levelTag} 顶住，别让下家顺手走小牌。`);
   }
 
   const threat = threatOf(state, last.player);
