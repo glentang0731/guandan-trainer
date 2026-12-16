@@ -88,7 +88,7 @@ export function HomePage({ onOpenTraining, onPracticeAbility, onOpenBackup }: Ho
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm text-muted-foreground">{formatDate(now)}</p>
-          <h2 className="text-display text-foreground">{greeting(now)}，Glen</h2>
+          <h2 className="text-display text-foreground">{greeting(now)}</h2>
         </div>
         {stats.streakDays > 0 && <Chip tone="warn">连续 {stats.streakDays} 天</Chip>}
       </div>
