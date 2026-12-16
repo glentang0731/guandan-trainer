@@ -1,6 +1,6 @@
 # AGENTS.md — 掼蛋训练器（给 Cursor、Antigravity 和任何 AI 编码代理）
 
-> 先读本文件，再读 `docs/掼蛋训练器-需求文档-v3.0.md` 与 `docs/掼蛋训练器-开发计划-v3.0.md`。本文件只放“每次改代码前都必须记住”的内容。`docs/handoff/` 是 Manus 交接时的历史资料，`docs/legacy/` 是已被 v3.0 取代的旧文档。
+> 换工具或新开对话时，先读 `docs/交接-给下一个代理.md`（现在到哪、什么先不要做）。然后读本文件，再读 `docs/掼蛋训练器-需求文档-v3.0.md` 与 `docs/掼蛋训练器-开发计划-v3.0.md`。本文件只放“每次改代码前都必须记住”的内容。`docs/handoff/` 是 Manus 交接时的历史资料，`docs/legacy/` 是已被 v3.0 取代的旧文档。
 >
 > Antigravity 自动加载本文件和 `.agents/rules/`，不加载 `.cursor/rules/`。改约束时两处一起改。不要另写一份内容相同的 `GEMINI.md`。
 
