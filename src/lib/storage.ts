@@ -17,7 +17,7 @@ export interface StoredData {
 type StoredPatch = Partial<Pick<StoredData, 'stats' | 'progress' | 'drafts' | 'training'>>;
 
 export function defaultTrainingData(): TrainingData {
-  return { lessonsDone: [], lessonRevisions: {}, abilities: {}, reviewQueue: [], recentSignatures: [], sessionCount: 0, session: null, tables: {}, tableStats: { games: 0, wins: 0 }, match: null, tableQuiz: true, sayingTips: true, partnerTips: { date: '', turns: [] }, daily: {} };
+  return { lessonsDone: [], lessonRevisions: {}, abilities: {}, reviewQueue: [], recentSignatures: [], sessionCount: 0, session: null, tables: {}, tableStats: { games: 0, wins: 0 }, match: null, tableQuiz: true, sayingTips: true, partnerTips: { date: '', turns: [] }, daily: {}, handGroups: {} };
 }
 
 function partnerTurnsToday(training: TrainingData, today: string): string[] {
@@ -118,6 +118,22 @@ export function loadTraining(): TrainingData {
 
 export function saveTraining(training: TrainingData): void {
   writeData({ training });
+}
+
+/** 读取某个牌桌入口的自定义分组；若种子对不上或没有记录，返回空数组。 */
+export function loadHandGroups(key: string, seed: number): string[][] {
+  const record = loadTraining().handGroups?.[key];
+  if (!record || record.seed !== seed || !Array.isArray(record.groups)) return [];
+  return record.groups;
+}
+
+/** 保存或清空某个牌桌入口的自定义分组（传空数组或 null 时删除该条记录）。 */
+export function saveHandGroups(key: string, seed: number, groups: string[][] | null): void {
+  const data = loadTraining();
+  const handGroups = { ...(data.handGroups ?? {}) };
+  if (groups && groups.length > 0) handGroups[key] = { seed, groups };
+  else delete handGroups[key];
+  saveTraining({ ...data, handGroups });
 }
 
 export function clearTrainingData(): void {

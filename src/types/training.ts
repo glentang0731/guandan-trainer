@@ -92,6 +92,13 @@ export interface TrainingData {
   partnerTips: { date: string; turns: string[] };
   /** 按本地日期记的每天答题情况（只留最近 60 天），进度页画趋势用。 */
   daily: Record<string, DayStats>;
+  /** 牌桌内自定义理牌分组（按入口 key 存，随牌局 seed 对账，只存实体牌 card.id）。 */
+  handGroups: Record<string, HandGroupRecord>;
+}
+
+export interface HandGroupRecord {
+  seed: number;
+  groups: string[][];
 }
 
 export interface SavedTable {

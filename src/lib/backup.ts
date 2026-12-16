@@ -137,6 +137,15 @@ function checkTraining(training: Obj): void {
     }
     return true;
   }, '每天的记录');
+  optional(training, 'handGroups', (value) => {
+    if (!isObj(value)) return false;
+    return Object.values(value).every(
+      (record) => isObj(record)
+        && isCount(record.seed)
+        && Array.isArray(record.groups)
+        && record.groups.every((group: unknown) => Array.isArray(group) && group.every((id: unknown) => typeof id === 'string')),
+    );
+  }, '牌桌自定义理牌');
 }
 
 function checkData(data: unknown): StoredData {

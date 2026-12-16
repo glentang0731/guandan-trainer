@@ -253,10 +253,12 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
     startedAt: options.now,
   };
   const tables = Object.fromEntries(Object.entries(data.tables).filter(([key]) => key === 'free'));
+  const handGroups = Object.fromEntries(Object.entries(data.handGroups ?? {}).filter(([key]) => key === 'free' || key === 'match'));
   const reviewQueue = data.reviewQueue.filter((ref) => !isGraduated(ref.kind, data.abilities[ref.kind]));
   return {
     ...data,
     tables,
+    handGroups,
     reviewQueue,
     session,
     recentSignatures: [...data.recentSignatures, ...newSignatures].slice(-RECENT_LIMIT),

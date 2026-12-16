@@ -234,7 +234,7 @@ export function CoachMatch({ onBack }: { onBack: () => void }) {
 
   if (game) {
     return (
-      <CoachTableView key={`${save.match.dealNumber}-${save.seed}`} game={game} onState={onState} onPause={onBack}
+      <CoachTableView key={`${save.match.dealNumber}-${save.seed}`} game={game} onState={onState} onPause={onBack} groupSaveKey="match"
         title="整局 · 基础水平电脑" subtitle={<MatchHeader save={save} />}
         resultExtra={settlement && (
           <p className={`mt-2 rounded-lg p-2 text-sm font-bold ${settlement.passedA ? 'bg-green-900/40 text-green-200' : 'bg-black/20 text-yellow-100'}`}>

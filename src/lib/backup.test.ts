@@ -149,6 +149,7 @@ describe('备份：导出、导入、清空', () => {
       ['口诀提醒次数日期不对', edit((file) => { file.data.training.partnerTips = { date: '12/08', turns: [] }; }), '口诀提醒次数'],
       ['口诀提醒回合不是字符串', edit((file) => { file.data.training.partnerTips = { date: '2026-12-08', turns: [14] }; }), '口诀提醒次数'],
       ['每天记录日期不对', edit((file) => { file.data.training.daily['12/08'] = {}; }), '每天的记录'],
+      ['自定义理牌分组坏了', edit((file) => { file.data.training.handGroups = { free: { seed: 1, groups: [123] } }; }), '牌桌自定义理牌'],
     ];
     for (const [name, text, reason] of cases) {
       const parsed = parseBackup(text);

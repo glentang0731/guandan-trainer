@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { ArrowLeft, CheckCircle2, Lightbulb, ListChecks, Settings2, XCircle } from 'lucide-react';
-import { CardTable } from '@/components/CardTable';
 import { CardView } from '@/components/CardView';
+import { GroupedHandView } from '@/components/GroupedHandView';
 import { applyGameAction, createTableGame, FINISH_NAMES, getDealResult } from '@/domain/guandanGame';
 import type { GameAction, TableGame } from '@/domain/guandanGame';
-import { getPreferredPattern, RULESET_ID } from '@/domain/guandanRules';
+import { classifyHand, getPreferredPattern, RULESET_ID } from '@/domain/guandanRules';
 import type { HandPattern } from '@/domain/guandanRules';
 import { playSignature } from '@/domain/moveGenerator';
 import type { Play } from '@/domain/moveGenerator';
@@ -15,12 +15,15 @@ import { decideAction } from '@/domain/tableAI';
 import { explainIllegal, legalOptions, playChoices, replayDeal, reviewDeal } from '@/domain/tableCoach';
 import type { DecisionReview, ReviewStep } from '@/domain/tableCoach';
 import { orderForPattern, sortByPower } from '@/lib/cardSort';
+import { addCustomGroup, reconcileCustomGroups } from '@/lib/handLayout';
+import type { HandSortMode } from '@/lib/handLayout';
 import { lastQuizMark, playCount, TABLE_QUIZ_EVERY, tableQuestion } from '@/domain/memoryReplay';
 import { extractCurrentRound } from '@/lib/roundLog';
 import { recordPracticeResult, recordTableResult, tierFor } from '@/lib/dailyTraining';
 import { ChoiceQuizView } from './QuizViews';
 import { SayingReviewBlock, SayingTips } from './SayingTableParts';
-import { addPartnerTip, getLocalDateKey, loadTraining, partnerTipAllowed, saveTraining } from '@/lib/storage';
+import { addPartnerTip, getLocalDateKey, loadHandGroups, loadTraining, partnerTipAllowed, saveHandGroups, saveTraining } from '@/lib/storage';
+import { loadUiPrefs, setHandSortMode } from '@/lib/uiPrefs';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { GameLevel } from '@/types/guandan';
 import type { SavedTable } from '@/types/training';
@@ -180,12 +183,18 @@ interface CoachTableViewProps {
   resultExtra?: ReactNode;
   /** 嵌入在每日训练里时隐藏重复顶栏返回按钮，改用圆角毡面卡片。 */
   embedded?: boolean;
+  /** 保存自定义理牌分组的 key（如 'free'、每日训练 key、'match'）。 */
+  groupSaveKey?: string;
 }
 
 /** 只管打一副：出牌、提示、电脑走牌、打完复盘。存档和下一副由外壳负责。 */
-export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, title, subtitle, resultExtra, embedded = false }: CoachTableViewProps) {
+export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, title, subtitle, resultExtra, embedded = false, groupSaveKey }: CoachTableViewProps) {
   const [selected, setSelected] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [sortMode, setSortMode] = useState<HandSortMode>(() => loadUiPrefs().handSortMode);
+  const [customGroups, setCustomGroups] = useState<string[][]>(() =>
+    (groupSaveKey ? reconcileCustomGroups(loadHandGroups(groupSaveKey, game.seed), game.state.players.self.cards) : []),
+  );
   const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string; saying?: string } | null>(null);
   const [showOptions, setShowOptions] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -235,6 +244,12 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   }, [state, onState]);
 
   const hand = useMemo(() => sortByPower(state.players.self.cards, level), [state.players.self.cards, level]);
+  const activeGroups = useMemo(() => reconcileCustomGroups(customGroups, hand), [customGroups, hand]);
+  const selectedCards = useMemo(() => hand.filter((card) => selected.includes(card.id ?? '')), [hand, selected]);
+  const selectedPattern = useMemo(
+    () => (selectedCards.length > 0 ? getPreferredPattern(classifyHand(selectedCards, level).patterns) : null),
+    [selectedCards, level],
+  );
   const roundSteps = useMemo(() => currentRound(game), [game]);
   const roundOpen = !!game.state.table.lastHand;
   const round = useMemo(() => (roundOpen ? latestByPlayer(roundSteps) : {}), [roundOpen, roundSteps]);
@@ -247,24 +262,74 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   const agreements = review?.decisions.filter((item) => item.agrees) ?? [];
   const last = state.table.lastHand;
 
+  const updateCustomGroups = useCallback((next: string[][]) => {
+    setCustomGroups(next);
+    if (groupSaveKey) saveHandGroups(groupSaveKey, game.seed, next);
+  }, [groupSaveKey, game.seed]);
+
+  const handleSortChange = (mode: HandSortMode) => {
+    setSortMode(mode);
+    setHandSortMode(mode);
+  };
+
   const commit = (action: GameAction) => {
     const explanation = explainIllegal(state, action);
     if (explanation) {
       setMessage({ tone: 'error', text: explanation });
       return;
     }
-    onState(applyGameAction(state, 'self', action).state);
+    const nextState = applyGameAction(state, 'self', action).state;
+    onState(nextState);
+    const reconciled = reconcileCustomGroups(activeGroups, nextState.players.self.cards);
+    if (reconciled.length !== activeGroups.length) updateCustomGroups(reconciled);
     setSelected([]);
     setChosen(null);
     setMessage(null);
     setShowOptions(false);
   };
 
-  const toggle = (index: number) => {
-    const id = hand[index].id ?? '';
+  const toggleCard = (id: string) => {
     setChosen(null);
     setMessage(null);
     setSelected((previous) => (previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]));
+  };
+
+  const toggleColumn = (cardIds: string[]) => {
+    setChosen(null);
+    setMessage(null);
+    setSelected((previous) => {
+      const allSelected = cardIds.length > 0 && cardIds.every((id) => previous.includes(id));
+      if (allSelected) return previous.filter((id) => !cardIds.includes(id));
+      const added = cardIds.filter((id) => !previous.includes(id));
+      return [...previous, ...added];
+    });
+  };
+
+  const groupSelected = () => {
+    if (selected.length === 0) return;
+    updateCustomGroups(addCustomGroup(activeGroups, selected, hand));
+    setSelected([]);
+    setChosen(null);
+    setMessage(null);
+  };
+
+  const ungroupSelected = () => {
+    if (selected.length === 0) return;
+    const picked = new Set(selected);
+    const next = activeGroups.filter((group) => group.every((id) => !picked.has(id)));
+    if (next.length !== activeGroups.length) updateCustomGroups(next);
+    setSelected([]);
+    setChosen(null);
+  };
+
+  const resetGroups = () => {
+    updateCustomGroups([]);
+  };
+
+  const clearSelection = () => {
+    setSelected([]);
+    setChosen(null);
+    setMessage(null);
   };
 
   const pick = (play: Play) => {
@@ -286,9 +351,11 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
     }
   };
 
-  const finish = (event: MouseEvent) => onFinish(result?.winners === 'us', event.timeStamp - startedAt);
+  const finish = (event: MouseEvent) => {
+    if (groupSaveKey) saveHandGroups(groupSaveKey, game.seed, null);
+    onFinish(result?.winners === 'us', event.timeStamp - startedAt);
+  };
 
-  const selectedIndices = hand.flatMap((card, index) => (selected.includes(card.id ?? '') ? [index] : []));
   const lastPlay = last?.pattern ? { cards: last.cards, pattern: last.pattern } : null;
 
   return (
@@ -470,7 +537,33 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
             你的手牌（{hand.length} 张）{round.self ? ` · 这一圈你${round.self.play ? `出了 ${describePattern(round.self.play.pattern)}` : '过了'}` : ''}
             {myTurn && <b className="ml-1 text-yellow-300">轮到你了</b>}
           </p>
-          <CardTable cards={hand} level={level as GameLevel} onCardClick={toggle} selectedIndices={selectedIndices} size="sm" />
+          <GroupedHandView
+            cards={hand}
+            level={level as GameLevel}
+            sortMode={sortMode}
+            onSortChange={handleSortChange}
+            customGroups={activeGroups}
+            selectedIds={selected}
+            onToggleCard={toggleCard}
+            onToggleColumn={toggleColumn}
+            canGroup
+            onGroupSelected={groupSelected}
+            onUngroupSelected={ungroupSelected}
+            onResetGroups={resetGroups}
+            onClearSelection={clearSelection}
+            selectionPreview={selected.length > 0 ? (
+              <p className="rounded-lg border border-white/10 bg-[#143521] px-2.5 py-1.5 text-xs text-gray-200">
+                已选 {selected.length} 张：
+                {active ? (
+                  <b className="text-yellow-200">{describePattern(active)}{wildNote(active, level)}</b>
+                ) : selectedPattern ? (
+                  <b className="text-green-200">{describePattern(selectedPattern)}{wildNote(selectedPattern, level)}</b>
+                ) : (
+                  <span className="text-amber-200">还不成牌型</span>
+                )}
+              </p>
+            ) : null}
+          />
 
           {message && (
             <p
@@ -557,9 +650,10 @@ export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel, embe
     setGame((previous) => ({ ...previous, state: next }));
   }, [saveKey, seed]);
   return (
-    <CoachTableView game={game} onState={onState} onPause={onPause} finishLabel={finishLabel} embedded={embedded}
+    <CoachTableView game={game} onState={onState} onPause={onPause} finishLabel={finishLabel} embedded={embedded} groupSaveKey={saveKey}
       onFinish={(won, ms) => {
         saveTable(saveKey, seed, null);
+        saveHandGroups(saveKey, seed, null);
         onFinish(won, ms);
       }} />
   );
