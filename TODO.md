@@ -141,6 +141,15 @@
 - [x] 关于页加上「开发者 Glen Tang」（不放邮箱、不放仓库链接）。375×812 目测一行排得下，返回回到进度页。2026-12-14 上线。
 - [x] 2026-12-16 为换到 Antigravity 做交接：`docs/交接-给下一个代理.md` 写明现状、先读什么、先不要做的清单；`AGENTS.md` 指向它；`.agents/rules/` 放入 Antigravity 能加载的领域、题库、界面约束（它不读 `.cursor/rules/`）。没有改产品代码。
 
+## 优化阶段 A · 体验止血与稳固（分支 `opt-a-fixes`，待 Glen 手机验收）
+
+- 优化方案与 5 阶段总计划见 `docs/产品优化方案与分阶段计划.md`（Glen 2026-12-16 拍板 6 项核心决策并指示按 A → B → C → D → E 开工）。
+- 未改 `src/domain/`，按规则不需要跨模型交叉审查。
+- [x] 视觉与小屏修复：牌桌随堂记牌弹窗改为浅色高对比卡片（`CoachTable.tsx`）；`index.html` 与 `vite.config.ts` 对齐浅色主题（修正 iPhone 状态栏反白与启动深绿闪屏）；每日训练嵌入理牌/记牌/牌桌时隐藏重复返回按钮并以圆角毡面卡片嵌入，独立深绿页外层统一背景消除上下白边（`App.tsx` / `DailyTraining.tsx` / `ArrangeMode.tsx` / `RandomArrange.tsx` / `MemoryMode.tsx` / `CoachTable.tsx` / `CoachMatch.tsx`）；修复 `SubHeader` 标题挤压与 `SegmentBars` 截断；修复 `ProgressPage` 14 天柱状图 ≥70% 高度失真、文案漏空格及 `MiniBars` 无障碍标签；`ConfirmDialog` / `Onboarding` 补底部安全区、Escape 关闭与背景滚动锁定；补齐 `ArrangeMode`/`MemoryMode` 44px 触控与 `type="button"`、`CardView` `handLabel` `aria-hidden`。
+- [x] 核心状态与每日训练修复：修复 `storage.ts` 关卡 `passedCount` 不含 `mastered` 导致全掌握进度条归零，并新增 `getLevelCounts` 兼容旧存档；`dailyTraining.ts` 的 `sessionCount` 改为完课自增（根治首日放弃改练 10 分钟变空课）、首日 10 分钟合理排 4 节短课、跨天完课更新 `session.date`（首页加 `visibilitychange`/`focus` 刷新）、结算「明天安排」照实区分判断题与理牌/记牌、毕业题型清出 `reviewQueue`、计时加 `Math.max(0, ms)` 下界防护；首页「放弃这节，改练 10 分钟」加 `ConfirmDialog` 二次确认并修正已是 10 分钟时的文案。
+- [x] 存储安全与牌桌性能止血：`storage.ts` / `uiPrefs.ts` 所有写入删除加 `try/catch`（导入空间不足时抛人话错），合并单题连续两次全量写入；开新课自动清理 `training.tables` 里的孤立僵尸牌局并保留 `'free'`；`backup.ts` 区分「更新版本」与「数据损坏」并校验 `tables.state` 结构，`ProgressPage.tsx` 导入加 2MB 大小上限与读取/写入异常捕获；新增 `src/lib/roundLog.ts` 线性提取当前圈记录，替代 `CoachTable.tsx` 每 0.9 秒整副 `replayDeal` 深拷贝重放。
+- [x] 证据（2026-12-16）：新增 `roundLog.test.ts`（25 副完整牌局 1000+ 步每步与 `replayDeal` 逐字段一致）、`storage.test.ts`（关卡全掌握与旧存档兜底、配额满异常保护）、`dailyTraining.test.ts`（完课自增/首日放弃改 10 分钟/清僵尸牌局、跨天完课与结算文案、毕业清队列与负耗时）、`backup.test.ts`（新版本提示与 `tables.state` 校验）；全量 Vitest **32 文件 / 427 项测试全部通过**（含 2000 副整局自动对打零错误），`tsc -b`、`vite build`、`eslint .`、`git diff --check` 全 0 错误；375×812 手机竖屏实测首页放弃确认弹窗、分段进度条、每日训练嵌入无双顶栏、入门关卡全掌握 3/3 满条、回放页顶栏完整、独立牌桌无白边且随堂记牌弹窗清晰可读、进度页柱高比例与空格、控制台 0 报错。
+
 ## 阶段 7 · 口诀训练（三批与“对家的牌不压”限次调整都已上线，Glen 2026-12-13 手机验收通过）
 
 - 设计与开工计划：`docs/阶段7-口诀训练-设计与计划.md`（口诀文案、场景判定、接口、分批、测试都在里面）。设计由 Claude 写，实现用 Glen 选定的模型。

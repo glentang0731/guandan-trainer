@@ -5,11 +5,13 @@ import {
   DATA_KEY,
   defaultTrainingData,
   getAllLevelConfigs,
+  getLevelCounts,
   loadProgress,
   loadStats,
   loadTraining,
   partnerTipAllowed,
   recordAttempt,
+  replaceStoredData,
   saveTraining,
   SCHEMA_VERSION,
   updateProblemProgress,
@@ -236,5 +238,41 @@ describe('confirmed unlock and mastery policy', () => {
     recordAttempt({ id: 'after-midnight', type: 'arrange', problemId: 'a2', correct: true, timestamp: Date.now(), timeSpent: 8 });
     expect(loadStats().lastActiveDate).toBe('2026-07-01');
     expect(loadStats().streakDays).toBe(2);
+  });
+
+  it('counts mastered problems as passed and stays compatible with older saves where passedCount excluded mastered', () => {
+    for (const id of ['a1-v2', 'a2-v2', 'a3-v2']) {
+      updateProblemProgress(id, 'arrange', true, 'arr-1-v2');
+      updateProblemProgress(id, 'arrange', true, 'arr-1-v2');
+      updateProblemProgress(id, 'arrange', true, 'arr-1-v2');
+    }
+    const progress = loadProgress();
+    expect(progress.levels['arr-1-v2']).toEqual({ status: 'mastered', passedCount: 3, masteredCount: 3 });
+    expect(getLevelCounts('arr-1-v2', progress)).toEqual({ passed: 3, mastered: 3, total: 3 });
+
+    // 旧存档中 passedCount 曾把 mastered 扣掉变成 0，读取展示时应自动兜底为 3/3
+    const legacy = {
+      levels: { 'arr-1-v2': { status: 'mastered' as const, passedCount: 0, masteredCount: 3 } },
+      problemMap: {},
+    };
+    expect(getLevelCounts('arr-1-v2', legacy)).toEqual({ passed: 3, mastered: 3, total: 3 });
+  });
+
+  it('does not crash when localStorage.setItem throws QuotaExceededError, and throws a friendly error on import', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => { throw new Error('QuotaExceededError'); },
+      removeItem: () => { throw new Error('SecurityError'); },
+    });
+    expect(() => saveTraining(defaultTrainingData())).not.toThrow();
+    expect(() => clearTrainingData()).not.toThrow();
+    expect(() => replaceStoredData({
+      schemaVersion: SCHEMA_VERSION,
+      savedAt: 1,
+      stats: loadStats(),
+      progress: loadProgress(),
+      drafts: {},
+      training: defaultTrainingData(),
+    })).toThrow('存储空间不足');
   });
 });

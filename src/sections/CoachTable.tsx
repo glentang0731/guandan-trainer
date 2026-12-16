@@ -16,6 +16,7 @@ import { explainIllegal, legalOptions, playChoices, replayDeal, reviewDeal } fro
 import type { DecisionReview, ReviewStep } from '@/domain/tableCoach';
 import { orderForPattern, sortByPower } from '@/lib/cardSort';
 import { lastQuizMark, playCount, TABLE_QUIZ_EVERY, tableQuestion } from '@/domain/memoryReplay';
+import { extractCurrentRound } from '@/lib/roundLog';
 import { recordPracticeResult, recordTableResult, tierFor } from '@/lib/dailyTraining';
 import { ChoiceQuizView } from './QuizViews';
 import { SayingReviewBlock, SayingTips } from './SayingTableParts';
@@ -75,9 +76,7 @@ interface RoundAction {
 
 /** 最近一圈的每一步（按出牌顺序）。桌面已清空时就是刚结束的那一圈。 */
 function currentRound(game: TableGame): ReviewStep[] {
-  const steps = replayDeal(game);
-  const start = steps.map((step) => step.leads).lastIndexOf(true);
-  return start < 0 ? [] : steps.slice(start);
+  return extractCurrentRound(game);
 }
 
 function latestByPlayer(steps: ReviewStep[]): Partial<Record<PlayerPosition, RoundAction>> {
@@ -179,10 +178,12 @@ interface CoachTableViewProps {
   subtitle?: ReactNode;
   /** 打完后放在名次下面的内容（整局时是升级结算）。 */
   resultExtra?: ReactNode;
+  /** 嵌入在每日训练里时隐藏重复顶栏返回按钮，改用圆角毡面卡片。 */
+  embedded?: boolean;
 }
 
 /** 只管打一副：出牌、提示、电脑走牌、打完复盘。存档和下一副由外壳负责。 */
-export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, title, subtitle, resultExtra }: CoachTableViewProps) {
+export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, title, subtitle, resultExtra, embedded = false }: CoachTableViewProps) {
   const [selected, setSelected] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string; saying?: string } | null>(null);
@@ -291,11 +292,13 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   const lastPlay = last?.pattern ? { cards: last.cards, pattern: last.pattern } : null;
 
   return (
-    <div className="-mx-4 min-h-[calc(100vh-2rem)] space-y-3 bg-[#0f2818] px-4 py-3 text-white">
+    <div className={embedded ? 'space-y-3 rounded-2xl bg-[#0f2818] p-3 text-white shadow-soft' : 'space-y-3 pb-2 text-white'}>
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onPause} aria-label="暂停，回到上一页" className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2">
-          <ArrowLeft className="h-5 w-5" />
-        </button>
+        {!embedded && (
+          <button type="button" onClick={onPause} aria-label="暂停，回到上一页" className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+        )}
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-bold text-white">{title ?? '教练牌桌 · 基础水平电脑'}</h2>
           <div className="text-xs text-yellow-200">{subtitle ?? `打 ${level} · 红桃 ${level} 是配 · 不限时，退出后可接着打`}</div>
@@ -445,8 +448,8 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
       {!result && (
         <>
           {tableQuiz && (
-            <div className="space-y-2 rounded-xl border border-blue-400/40 bg-blue-950/40 p-3">
-              <p className="text-xs font-bold text-blue-200">随堂记牌：先答一题再出牌</p>
+            <div className="space-y-3 rounded-2xl border border-border bg-card p-3.5 text-foreground shadow-soft">
+              <p className="text-xs font-bold text-primary">随堂记牌：先答一题再出牌</p>
               <ChoiceQuizView key={plays} nextLabel="接着打" onDone={(answer) => {
                 recordPracticeResult('memory', answer.correct, answer.ms);
                 setQuizFrom(lastQuizMark(plays));
@@ -459,7 +462,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
                 correctIndex: tableQuiz.correctIndex,
                 explanation: tableQuiz.explanation,
               }} />
-              <button type="button" onClick={() => switchQuiz(false)} className="min-h-11 w-full rounded-lg bg-white/5 text-sm text-gray-300">不想被打断：关掉随堂提问</button>
+              <button type="button" onClick={() => switchQuiz(false)} className="min-h-11 w-full rounded-xl border border-border bg-secondary text-sm font-medium text-muted-foreground">不想被打断：关掉随堂提问</button>
             </div>
           )}
           {sayingScenes.length > 0 && <SayingTips key={state.history.length} state={state} scenes={sayingScenes} />}
@@ -543,17 +546,18 @@ interface CoachTableProps {
   onPause: () => void;
   onFinish: (won: boolean, ms: number) => void;
   finishLabel: string;
+  embedded?: boolean;
 }
 
 /** 单副教练牌：按种子开局，每一步按入口存档。 */
-export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel }: CoachTableProps) {
+export function CoachTable({ seed, saveKey, onPause, onFinish, finishLabel, embedded }: CoachTableProps) {
   const [game, setGame] = useState<TableGame>(() => restore(seed, loadTraining().tables[saveKey]));
   const onState = useCallback((next: GameState) => {
     saveTable(saveKey, seed, next);
     setGame((previous) => ({ ...previous, state: next }));
   }, [saveKey, seed]);
   return (
-    <CoachTableView game={game} onState={onState} onPause={onPause} finishLabel={finishLabel}
+    <CoachTableView game={game} onState={onState} onPause={onPause} finishLabel={finishLabel} embedded={embedded}
       onFinish={(won, ms) => {
         saveTable(saveKey, seed, null);
         onFinish(won, ms);

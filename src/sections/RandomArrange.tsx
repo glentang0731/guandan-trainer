@@ -27,6 +27,7 @@ interface RandomArrangeProps {
   /** 交卷后点“继续/再来一手”时回调，参数为是否达标。 */
   onFinish: (passed: boolean, ms: number) => void;
   finishLabel: string;
+  embedded?: boolean;
 }
 
 function wildNote(pattern: HandPattern, level: string): string {
@@ -56,7 +57,7 @@ function PlayRow({ play, level, title, action }: { play: Play; level: string; ti
   );
 }
 
-export function RandomArrange({ deal, onBack, onFinish, finishLabel }: RandomArrangeProps) {
+export function RandomArrange({ deal, onBack, onFinish, finishLabel, embedded = false }: RandomArrangeProps) {
   const level = deal.level;
   const cards = useMemo(() => sortByPower(deal.cards, level), [deal.cards, level]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -135,11 +136,13 @@ export function RandomArrange({ deal, onBack, onFinish, finishLabel }: RandomArr
   };
 
   return (
-    <div className="-mx-4 min-h-[calc(100vh-2rem)] space-y-3 bg-[#0f2818] px-4 py-3 text-white">
+    <div className={embedded ? 'space-y-3 rounded-2xl bg-[#0f2818] p-3 text-white shadow-soft' : 'space-y-3 pb-2 text-white'}>
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onBack} aria-label="返回" className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2">
-          <ArrowLeft className="h-5 w-5" />
-        </button>
+        {!embedded && (
+          <button type="button" onClick={onBack} aria-label="返回" className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+        )}
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-bold text-white">随机理牌 · {TIER_NAMES[deal.tier]}</h2>
           <p className="text-xs text-yellow-200">打 {level} · 红桃 {level} 是配（{ARRANGE_WILDS[deal.tier] > 0 ? `手里有 ${ARRANGE_WILDS[deal.tier]} 张` : '这手没有'}）</p>

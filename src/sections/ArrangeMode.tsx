@@ -4,7 +4,7 @@ import { CardTable } from '@/components/CardTable';
 import { ArrangeRoundContext } from '@/components/ArrangeRoundContext';
 import { CardView } from '@/components/CardView';
 import { arrangeProblems, getAvailableProblemIds, getProblemById } from '@/lib/pokerData';
-import { recordAttempt, updateProblemProgress, loadProgress, getLevelConfig } from '@/lib/storage';
+import { recordAttempt, updateProblemProgress, loadProgress, getLevelConfig, getLevelCounts } from '@/lib/storage';
 import { sortByPower } from '@/lib/cardSort';
 import { pickNextProblemId } from '@/lib/problemRotation';
 import { classifyHand, getPreferredPattern, PATTERN_GUIDE, patternLabel } from '@/domain/guandanRules';
@@ -20,6 +20,7 @@ interface ArrangeModeProps {
   /** 每日训练指定的题目；做完后显示“继续”并回调 onFinish。 */
   problemId?: string;
   onFinish?: (correct: boolean) => void;
+  embedded?: boolean;
 }
 
 function patternKey(pattern: HandPattern): string {
@@ -51,7 +52,7 @@ function getInitialProblem(levelKey: string, fixedId?: string) {
   return { ...problem, cards: sortByPower(problem.cards, problem.level) };
 }
 
-export function ArrangeMode({ levelKey, onBack, problemId, onFinish }: ArrangeModeProps) {
+export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = false }: ArrangeModeProps) {
   const [problem, setProblem] = useState(() => getInitialProblem(levelKey, problemId));
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
   const [candidateChoice, setCandidateChoice] = useState<{ selectionKey: string; patternKey: string } | null>(null);
@@ -218,7 +219,7 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish }: ArrangeMo
 
   const levelInfo = getLevelConfig(levelKey);
   const levelStatus = progress.levels[levelKey];
-  const progressTotal = levelInfo?.problemIds.length ?? 0;
+  const counts = getLevelCounts(levelKey, progress);
   const referenceHands = problem.referenceGroups.map((hand) => ({
     hand,
     cards: hand.cardIds.flatMap((id) => {
@@ -228,11 +229,13 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish }: ArrangeMo
   }));
 
   return (
-    <div className="-mx-4 min-h-[calc(100vh-2rem)] space-y-4 bg-[#0f2818] px-4 py-3 text-white">
+    <div className={embedded ? 'space-y-4 rounded-2xl bg-[#0f2818] p-3 text-white shadow-soft' : 'space-y-4 pb-2 text-white'}>
       <div className="flex items-center gap-3">
-        <button type="button" onClick={onBack} aria-label={onFinish ? '暂停，回到首页' : '返回训练中心'} className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2 transition-colors hover:bg-white/20">
-          <ArrowLeft className="h-5 w-5" />
-        </button>
+        {!embedded && (
+          <button type="button" onClick={onBack} aria-label={onFinish ? '暂停，回到首页' : '返回训练中心'} className="min-h-11 min-w-11 rounded-lg bg-white/10 p-2 transition-colors hover:bg-white/20">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+        )}
         <div className="min-w-0">
           <h2 className="truncate text-lg font-bold text-white">理牌工坊 · 第{levelInfo?.stage}关</h2>
           <p className="text-xs text-gray-400">{levelInfo?.title} · 打 {problem.level} · 红桃{problem.level}是逢人配</p>
@@ -243,10 +246,10 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish }: ArrangeMo
         <div className="rounded-xl border border-[#2a6b40]/30 bg-[#1a3d26] p-3">
           <div className="mb-1 flex justify-between text-xs text-gray-400">
             <span>关卡进度</span>
-            <span>{levelStatus.passedCount}/{progressTotal} 通过 · {levelStatus.masteredCount}/{progressTotal} 掌握</span>
+            <span>{counts.passed}/{counts.total} 通过 · {counts.mastered}/{counts.total} 掌握</span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-[#0f2818]">
-            <div className="h-full rounded-full bg-yellow-500 transition-all" style={{ width: `${(levelStatus.passedCount / Math.max(progressTotal, 1)) * 100}%` }} />
+            <div className="h-full rounded-full bg-yellow-500 transition-all" style={{ width: `${(counts.passed / Math.max(counts.total, 1)) * 100}%` }} />
           </div>
         </div>
       )}
@@ -274,7 +277,7 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish }: ArrangeMo
         <div className="space-y-3 rounded-xl border border-yellow-500/30 bg-yellow-900/20 p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-semibold text-yellow-200">当前选牌 · {selectedIndices.length} 张</span>
-            <button type="button" onClick={() => { setSelectedIndices([]); setCandidateChoice(null); setFeedback(''); }} className="min-h-10 rounded-lg bg-white/10 px-3 text-xs text-gray-200">
+            <button type="button" onClick={() => { setSelectedIndices([]); setCandidateChoice(null); setFeedback(''); }} className="min-h-11 rounded-lg bg-white/10 px-3 text-xs text-gray-200">
               清空选择
             </button>
           </div>
@@ -323,7 +326,7 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish }: ArrangeMo
                   <p className="text-xs text-gray-400">{hand.cards.length} 张{hand.pattern.wildAssignments.length > 0 ? ` · ${describeWild(hand.pattern.wildAssignments, cardById)}` : ''}</p>
                 </div>
                 {phase === 'arranging' && (
-                  <button type="button" onClick={() => restoreHand(index)} className="flex min-h-10 items-center gap-1 rounded-lg bg-white/10 px-3 text-xs text-gray-200">
+                  <button type="button" onClick={() => restoreHand(index)} className="flex min-h-11 items-center gap-1 rounded-lg bg-white/10 px-3 text-xs text-gray-200">
                     <Undo2 className="h-4 w-4" />退回修改
                   </button>
                 )}

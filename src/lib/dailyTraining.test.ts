@@ -465,5 +465,60 @@ describe('每日训练排课', () => {
 
     const basicsOnly = { ...defaultTrainingData(), sessionCount: 3, lessonsDone: ['power', 'basic', 'sequence', 'bombs', 'follow', 'wild'], abilities } as TrainingData;
     const next = planSession(basicsOnly, { date: '2026-12-13', short: false, seedBase: 9, now: 0, progress }).session!;
-    expect(next.items.filter(({ segment }) => segment === 'warmup').map(({ item }) => (item.type === 'quiz' ? item.kind : ''))).toEqual(['tribute', 'tribute']);  });
+    expect(next.items.filter(({ segment }) => segment === 'warmup').map(({ item }) => (item.type === 'quiz' ? item.kind : ''))).toEqual(['tribute', 'tribute']);
+  });
+
+  it('sessionCount 只在完课时加 1；首日放弃改练 10 分钟不会变空课，且会清掉旧课留下的僵尸牌局并保留自由牌桌', () => {
+    const started = plan(defaultTrainingData(), 10);
+    expect(started.sessionCount).toBe(0);
+    const withTables = {
+      ...started,
+      tables: {
+        free: { seed: 1, state: null as never },
+        [`${started.session!.id}-15`]: { seed: 2, state: null as never },
+      },
+    };
+    const restartedShort = plan(withTables, 11, true);
+    expect(restartedShort.sessionCount).toBe(0);
+    expect(Object.keys(restartedShort.tables)).toEqual(['free']);
+    const segments = segmentProgress(restartedShort.session!).map((s) => [s.segment, s.total]);
+    expect(segments).toEqual([['lesson', 4], ['warmup', 2], ['special', 1]]);
+
+    const completed = finish(restartedShort);
+    expect(completed.sessionCount).toBe(1);
+  });
+
+  it('跨天完成昨天暂停的课程后，session.date 更新为完课当天；结算文案对理牌最弱不承诺明天出理牌错题', () => {
+    const day1 = planSession(defaultTrainingData(), { date: '2026-12-15', short: false, seedBase: 12, now: new Date(2026, 11, 15, 21).getTime(), progress });
+    const day2Noon = new Date(2026, 11, 16, 12).getTime();
+    let next = day1;
+    while (next.session && next.session.index < next.session.items.length) {
+      const { item } = next.session.items[next.session.index];
+      const correct = item.type === 'lesson' ? null : (item.type !== 'arrange' && item.type !== 'randomArrange');
+      next = recordItemResult(next, { correct, ms: 3000 }, day2Noon);
+    }
+    expect(next.session!.date).toBe('2026-12-16');
+    const summary = summarizeSession(next.session!, next);
+    expect(summary.weakest?.key).toBe('arrange');
+    expect(summary.tomorrow).toContain('隔天轮换');
+    expect(summary.tomorrow).not.toContain('今天答错的判断题明天会再出');
+  });
+
+  it('已毕业题型的旧错题会被清出 reviewQueue；负耗时安全归零', () => {
+    const mastered = recentStats(Array(20).fill(1));
+    const data = {
+      ...defaultTrainingData(),
+      sessionCount: 10,
+      lessonsDone: [...LESSON_ORDER],
+      abilities: { beat: mastered },
+      reviewQueue: [
+        { kind: 'beat' as const, seed: 3, tier: 3 as const, due: '2026-12-01', step: 1 as const },
+        { kind: 'saying' as const, seed: 7, tier: 1 as const, due: '2026-12-20', step: 1 as const },
+      ],
+    };
+    const next = planSession(data, { date: '2026-12-16', short: false, seedBase: 1, now: 0, progress });
+    expect(next.reviewQueue.map((ref) => ref.kind)).toEqual(['saying']);
+    expect(countedMs({ type: 'quiz', kind: 'beat', seed: 1 }, -500)).toBe(0);
+    expect(countedMs({ type: 'quiz', kind: 'beat', seed: 1 }, Number.NaN)).toBe(0);
+  });
 });

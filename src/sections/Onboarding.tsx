@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AppButton } from '@/components/app';
 import { markOnboardingDone } from '@/lib/uiPrefs';
 
@@ -22,13 +22,29 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const page = PAGES[index];
   const last = index === PAGES.length - 1;
 
-  const finish = () => {
+  const finish = useCallback(() => {
     markOnboardingDone();
     onDone();
-  };
+  }, [onDone]);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') finish();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [finish]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-4 sm:items-center">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-4 sm:items-center"
+      style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+    >
       <div role="dialog" aria-modal="true" aria-labelledby="onboarding-title" className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-soft">
         <p className="text-xs font-semibold text-primary">欢迎 · {index + 1}/{PAGES.length}</p>
         <h2 id="onboarding-title" className="mt-2 text-xl font-bold text-foreground">{page.title}</h2>

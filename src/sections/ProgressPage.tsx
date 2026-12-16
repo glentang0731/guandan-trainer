@@ -98,18 +98,20 @@ function OverallChart({ training, today }: { training: TrainingData; today: stri
       <h3 className="text-sm font-bold text-foreground">最近 14 天练了多少</h3>
       <p className="mt-1 mb-3 text-xs text-muted-foreground">
         柱子高低是题数，绿色部分是答对的。
-        {startsInside && (firstRecorded ? `从 ${formatDate(firstRecorded)}开始记，之前的练习不在图里。` : '从今天开始按天记录。')}
+        {startsInside && (firstRecorded ? `从 ${formatDate(firstRecorded)} 开始记，之前的练习不在图里。` : '从今天开始按天记录。')}
       </p>
-      <div className="flex h-28 items-end justify-between gap-1">
+      <div className="flex h-32 items-stretch justify-between gap-1">
         {days.map((day) => (
-          <div key={day.date} className="flex h-full flex-1 flex-col items-center justify-end gap-1" aria-label={`${day.date}：${day.answered} 题，答对 ${day.correct}`}>
-            <div className="text-[9px] text-muted-foreground">{day.answered > 0 ? day.answered : ''}</div>
-            <div className="relative w-full rounded-t bg-secondary" style={{ height: `${day.answered > 0 ? Math.max((day.answered / maxDay) * 100, 6) : 2}%` }}>
-              {day.answered > 0 && (
-                <div className="absolute bottom-0 left-0 right-0 rounded-t bg-primary/70" style={{ height: `${(day.correct / day.answered) * 100}%` }} />
-              )}
+          <div key={day.date} className="flex flex-1 flex-col items-center gap-1" aria-label={`${day.date}：${day.answered} 题，答对 ${day.correct}`}>
+            <div className="h-3.5 text-[9px] leading-none text-muted-foreground">{day.answered > 0 ? day.answered : ''}</div>
+            <div className="flex w-full flex-1 items-end">
+              <div className="relative w-full rounded-t bg-secondary" style={{ height: `${day.answered > 0 ? Math.max((day.answered / maxDay) * 100, 8) : 3}%` }}>
+                {day.answered > 0 && (
+                  <div className="absolute bottom-0 left-0 right-0 rounded-t bg-primary/70" style={{ height: `${(day.correct / day.answered) * 100}%` }} />
+                )}
+              </div>
             </div>
-            <div className={cn('text-[10px]', day.date === today ? 'font-bold text-primary' : 'text-muted-foreground')}>{dayLabel(day.date, today)}</div>
+            <div className={cn('text-[10px] leading-none', day.date === today ? 'font-bold text-primary' : 'text-muted-foreground')}>{dayLabel(day.date, today)}</div>
           </div>
         ))}
       </div>
@@ -130,7 +132,7 @@ function AbilityTrend({ ability, training, today }: { ability: AbilityKey; train
           近 {stats.recent.length} 题 {accuracy === null ? '—' : `${Math.round(accuracy * 100)}%`} · {TIER_NAMES[tierFor(stats)]}
         </span>
       </div>
-      <MiniBars days={days} />
+      <MiniBars days={days} today={today} />
       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{weekSentence(week)}</p>
       {isGraduated(ability, stats) && (
         <p className="mt-1 text-xs leading-relaxed text-primary">已毕业：挑战档最近 20 题答对九成以上，每日训练不再出这类题。</p>
@@ -139,16 +141,24 @@ function AbilityTrend({ ability, training, today }: { ability: AbilityKey; train
   );
 }
 
-function MiniBars({ days }: { days: TrendDay[] }) {
+function MiniBars({ days, today }: { days: TrendDay[]; today: string }) {
+  const active = days.filter((day) => day.answered > 0).length;
   return (
-    <div className="mt-2 flex h-8 items-end gap-1">
-      {days.map((day) => (
-        <div key={day.date} className="flex h-full flex-1 items-end justify-center">
-          {day.answered > 0
-            ? <div className="w-full rounded-sm bg-primary/70" style={{ height: `${Math.max((day.correct / day.answered) * 100, 8)}%` }} />
-            : <div className="h-1 w-1 rounded-full bg-border" />}
-        </div>
-      ))}
+    <div
+      role="img"
+      aria-label={`最近 14 天每日正确率（练过 ${active} 天，最右侧是今天）`}
+      className="mt-2 flex h-8 items-end gap-1"
+    >
+      {days.map((day) => {
+        const isToday = day.date === today;
+        return (
+          <div key={day.date} className="flex h-full flex-1 items-end justify-center">
+            {day.answered > 0
+              ? <div className={cn('w-full rounded-sm', isToday ? 'bg-primary' : 'bg-primary/70')} style={{ height: `${Math.max((day.correct / day.answered) * 100, 8)}%` }} />
+              : <div className={cn('h-1 w-1 rounded-full', isToday ? 'bg-primary/60' : 'bg-border')} />}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -219,18 +229,38 @@ function BackupCard({ initialNotice, onDataChanged }: { initialNotice: Notice; o
     }
   };
 
+  const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
+
   const chooseFile = async (file: File | undefined) => {
     if (input.current) input.current.value = '';
     if (!file) return;
-    const parsed = parseBackup(await file.text());
+    if (file.size > MAX_BACKUP_BYTES) {
+      setPending(null);
+      setNotice({ tone: 'error', text: '没有导入：这个文件太大，不是训练器的备份文件。本机的进度没有变。' });
+      return;
+    }
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      setPending(null);
+      setNotice({ tone: 'error', text: '没有导入：无法读取这个文件（如果存在云端，请先下载到本机再选）。本机的进度没有变。' });
+      return;
+    }
+    const parsed = parseBackup(text);
     setPending(parsed.ok ? { data: parsed.data, summary: parsed.summary } : null);
     setNotice(parsed.ok ? null : { tone: 'error', text: `没有导入：${parsed.reason}本机的进度没有变。` });
   };
 
   const confirmImport = () => {
     if (!pending) return;
-    importBackup(pending.data);
-    onDataChanged({ tone: 'ok', text: `已导入 ${formatTime(pending.summary.exportedAt)} 的备份。` });
+    try {
+      importBackup(pending.data);
+      onDataChanged({ tone: 'ok', text: `已导入 ${formatTime(pending.summary.exportedAt)} 的备份。` });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : '保存失败。';
+      setNotice({ tone: 'error', text: `没有导入：${reason}` });
+    }
   };
 
   const clearAll = () => {

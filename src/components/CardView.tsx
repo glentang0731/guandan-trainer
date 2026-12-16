@@ -59,7 +59,7 @@ export function CardView({ card, level, size = 'md', highlight, onClick, selecte
         </span>
       )}
       {handLabel && (
-        <span className="absolute -top-2 -left-1 bg-gray-600 text-[9px] font-bold px-1 py-0.5 rounded text-white z-10">
+        <span aria-hidden="true" className="absolute -top-2 -left-1 bg-gray-600 text-[9px] font-bold px-1 py-0.5 rounded text-white z-10">
           {handLabel}
         </span>
       )}

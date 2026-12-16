@@ -143,6 +143,7 @@ describe('备份：导出、导入、清空', () => {
       ['训练题目不对', edit((file) => { file.data.training.session.items[6].item = { type: 'quiz', kind: 'x', seed: 1 }; }), '今天的训练'],
       ['结果少了', edit((file) => { file.data.training.session.results.pop(); }), '今天的训练'],
       ['牌局坏了', edit((file) => { file.data.training.tables.free = 5; }), '没打完的牌局'],
+      ['牌局状态坏了', edit((file) => { file.data.training.tables.free = { seed: 77, state: 123 }; }), '没打完的牌局'],
       ['开关不是真假', edit((file) => { file.data.training.tableQuiz = 'yes'; }), '随堂提问开关'],
       ['口诀开关不是真假', edit((file) => { file.data.training.sayingTips = 1; }), '口诀提醒开关'],
       ['口诀提醒次数日期不对', edit((file) => { file.data.training.partnerTips = { date: '12/08', turns: [] }; }), '口诀提醒次数'],
@@ -155,6 +156,14 @@ describe('备份：导出、导入、清空', () => {
       if (!parsed.ok) expect(parsed.reason, name).toContain(reason);
       expect(values.get(DATA_KEY), name).toBe(raw);
     }
+
+    // 未来新版本新增短课或提高短课版本时，提示“更新版本”而非仅报“损坏”
+    const newerLesson = parseBackup(edit((file) => { file.data.training.lessonsDone.push('futureLesson'); }));
+    expect(newerLesson.ok).toBe(false);
+    if (!newerLesson.ok) expect(newerLesson.reason).toContain('更新版本');
+    const newerRev = parseBackup(edit((file) => { file.data.training.lessonRevisions = { teamGive: 99 }; }));
+    expect(newerRev.ok).toBe(false);
+    if (!newerRev.ok) expect(newerRev.reason).toContain('更新版本');
   });
 
   it('文件只传了一半（从任何位置截断）都会被拒绝', () => {

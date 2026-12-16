@@ -10,6 +10,7 @@ interface MemoryModeProps {
   /** 每日训练指定的题目；答完后显示“继续”并回调 onFinish。 */
   problemId?: string;
   onFinish?: (correct: boolean) => void;
+  embedded?: boolean;
 }
 
 function getNextProblem(levelKey: string, fixedId?: string) {
@@ -19,7 +20,7 @@ function getNextProblem(levelKey: string, fixedId?: string) {
   return (pid && getProblemById(memoryProblems, pid)) || memoryProblems[0];
 }
 
-export function MemoryMode({ levelKey, onBack, problemId, onFinish }: MemoryModeProps) {
+export function MemoryMode({ levelKey, onBack, problemId, onFinish, embedded = false }: MemoryModeProps) {
   const levelConfig = getLevelConfig(levelKey);
   const [problem, setProblem] = useState(() => getNextProblem(levelKey, problemId));
   const [selected, setSelected] = useState<number | null>(null);
@@ -54,11 +55,13 @@ export function MemoryMode({ levelKey, onBack, problemId, onFinish }: MemoryMode
   const levelStatus = progress.levels[levelKey];
 
   return (
-    <div className="-mx-4 min-h-[calc(100vh-2rem)] space-y-4 bg-[#0f2818] px-4 py-3 text-white">
+    <div className={embedded ? 'space-y-4 rounded-2xl bg-[#0f2818] p-3 text-white shadow-soft' : 'space-y-4 pb-2 text-white'}>
       <div className="flex items-center gap-3">
-        <button type="button" onClick={onBack} aria-label={onFinish ? '暂停，回到首页' : '返回训练中心'} className="min-h-11 min-w-11 p-2 rounded-lg bg-white/10 hover:bg-white/20 transition-colors shrink-0">
-          <ArrowLeft className="w-5 h-5" />
-        </button>
+        {!embedded && (
+          <button type="button" onClick={onBack} aria-label={onFinish ? '暂停，回到首页' : '返回训练中心'} className="min-h-11 min-w-11 p-2 rounded-lg bg-white/10 hover:bg-white/20 transition-colors shrink-0">
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+        )}
         <div className="min-w-0">
           <h2 className="text-lg font-bold text-white truncate">记牌特训 · 第{levelConfig?.stage}关</h2>
           <p className="text-xs text-gray-400">{levelConfig?.title}</p>
@@ -93,9 +96,10 @@ export function MemoryMode({ levelKey, onBack, problemId, onFinish }: MemoryMode
           return (
             <button
               key={idx}
+              type="button"
               disabled={phase === 'submitted'}
               onClick={() => phase === 'answering' && setSelected(idx)}
-              className={`w-full text-left p-4 rounded-xl border transition-all ${correctClass || wrongClass || selectedClass}`}
+              className={`min-h-11 w-full text-left p-4 rounded-xl border transition-all ${correctClass || wrongClass || selectedClass}`}
             >
               <div className="flex items-center gap-3">
                 <span className="w-6 h-6 rounded-full bg-white/10 flex items-center justify-center text-xs font-bold shrink-0">
@@ -112,9 +116,10 @@ export function MemoryMode({ levelKey, onBack, problemId, onFinish }: MemoryMode
 
       {phase === 'answering' ? (
         <button
+          type="button"
           onClick={submit}
           disabled={selected === null}
-          className="w-full py-3 rounded-xl bg-blue-500 text-white font-bold disabled:opacity-40"
+          className="min-h-11 w-full py-3 rounded-xl bg-blue-500 text-white font-bold disabled:opacity-40"
         >
           确认答案
         </button>
@@ -140,7 +145,7 @@ export function MemoryMode({ levelKey, onBack, problemId, onFinish }: MemoryMode
               继续今天的训练
             </button>
           ) : (
-            <button onClick={reset} className="w-full py-3 rounded-xl bg-white/10 text-white font-medium flex items-center justify-center gap-2">
+            <button type="button" onClick={reset} className="min-h-11 w-full py-3 rounded-xl bg-white/10 text-white font-medium flex items-center justify-center gap-2">
               <RotateCcw className="w-4 h-4" />
               再来一题
             </button>

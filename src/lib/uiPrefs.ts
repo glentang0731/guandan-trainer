@@ -20,7 +20,11 @@ function read(): UiPrefs {
 }
 
 function write(prefs: UiPrefs): void {
-  localStorage.setItem(KEY, JSON.stringify(prefs));
+  try {
+    localStorage.setItem(KEY, JSON.stringify(prefs));
+  } catch {
+    // 隐私模式或存储空间满时跳过写入，不中断页面
+  }
 }
 
 export function loadUiPrefs(): UiPrefs {

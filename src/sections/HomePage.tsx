@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight, CheckCircle2, Clock, Zap } from 'lucide-react';
-import { AppButton, AppCard, Chip, HeroCard } from '@/components/app';
+import { AppButton, AppCard, Chip, ConfirmDialog, HeroCard } from '@/components/app';
 import { LESSON_ORDER } from '@/data/lessons';
 import { QUIZ_KINDS, TIER_NAMES } from '@/domain/quiz';
 import type { QuizKind } from '@/domain/quiz';
@@ -28,11 +28,29 @@ function formatDate(now = new Date()): string {
 }
 
 export function HomePage({ onOpenTraining }: HomePageProps) {
-  const [stats] = useState(loadStats);
-  const [training] = useState(loadTraining);
+  const [now, setNow] = useState(() => new Date());
+  const [stats, setStats] = useState(loadStats);
+  const [training, setTraining] = useState(loadTraining);
+  const [abandonOpen, setAbandonOpen] = useState(false);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      setNow(new Date());
+      setStats(loadStats());
+      setTraining(loadTraining());
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
+
   const session = training.session;
   const active = isSessionActive(session);
-  const doneToday = !!session && !active && session.date === getLocalDateKey(new Date());
+  const doneToday = !!session && !active && session.date === getLocalDateKey(now);
 
   const start = (short: boolean) => {
     startNewSession(short);
@@ -47,8 +65,8 @@ export function HomePage({ onOpenTraining }: HomePageProps) {
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-sm text-muted-foreground">{formatDate()}</p>
-          <h2 className="text-display text-foreground">{greeting()}，Glen</h2>
+          <p className="text-sm text-muted-foreground">{formatDate(now)}</p>
+          <h2 className="text-display text-foreground">{greeting(now)}，Glen</h2>
         </div>
         {stats.streakDays > 0 && <Chip tone="warn">连续 {stats.streakDays} 天</Chip>}
       </div>
@@ -78,12 +96,26 @@ export function HomePage({ onOpenTraining }: HomePageProps) {
           variant="ghost"
           block
           className="mt-1 text-white/85 active:bg-white/10"
-          onClick={() => start(true)}
+          onClick={() => (active ? setAbandonOpen(true) : start(true))}
         >
           <Clock className="h-4 w-4" />
-          {active ? '放弃这节，改练 10 分钟' : '只练 10 分钟'}
+          {active ? (session?.short ? '放弃这节，重新开 10 分钟' : '放弃这节，改练 10 分钟') : '只练 10 分钟'}
         </AppButton>
       </HeroCard>
+
+      <ConfirmDialog
+        open={abandonOpen}
+        title={session?.short ? '放弃当前 10 分钟训练？' : '放弃这节，改练 10 分钟？'}
+        confirmLabel="确定重新开始"
+        danger
+        onCancel={() => setAbandonOpen(false)}
+        onConfirm={() => {
+          setAbandonOpen(false);
+          start(true);
+        }}
+      >
+        {session ? `当前已完成 ${session.index}/${session.items.length} 项，放弃后这节未完成的进度（含没打完的牌局）会被清空，已经答过的题和学完的短课会保留。` : ''}
+      </ConfirmDialog>
 
       <div className="grid grid-cols-3 gap-2">
         <Stat value={stats.streakDays} label="连续天数" />

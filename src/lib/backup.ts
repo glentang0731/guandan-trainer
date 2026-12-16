@@ -29,17 +29,25 @@ export function exportBackup(now: number): { fileName: string; text: string } {
 }
 
 class Broken extends Error {}
+class NewerVersion extends Error {}
 
 type Obj = Record<string, unknown>;
 const isObj = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isNum = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const isCount = (value: unknown): value is number => isNum(value) && Number.isInteger(value) && value >= 0;
 const isDate = (value: unknown): boolean => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const isIdent = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z][a-zA-Z0-9_-]{0,40}$/.test(value);
 const oneOf = <T>(list: readonly T[], value: unknown): boolean => list.includes(value as T);
 const isRevision = (value: unknown, id: LessonId): boolean => isCount(value) && value >= 1 && value <= lessonRevision(id);
 
 function need(ok: boolean, where: string): void {
   if (!ok) throw new Broken(where);
+}
+
+function needKnown(known: boolean, raw: unknown, where: string): void {
+  if (known) return;
+  if (isIdent(raw)) throw new NewerVersion(where);
+  throw new Broken(where);
 }
 
 /** 字段没有时放过（旧版本备份可能没有），有就必须对。 */
@@ -75,26 +83,60 @@ function checkSession(session: unknown): boolean {
 
 function checkTraining(training: Obj): void {
   const abilityKeys = Object.keys(ABILITY_NAMES);
-  optional(training, 'lessonsDone', (value) => Array.isArray(value) && value.every((id) => oneOf(LESSON_ORDER, id)), '已学短课');
-  optional(training, 'lessonRevisions', (value) => isObj(value)
-    && Object.entries(value).every(([id, revision]) => oneOf(LESSON_ORDER, id) && isRevision(revision, id as LessonId)), '短课版本');
-  optional(training, 'abilities', (value) => isObj(value) && Object.entries(value).every(([key, line]) => oneOf(abilityKeys, key)
-    && isObj(line) && isCount(line.attempts) && isCount(line.correct) && isNum(line.totalMs)
-    && Array.isArray(line.recent) && line.recent.every((bit: unknown) => bit === 0 || bit === 1)), '各项能力');
-  optional(training, 'reviewQueue', (value) => Array.isArray(value) && value.every((ref) => isObj(ref) && oneOf(QUIZ_KINDS, ref.kind) && isCount(ref.seed)
-    && (ref.tier === undefined || oneOf(QUIZ_TIERS, ref.tier)) && (ref.due === undefined || isDate(ref.due)) && (ref.step === undefined || ref.step === 1 || ref.step === 2)), '错题复习');
+  optional(training, 'lessonsDone', (value) => {
+    if (!Array.isArray(value)) return false;
+    for (const id of value) needKnown(oneOf(LESSON_ORDER, id), id, '已学短课');
+    return true;
+  }, '已学短课');
+  optional(training, 'lessonRevisions', (value) => {
+    if (!isObj(value)) return false;
+    for (const [id, revision] of Object.entries(value)) {
+      needKnown(oneOf(LESSON_ORDER, id), id, '短课版本');
+      if (isCount(revision) && revision > lessonRevision(id as LessonId)) throw new NewerVersion('短课版本');
+      if (!isRevision(revision, id as LessonId)) return false;
+    }
+    return true;
+  }, '短课版本');
+  optional(training, 'abilities', (value) => {
+    if (!isObj(value)) return false;
+    for (const [key, line] of Object.entries(value)) {
+      needKnown(oneOf(abilityKeys, key), key, '各项能力');
+      if (!isObj(line) || !isCount(line.attempts) || !isCount(line.correct) || !isNum(line.totalMs)
+        || !Array.isArray(line.recent) || !line.recent.every((bit: unknown) => bit === 0 || bit === 1)) return false;
+    }
+    return true;
+  }, '各项能力');
+  optional(training, 'reviewQueue', (value) => {
+    if (!Array.isArray(value)) return false;
+    for (const ref of value) {
+      if (!isObj(ref)) return false;
+      needKnown(oneOf(QUIZ_KINDS, ref.kind), ref.kind, '错题复习');
+      if (!isCount(ref.seed) || (ref.tier !== undefined && !oneOf(QUIZ_TIERS, ref.tier))
+        || (ref.due !== undefined && !isDate(ref.due)) || (ref.step !== undefined && ref.step !== 1 && ref.step !== 2)) return false;
+    }
+    return true;
+  }, '错题复习');
   optional(training, 'recentSignatures', (value) => Array.isArray(value) && value.every((item) => typeof item === 'string'), '出题记录');
   optional(training, 'sessionCount', isCount, '训练节数');
   optional(training, 'session', checkSession, '今天的训练');
-  optional(training, 'tables', (value) => isObj(value) && Object.values(value).every((table) => isObj(table) && isCount(table.seed)), '没打完的牌局');
+  optional(training, 'tables', (value) => isObj(value) && Object.values(value).every((table) => isObj(table) && isCount(table.seed) && (table.state === null || isObj(table.state))), '没打完的牌局');
   optional(training, 'tableStats', (value) => isObj(value) && isCount(value.games) && isCount(value.wins), '牌桌战绩');
   optional(training, 'match', (value) => value === null || isObj(value), '整局');
   optional(training, 'tableQuiz', (value) => typeof value === 'boolean', '随堂提问开关');
   optional(training, 'sayingTips', (value) => typeof value === 'boolean', '口诀提醒开关');
   optional(training, 'partnerTips', (value) => isObj(value) && (value.date === '' || isDate(value.date))
     && Array.isArray(value.turns) && value.turns.every((turn: unknown) => typeof turn === 'string'), '口诀提醒次数');
-  optional(training, 'daily', (value) => isObj(value) && Object.entries(value).every(([date, day]) => isDate(date) && isObj(day)
-    && Object.entries(day).every(([key, line]) => oneOf(abilityKeys, key) && isObj(line) && isCount(line.answered) && isCount(line.correct) && isNum(line.totalMs))), '每天的记录');
+  optional(training, 'daily', (value) => {
+    if (!isObj(value)) return false;
+    for (const [date, day] of Object.entries(value)) {
+      if (!isDate(date) || !isObj(day)) return false;
+      for (const [key, line] of Object.entries(day)) {
+        needKnown(oneOf(abilityKeys, key), key, '每天的记录');
+        if (!isObj(line) || !isCount(line.answered) || !isCount(line.correct) || !isNum(line.totalMs)) return false;
+      }
+    }
+    return true;
+  }, '每天的记录');
 }
 
 function checkData(data: unknown): StoredData {
@@ -140,6 +182,7 @@ export function parseBackup(text: string): ParsedBackup {
       summary: { exportedAt: file.exportedAt, answered: data.stats.totalAttempts ?? 0, lessons, streakDays: data.stats.streakDays ?? 0, lastActiveDate: data.stats.lastActiveDate ?? '' },
     };
   } catch (error) {
+    if (error instanceof NewerVersion) return { ok: false, reason: `这份备份可能来自更新版本的训练器，或数据不对（${error.message}）。请先刷新页面更新到最新版再导入。` };
     if (error instanceof Broken) return { ok: false, reason: `备份里的数据有损坏（${error.message}），没有导入。` };
     throw error;
   }

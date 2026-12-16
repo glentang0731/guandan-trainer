@@ -11,7 +11,7 @@ import {
   summarizeSession,
   supplementFrom,
 } from '@/lib/dailyTraining';
-import { loadTraining, recordQuizAnswer, saveTraining } from '@/lib/storage';
+import { applyQuizAnswer, loadStats, loadTraining, updateStoredData } from '@/lib/storage';
 import type { PlannedItem, SessionState, TrainingData } from '@/types/training';
 import { ArrangeMode } from './ArrangeMode';
 import { LessonView } from './LessonView';
@@ -73,18 +73,18 @@ function ItemContent({ planned, lessonRevisions, saveKey, onResult, onPause }: {
     case 'lesson':
       return <LessonView lessonId={item.lessonId} fromRevision={supplementFrom({ lessonRevisions }, item.lessonId, item.fromRevision)} onDone={() => onResult(null, Date.now() - startedAt)} />;
     case 'arrange':
-      return <ArrangeMode levelKey={levelKeyForProblem(item.problemId)} problemId={item.problemId} onBack={onPause}
+      return <ArrangeMode levelKey={levelKeyForProblem(item.problemId)} problemId={item.problemId} embedded onBack={onPause}
         onFinish={(correct) => onResult(correct, Date.now() - startedAt)} />;
     case 'randomArrange':
-      return <RandomArrange deal={deal!} onBack={onPause} finishLabel="继续今天的训练"
+      return <RandomArrange deal={deal!} embedded onBack={onPause} finishLabel="继续今天的训练"
         onFinish={(passed, ms) => onResult(passed, ms)} />;
     case 'memory':
-      return <MemoryMode levelKey={levelKeyForProblem(item.problemId)} problemId={item.problemId} onBack={onPause}
+      return <MemoryMode levelKey={levelKeyForProblem(item.problemId)} problemId={item.problemId} embedded onBack={onPause}
         onFinish={(correct) => onResult(correct, Date.now() - startedAt)} />;
     case 'replay':
       return <ReplayQuiz replay={replay!} onDone={(answer) => onResult(answer.correct, answer.ms)} />;
     case 'table':
-      return <CoachTable seed={item.seed} saveKey={saveKey} onPause={onPause} finishLabel="继续今天的训练"
+      return <CoachTable seed={item.seed} saveKey={saveKey} embedded onPause={onPause} finishLabel="继续今天的训练"
         onFinish={(won, ms) => onResult(won, ms)} />;
     case 'quiz':
       if (quiz?.mode === 'find') return <FindQuizView quiz={quiz} review={item.review} onDone={(answer) => onResult(answer.correct, answer.ms)} />;
@@ -140,8 +140,8 @@ export function DailyTraining({ onExit }: { onExit: () => void }) {
   const planned = session.items[session.index];
   const onResult = (correct: boolean | null, ms: number) => {
     const next = recordItemResult(loadTraining(), { correct, ms }, Date.now());
-    saveTraining(next);
-    if (['quiz', 'randomArrange', 'replay'].includes(planned.item.type) && correct !== null) recordQuizAnswer(correct);
+    const countQuiz = ['quiz', 'randomArrange', 'replay'].includes(planned.item.type) && correct !== null;
+    updateStoredData(countQuiz ? { training: next, stats: applyQuizAnswer(loadStats(), correct) } : { training: next });
     setData(next);
     setItemStartedAt(Date.now());
     window.scrollTo({ top: 0 });

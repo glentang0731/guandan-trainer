@@ -5,7 +5,7 @@ import { TEAMPLAY_CATEGORY_LESSON, TEAMPLAY_CATEGORY_SINCE } from '@/domain/team
 import { teamplayCategoryOf } from '@/domain/teamplayQuiz';
 import { getLesson, LESSON_ORDER, lessonRevision } from '@/data/lessons';
 import type { LessonId } from '@/data/lessons';
-import { getLocalDateKey, LEVEL_CONFIGS, loadProgress, loadTraining, recordQuizAnswer, saveTraining } from '@/lib/storage';
+import { applyQuizAnswer, getLocalDateKey, LEVEL_CONFIGS, loadProgress, loadStats, loadTraining, saveTraining, updateStoredData } from '@/lib/storage';
 import { TABLE_STATUS } from '@/data/questionBankStatus';
 import type { ProblemType, UserProgress } from '@/types/guandan';
 import type {
@@ -61,6 +61,7 @@ export const SESSION_SIZES = {
 /** 牌桌没开放时，实战段改做这么多道“找出能压的牌”。 */
 const FIND_WITHOUT_TABLE = 6;
 const FIRST_SESSION_LESSONS = 5;
+const FIRST_SHORT_SESSION_LESSONS = 4;
 const LATER_SESSION_LESSONS = 1;
 const REVIEW_LIMIT = 5;
 const REVIEW_QUEUE_LIMIT = 30;
@@ -72,9 +73,10 @@ const MAX_COUNTED_MS = 120_000;
 /** 一副教练牌正常要打好几分钟，计时上限单独放宽。 */
 const MAX_COUNTED_TABLE_MS = 30 * 60_000;
 
-/** 计入练习时长的毫秒数：防止离开没关页面时把时间算得过长。 */
+/** 计入练习时长的毫秒数：防止负耗时或离开没关页面时把时间算得过长。 */
 export function countedMs(item: SessionItem | undefined, ms: number): number {
-  return Math.min(ms, item?.type === 'table' ? MAX_COUNTED_TABLE_MS : MAX_COUNTED_MS);
+  const safe = Number.isFinite(ms) ? Math.max(0, ms) : 0;
+  return Math.min(safe, item?.type === 'table' ? MAX_COUNTED_TABLE_MS : MAX_COUNTED_MS);
 }
 /** 理牌日的理牌手数（10 分钟短节只理 1 手）：入门固定题没通过完时先出 1 道固定题，其余是随机牌。 */
 const ARRANGE_PER_SESSION = 2;
@@ -164,7 +166,9 @@ export interface PlanOptions {
 export function planSession(data: TrainingData, options: PlanOptions): TrainingData {
   const rng = createRng(options.seedBase);
   const sizes = options.short ? SESSION_SIZES.short : SESSION_SIZES.full;
-  const lessonSlots = data.sessionCount === 0 ? FIRST_SESSION_LESSONS : LATER_SESSION_LESSONS;
+  const lessonSlots = data.sessionCount === 0
+    ? (options.short ? FIRST_SHORT_SESSION_LESSONS : FIRST_SESSION_LESSONS)
+    : LATER_SESSION_LESSONS;
   const allUpdates = lessonUpdates(data);
   const allNew = LESSON_ORDER.filter((id) => !data.lessonsDone.includes(id));
   let updates: typeof allUpdates;
@@ -248,9 +252,12 @@ export function planSession(data: TrainingData, options: PlanOptions): TrainingD
     results: [],
     startedAt: options.now,
   };
+  const tables = Object.fromEntries(Object.entries(data.tables).filter(([key]) => key === 'free'));
+  const reviewQueue = data.reviewQueue.filter((ref) => !isGraduated(ref.kind, data.abilities[ref.kind]));
   return {
     ...data,
-    sessionCount: data.sessionCount + 1,
+    tables,
+    reviewQueue,
     session,
     recentSignatures: [...data.recentSignatures, ...newSignatures].slice(-RECENT_LIMIT),
   };
@@ -269,10 +276,11 @@ export function isSessionActive(session: SessionState | null): boolean {
 
 function updateAbility(stats: AbilityStats | undefined, correct: boolean, ms: number): AbilityStats {
   const base = stats ?? { attempts: 0, correct: 0, totalMs: 0, recent: [] };
+  const safe = Number.isFinite(ms) ? Math.max(0, ms) : 0;
   return {
     attempts: base.attempts + 1,
     correct: base.correct + (correct ? 1 : 0),
-    totalMs: base.totalMs + Math.min(ms, MAX_COUNTED_MS),
+    totalMs: base.totalMs + Math.min(safe, MAX_COUNTED_MS),
     recent: [...base.recent, correct ? 1 : 0].slice(-20),
   };
 }
@@ -308,26 +316,33 @@ export function supplementFrom(data: Pick<TrainingData, 'lessonRevisions'>, less
 export function addDailyResult(daily: Record<string, DayStats>, date: string, ability: AbilityKey, correct: boolean, ms: number): Record<string, DayStats> {
   const day = daily[date] ?? {};
   const base = day[ability] ?? { answered: 0, correct: 0, totalMs: 0 };
+  const safe = Number.isFinite(ms) ? Math.max(0, ms) : 0;
   const next = {
     ...daily,
-    [date]: { ...day, [ability]: { answered: base.answered + 1, correct: base.correct + (correct ? 1 : 0), totalMs: base.totalMs + Math.min(ms, MAX_COUNTED_MS) } },
+    [date]: { ...day, [ability]: { answered: base.answered + 1, correct: base.correct + (correct ? 1 : 0), totalMs: base.totalMs + Math.min(safe, MAX_COUNTED_MS) } },
   };
   const kept = Object.keys(next).sort().slice(-DAILY_DAYS_KEPT);
   return Object.fromEntries(kept.map((key) => [key, next[key]]));
 }
 
 function addResult(data: TrainingData, ability: AbilityKey, correct: boolean, ms: number, now: number): TrainingData {
+  const updatedAbility = updateAbility(data.abilities[ability], correct, ms);
+  const reviewQueue = isGraduated(ability, updatedAbility)
+    ? data.reviewQueue.filter((ref) => ref.kind !== ability)
+    : data.reviewQueue;
   return {
     ...data,
-    abilities: { ...data.abilities, [ability]: updateAbility(data.abilities[ability], correct, ms) },
+    abilities: { ...data.abilities, [ability]: updatedAbility },
+    reviewQueue,
     daily: addDailyResult(data.daily, getLocalDateKey(new Date(now)), ability, correct, ms),
   };
 }
 
 /** 不在每日训练里、单独练的一题：同样计入能力统计和连续天数。 */
 export function recordPracticeResult(ability: AbilityKey, correct: boolean, ms: number): void {
-  saveTraining(addResult(loadTraining(), ability, correct, ms, Date.now()));
-  recordQuizAnswer(correct);
+  const training = addResult(loadTraining(), ability, correct, ms, Date.now());
+  const stats = applyQuizAnswer(loadStats(), correct);
+  updateStoredData({ training, stats });
 }
 
 /** 本地日期往后推几天。 */
@@ -370,13 +385,17 @@ export function recordItemResult(data: TrainingData, result: ItemResult, now: nu
   if (!session || session.index >= session.items.length) return data;
   const { item } = session.items[session.index];
   const index = session.index + 1;
+  const finished = index >= session.items.length;
+  const today = getLocalDateKey(new Date(now));
   const next: TrainingData = {
     ...data,
+    sessionCount: finished ? data.sessionCount + 1 : data.sessionCount,
     session: {
       ...session,
+      date: finished ? today : session.date,
       index,
       results: [...session.results, result],
-      finishedAt: index >= session.items.length ? now : undefined,
+      finishedAt: finished ? now : undefined,
     },
   };
   if (item.type === 'lesson') return withLessonDone(next, item.lessonId);
@@ -385,7 +404,10 @@ export function recordItemResult(data: TrainingData, result: ItemResult, now: nu
   const answered = addResult(next, abilityOf(item)!, correct, result.ms, now);
   if (item.type !== 'quiz') return answered;
   const ref: QuizRef = { kind: item.kind, seed: item.seed, tier: item.tier };
-  return { ...answered, reviewQueue: updateReviewQueue(answered.reviewQueue, ref, correct, getLocalDateKey(new Date(now))) };
+  const reviewQueue = isGraduated(item.kind, answered.abilities[item.kind])
+    ? answered.reviewQueue.filter((entry) => entry.kind !== item.kind)
+    : updateReviewQueue(answered.reviewQueue, ref, correct, today);
+  return { ...answered, reviewQueue };
 }
 
 export interface SegmentProgress {
@@ -450,10 +472,16 @@ export function summarizeSession(session: SessionState, data: Pick<TrainingData,
   const lines = [...byAbility.values()];
   const candidates = lines.filter((line) => line.answered >= 2 && line.correct / line.answered < 0.9);
   const weakest = candidates.sort((a, b) => a.correct / a.answered - b.correct / b.answered)[0] ?? null;
+  const hasQuizWrong = session.results.some((result, index) => session.items[index]?.item.type === 'quiz' && result.correct === false);
   const nextUpdate = lessonUpdates(data)[0]?.lessonId;
   const nextLesson = LESSON_ORDER.find((id) => !data.lessonsDone.includes(id));
+  const weakestPart = !weakest
+    ? (hasQuizWrong ? '今天整体答得挺稳；答错的判断题明天会再出，答对后隔 3 天再考一次。' : '今天答得都挺稳，明天继续保持。')
+    : (weakest.key === 'arrange' || weakest.key === 'memory')
+      ? `「${weakest.name}」这次弱一点，可以随时去「训练」页多练几手（每日训练里理牌和记牌隔天轮换）。${hasQuizWrong ? '今天答错的判断题明天会再出，答对后隔 3 天再考一次。' : ''}`
+      : `明天热身会多练「${weakest.name}」${hasQuizWrong ? '，今天答错的判断题明天会再出，答对后隔 3 天再考一次。' : '。'}`;
   const tomorrow = [
-    weakest ? `明天先多练「${weakest.name}」，今天答错的题明天会再出，答对后隔 3 天再考一次。` : '今天答得都挺稳，明天继续保持。',
+    weakestPart,
     nextUpdate ? `下一节先补「${getLesson(nextUpdate).title}」新加的内容。` : nextLesson ? `下一节新课：${getLesson(nextLesson).title}。` : '',
   ].join('');
   return {

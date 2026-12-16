@@ -89,8 +89,13 @@ export default function App() {
     }
   };
 
+  const isFeltSubPage = subPage !== null && ['arrange', 'randomArrange', 'memory', 'simulation', 'match'].includes(subPage.type);
+
   return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col bg-background text-foreground shadow-soft">
+    <div className={cn(
+      'mx-auto flex min-h-screen max-w-md flex-col shadow-soft',
+      isFeltSubPage ? 'bg-[#0f2818] text-white' : 'bg-background text-foreground',
+    )}>
       {!subPage && tab !== 'home' && (
         <header
           className="sticky top-0 z-20 border-b border-border/70 bg-background/95 px-4 pb-3 backdrop-blur"

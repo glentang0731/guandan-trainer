@@ -57,7 +57,24 @@ function readData(): Partial<StoredData> {
   }
 }
 
-function writeData(patch: StoredPatch): void {
+function safeSetItem(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function safeRemoveItem(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // 隐私模式或存储受限时忽略清理错误
+  }
+}
+
+function writeData(patch: StoredPatch): boolean {
   const current = readData();
   const next: StoredData = {
     schemaVersion: SCHEMA_VERSION,
@@ -67,7 +84,12 @@ function writeData(patch: StoredPatch): void {
     drafts: patch.drafts ?? current.drafts ?? {},
     training: patch.training ?? current.training ?? defaultTrainingData(),
   };
-  localStorage.setItem(DATA_KEY, JSON.stringify(next));
+  return safeSetItem(DATA_KEY, JSON.stringify(next));
+}
+
+/** 一次读取并合并写入多个字段，避免连续两次全量 JSON 序列化。 */
+export function updateStoredData(patch: StoredPatch): boolean {
+  return writeData(patch);
 }
 
 /** 本机的完整数据（导出备份用）；没有数据时给空白的一份。 */
@@ -83,9 +105,11 @@ export function readStoredData(): StoredData {
   };
 }
 
-/** 用一份已校验过的数据整份替换本机数据（导入备份用）。 */
+/** 用一份已校验过的数据整份替换本机数据（导入备份用）。存储空间不足或被禁时抛错。 */
 export function replaceStoredData(data: StoredData): void {
-  localStorage.setItem(DATA_KEY, JSON.stringify(data));
+  if (!safeSetItem(DATA_KEY, JSON.stringify(data))) {
+    throw new Error('手机存储空间不足或浏览器禁止写入本地数据，未能导入。');
+  }
 }
 
 export function loadTraining(): TrainingData {
@@ -97,8 +121,8 @@ export function saveTraining(training: TrainingData): void {
 }
 
 export function clearTrainingData(): void {
-  localStorage.removeItem(DATA_KEY);
-  for (const key of LEGACY_KEYS) localStorage.removeItem(key);
+  safeRemoveItem(DATA_KEY);
+  for (const key of LEGACY_KEYS) safeRemoveItem(key);
 }
 
 export function getDefaultStats(): UserStats {
@@ -176,12 +200,18 @@ export function recordAttempt(record: AttemptRecord) {
 }
 
 /** 快速判断题只计入总数和连续天数，不写入理牌/记牌的答题历史。 */
+export function applyQuizAnswer(stats: UserStats, correct: boolean): UserStats {
+  const next: UserStats = {
+    ...stats,
+    totalAttempts: stats.totalAttempts + 1,
+    correctAttempts: stats.correctAttempts + (correct ? 1 : 0),
+  };
+  markActiveToday(next);
+  return next;
+}
+
 export function recordQuizAnswer(correct: boolean) {
-  const stats = loadStats();
-  stats.totalAttempts += 1;
-  if (correct) stats.correctAttempts += 1;
-  markActiveToday(stats);
-  saveStats(stats);
+  saveStats(applyQuizAnswer(loadStats(), correct));
 }
 
 function markActiveToday(stats: UserStats): void {
@@ -251,7 +281,7 @@ export function updateProblemProgress(
     let mastered = 0;
     for (const pid of levelConfig.problemIds) {
       const p = progress.problemMap[pid];
-      if (p?.status === 'passed') passed++;
+      if (p?.status === 'passed' || p?.status === 'mastered') passed++;
       if (p?.status === 'mastered') mastered++;
     }
     progress.levels[levelKey].passedCount = passed;
@@ -259,7 +289,7 @@ export function updateProblemProgress(
 
     if (mastered >= levelConfig.problemIds.length) {
       progress.levels[levelKey].status = 'mastered';
-    } else if (passed + mastered >= levelConfig.problemIds.length) {
+    } else if (passed >= levelConfig.problemIds.length) {
       progress.levels[levelKey].status = 'passed';
     } else if (progress.levels[levelKey].status !== 'passed') {
       progress.levels[levelKey].status = 'available';
@@ -289,6 +319,29 @@ export function updateProblemProgress(
 
 export function getLevelConfig(levelKey: string) {
   return getAllLevelConfigs().find(l => l.id === levelKey || `${l.type}-stage-${l.stage}` === levelKey);
+}
+
+/** 计算某一关的通过数（含已掌握）与掌握数；兼容旧存档里 passedCount 未含 mastered 的情况。 */
+export function getLevelCounts(levelKey: string, progress: UserProgress): { passed: number; mastered: number; total: number } {
+  const cfg = getLevelConfig(levelKey);
+  const total = cfg?.problemIds.length ?? 0;
+  if (cfg) {
+    let hasMapEntry = false;
+    let passed = 0;
+    let mastered = 0;
+    for (const pid of cfg.problemIds) {
+      const p = progress.problemMap[pid];
+      if (!p) continue;
+      hasMapEntry = true;
+      if (p.status === 'passed' || p.status === 'mastered') passed += 1;
+      if (p.status === 'mastered') mastered += 1;
+    }
+    if (hasMapEntry) return { passed, mastered, total };
+  }
+  const lv = progress.levels[levelKey];
+  const mastered = lv?.masteredCount ?? 0;
+  const passed = Math.min(total || Number.MAX_SAFE_INTEGER, Math.max(lv?.passedCount ?? 0, mastered));
+  return { passed, mastered, total };
 }
 
 export function getAllLevelConfigs() {

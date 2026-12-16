@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Layers, Brain, ArrowRight, Lock, CheckCircle2, Star, Gamepad2, ListChecks, ChevronDown, ChevronUp, MessageSquareQuote, Handshake } from 'lucide-react';
 import { AppButton, AppCard } from '@/components/app';
-import { getAllLevelConfigs, loadProgress, loadTraining } from '@/lib/storage';
+import { getAllLevelConfigs, getLevelCounts, loadProgress, loadTraining } from '@/lib/storage';
 import { KIND_PREREQUISITES, lessonUpdates, tierFor } from '@/lib/dailyTraining';
 import type { MatchQuizKind } from './MatchQuizPractice';
 import { ARRANGE_WILDS } from '@/domain/arrangeDeal';
@@ -34,7 +34,7 @@ export function TrainingPage({
   const progress = loadProgress();
   const training = loadTraining();
   const recommended = tierFor(training.abilities.arrange);
-  const hasSavedTable = !!training.tables.free;
+  const hasSavedTable = !!training.tables.free?.state;
   const tableStats = training.tableStats;
   const match = peekActiveMatch(training.match);
   const levels = getAllLevelConfigs().filter((level) => level.type === levelTab);
@@ -197,9 +197,7 @@ export function TrainingPage({
               {levels.map((level) => {
                 const key = level.id;
                 const status = progress.levels[key]?.status || 'locked';
-                const passed = progress.levels[key]?.passedCount || 0;
-                const mastered = progress.levels[key]?.masteredCount || 0;
-                const total = level.problemIds.length;
+                const { passed, mastered, total } = getLevelCounts(key, progress);
                 const isLocked = status === 'locked';
                 const isMastered = status === 'mastered';
                 return (
