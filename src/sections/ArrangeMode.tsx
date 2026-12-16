@@ -1,13 +1,16 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Lightbulb, RotateCcw, Undo2, XCircle } from 'lucide-react';
-import { CardTable } from '@/components/CardTable';
 import { ArrangeRoundContext } from '@/components/ArrangeRoundContext';
 import { CardView } from '@/components/CardView';
+import { GroupedHandView } from '@/components/GroupedHandView';
 import { arrangeProblems, getAvailableProblemIds, getProblemById } from '@/lib/pokerData';
 import { recordAttempt, updateProblemProgress, loadProgress, getLevelConfig, getLevelCounts } from '@/lib/storage';
-import { sortByPower } from '@/lib/cardSort';
+import { orderForPattern, sortByPower } from '@/lib/cardSort';
+import type { HandSortMode } from '@/lib/handLayout';
 import { pickNextProblemId } from '@/lib/problemRotation';
-import { classifyHand, getPreferredPattern, PATTERN_GUIDE, patternLabel } from '@/domain/guandanRules';
+import { loadUiPrefs, setHandSortMode } from '@/lib/uiPrefs';
+import { classifyHand, getPreferredPattern, isWildCard, PATTERN_GUIDE, patternLabel } from '@/domain/guandanRules';
+import { describePattern } from '@/domain/quiz';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { HandPattern } from '@/domain/guandanRules';
 import type { Card, WildAssignment } from '@/types/guandan';
@@ -54,25 +57,36 @@ function getInitialProblem(levelKey: string, fixedId?: string) {
 
 export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = false }: ArrangeModeProps) {
   const [problem, setProblem] = useState(() => getInitialProblem(levelKey, problemId));
-  const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [candidateChoice, setCandidateChoice] = useState<{ selectionKey: string; patternKey: string } | null>(null);
   const [userHands, setUserHands] = useState<UserHand[]>([]);
   const [phase, setPhase] = useState<'arranging' | 'submitted'>('arranging');
   const [feedback, setFeedback] = useState('');
   const [isCorrect, setIsCorrect] = useState(false);
+  /** 成绩与过关只认第一次提交，返回修改再交仅作练习、不重复记统计。 */
+  const [firstOutcome, setFirstOutcome] = useState<{ correct: boolean } | null>(null);
+  const [isRevisedSubmission, setIsRevisedSubmission] = useState(false);
   const [showReference, setShowReference] = useState(false);
   const [progress, setProgress] = useState(loadProgress);
   const [startTime, setStartTime] = useState(() => Date.now());
+  const [sortMode, setSortMode] = useState<HandSortMode>(() => loadUiPrefs().handSortMode);
+
+  const handleSortChange = (mode: HandSortMode) => {
+    setSortMode(mode);
+    setHandSortMode(mode);
+  };
 
   const reset = useCallback(() => {
     const newProblem = getInitialProblem(levelKey);
     setProblem(newProblem);
-    setSelectedIndices([]);
+    setSelectedIds([]);
     setCandidateChoice(null);
     setUserHands([]);
     setPhase('arranging');
     setFeedback('');
     setIsCorrect(false);
+    setFirstOutcome(null);
+    setIsRevisedSubmission(false);
     setShowReference(false);
     setProgress(loadProgress());
     setStartTime(Date.now());
@@ -80,12 +94,11 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
 
   const usedIds = useMemo(() => new Set(userHands.flatMap((hand) => hand.cards.map((card) => card.id ?? ''))),
     [userHands]);
-  const usedIndices = useMemo(() => problem.cards.flatMap((card, index) => card.id && usedIds.has(card.id) ? [index] : []),
-    [problem.cards, usedIds]);
+  const remainingCards = useMemo(() => problem.cards.filter((card) => !usedIds.has(card.id ?? '')), [problem.cards, usedIds]);
   const assignedCount = usedIds.size;
-  const allAssigned = assignedCount === problem.cards.length && selectedIndices.length === 0;
-  const selectionKey = selectedIndices.map((index) => problem.cards[index]?.id ?? String(index)).sort().join('|');
-  const selectedCards = useMemo(() => selectedIndices.map((index) => problem.cards[index]).filter((card): card is Card => Boolean(card)), [selectedIndices, problem.cards]);
+  const allAssigned = assignedCount === problem.cards.length && selectedIds.length === 0;
+  const selectionKey = [...selectedIds].sort().join('|');
+  const selectedCards = useMemo(() => remainingCards.filter((card) => selectedIds.includes(card.id ?? '')), [remainingCards, selectedIds]);
   const selectionResult = useMemo(() => classifyHand(selectedCards, problem.level), [selectedCards, problem.level]);
   const candidatePatterns = useMemo(() => {
     const unique = new Map<string, HandPattern>();
@@ -96,27 +109,30 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
   const preferredPattern = getPreferredPattern(candidatePatterns);
   const activePattern = candidatePatterns.find((pattern) => patternKey(pattern) === storedCandidateKey) ?? preferredPattern;
   const cardById = useMemo(() => new Map(problem.cards.map((card) => [card.id ?? '', card])), [problem.cards]);
+  const lastSelected = selectedCards.find((card) => card.id === selectedIds.at(-1));
+  const sameRank = lastSelected && lastSelected.suit !== null && !isWildCard(lastSelected, problem.level)
+    ? remainingCards.filter((card) => card.rank === lastSelected.rank && !isWildCard(card, problem.level) && !selectedIds.includes(card.id ?? ''))
+    : [];
 
-  const handLabels = useMemo(() => {
-    const map: Record<number, string> = {};
-    const indexById = new Map(problem.cards.map((card, index) => [card.id, index]));
-    userHands.forEach((hand, handIndex) => {
-      hand.cards.forEach((card) => {
-        const index = card.id ? indexById.get(card.id) : undefined;
-        if (index !== undefined) map[index] = String(handIndex + 1);
-      });
-    });
-    return map;
-  }, [problem.cards, userHands]);
-
-  const toggleCard = (index: number) => {
-    if (phase !== 'arranging') return;
-    const card = problem.cards[index];
-    if (!card || (card.id && usedIds.has(card.id))) return;
+  const toggleCard = (id: string) => {
+    if (phase !== 'arranging' || usedIds.has(id)) return;
     setFeedback('');
-    setSelectedIndices((previous) => previous.includes(index)
-      ? previous.filter((item) => item !== index)
-      : [...previous, index]);
+    setSelectedIds((previous) => (previous.includes(id)
+      ? previous.filter((item) => item !== id)
+      : [...previous, id]));
+  };
+
+  const toggleColumn = (cardIds: string[]) => {
+    if (phase !== 'arranging') return;
+    const available = cardIds.filter((id) => !usedIds.has(id));
+    if (available.length === 0) return;
+    setFeedback('');
+    setSelectedIds((previous) => {
+      const allSelected = available.every((id) => previous.includes(id));
+      if (allSelected) return previous.filter((id) => !available.includes(id));
+      const added = available.filter((id) => !previous.includes(id));
+      return [...previous, ...added];
+    });
   };
 
   const chooseCandidate = (key: string) => {
@@ -126,7 +142,7 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
 
   const confirmHand = () => {
     if (phase !== 'arranging') return;
-    if (selectedIndices.length === 0) {
+    if (selectedIds.length === 0) {
       setFeedback('先从手牌区选一张或多张牌。');
       return;
     }
@@ -141,7 +157,7 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
       return;
     }
     setUserHands((previous) => [...previous, { cards: selectedCards, pattern: exactPattern }]);
-    setSelectedIndices([]);
+    setSelectedIds([]);
     setCandidateChoice(null);
     setFeedback('');
   };
@@ -150,12 +166,9 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
     if (phase !== 'arranging') return;
     const hand = userHands[handIndex];
     if (!hand) return;
-    const indices = hand.cards.flatMap((card) => {
-      const index = problem.cards.findIndex((candidate) => candidate.id === card.id);
-      return index >= 0 ? [index] : [];
-    });
+    const ids = hand.cards.map((card) => card.id ?? '').filter(Boolean);
     setUserHands((previous) => previous.filter((_, index) => index !== handIndex));
-    setSelectedIndices((previous) => [...previous, ...indices.filter((index) => !previous.includes(index))]);
+    setSelectedIds((previous) => [...previous, ...ids.filter((id) => !previous.includes(id))]);
     setCandidateChoice(null);
     setFeedback('已将这组牌退回选牌区，可重新分组。');
   };
@@ -167,7 +180,7 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
 
   const submit = () => {
     if (phase !== 'arranging') return;
-    if (selectedIndices.length > 0) {
+    if (selectedIds.length > 0) {
       setFeedback('当前还有牌未组成一手，请先确认这组牌型或清空选择。');
       return;
     }
@@ -192,29 +205,37 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
     const correct = handCount <= problem.targetHands;
     const message = correct
       ? `完成：你分成 ${handCount} 手，不多于参考分法的 ${problem.targetHands} 手。`
-      : `每手都合法，但共 ${handCount} 手，比参考分法多。可以返回重组，或先看一种参考分法。`;
+      : `每手都合法，但共 ${handCount} 手，比参考分法多。可以返回重组，或点下面看一种参考分法。`;
 
     setIsCorrect(correct);
     setFeedback(message);
     setPhase('submitted');
-    setShowReference(!correct);
+    setShowReference(false);
 
-    recordAttempt({
-      id: `${problem.id}-${Date.now()}`,
-      type: 'arrange',
-      problemId: problem.id,
-      correct,
-      timestamp: Date.now(),
-      timeSpent: Math.round((Date.now() - startTime) / 1000),
-    });
-    updateProblemProgress(problem.id, 'arrange', correct, levelKey);
-    setProgress(loadProgress());
+    if (!firstOutcome) {
+      setFirstOutcome({ correct });
+      setIsRevisedSubmission(false);
+      recordAttempt({
+        id: `${problem.id}-${Date.now()}`,
+        type: 'arrange',
+        problemId: problem.id,
+        correct,
+        timestamp: Date.now(),
+        timeSpent: Math.max(0, Math.round((Date.now() - startTime) / 1000)),
+      });
+      updateProblemProgress(problem.id, 'arrange', correct, levelKey);
+      setProgress(loadProgress());
+    } else {
+      setIsRevisedSubmission(true);
+    }
+    window.scrollTo({ top: 0 });
   };
 
   const returnToEdit = () => {
     setPhase('arranging');
+    setShowReference(false);
     setStartTime(Date.now());
-    setFeedback('可以退回任意一组重新分配；不需要重来。');
+    setFeedback('可以退回任意一组重新分配；成绩已按第一次提交记录，重改仅作练习。');
   };
 
   const levelInfo = getLevelConfig(levelKey);
@@ -262,44 +283,69 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
         </p>
       </div>
 
-      <CardTable
-        cards={problem.cards}
-        level={problem.level}
-        subtitle={phase === 'arranging' ? '点选手牌；已分组的牌会变暗并标号' : '提交后可查看分组判定与参考方案'}
-        onCardClick={toggleCard}
-        selectedIndices={selectedIndices}
-        disabledIndices={phase === 'submitted' ? problem.cards.map((_, index) => index) : usedIndices}
-        handLabels={handLabels}
-        size="sm"
-      />
+      {phase === 'arranging' && (
+        <GroupedHandView
+          cards={remainingCards}
+          level={problem.level}
+          sortMode={sortMode}
+          onSortChange={handleSortChange}
+          selectedIds={selectedIds}
+          onToggleCard={toggleCard}
+          onToggleColumn={toggleColumn}
+          onClearSelection={() => { setSelectedIds([]); setCandidateChoice(null); setFeedback(''); }}
+          emptyText="全部手牌已分好，可以提交分组"
+        />
+      )}
 
-      {selectedIndices.length > 0 && phase === 'arranging' && (
-        <div className="space-y-3 rounded-xl border border-yellow-500/30 bg-yellow-900/20 p-3">
+      {selectedIds.length > 0 && phase === 'arranging' && (
+        <div className="space-y-2.5 rounded-xl border border-yellow-500/30 bg-yellow-900/20 p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-semibold text-yellow-200">当前选牌 · {selectedIndices.length} 张</span>
-            <button type="button" onClick={() => { setSelectedIndices([]); setCandidateChoice(null); setFeedback(''); }} className="min-h-11 rounded-lg bg-white/10 px-3 text-xs text-gray-200">
-              清空选择
+            <p className="text-sm text-yellow-100">
+              已选 {selectedIds.length} 张：{activePattern ? (
+                <b>
+                  {describePattern(activePattern)}
+                  {activePattern.wildAssignments.length > 0 ? <span className="font-normal text-xs"> · {describeWild(activePattern.wildAssignments, cardById)}</span> : null}
+                </b>
+              ) : (
+                <span className="text-red-300">还不成牌型</span>
+              )}
+            </p>
+            <button type="button" onClick={() => { setSelectedIds([]); setCandidateChoice(null); setFeedback(''); }} className="min-h-11 shrink-0 rounded-lg bg-white/10 px-3 text-xs text-gray-200">
+              清空
             </button>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {selectedCards.map((card) => <CardView key={card.id} card={card} level={problem.level} size="sm" />)}
-          </div>
-          {candidatePatterns.length > 0 ? (
-            <label className="block space-y-1 text-xs text-gray-300">
-              <span>牌型/逢人配声明</span>
-              <select
-                value={activePattern ? patternKey(activePattern) : ''}
-                onChange={(event) => chooseCandidate(event.target.value)}
-                className="min-h-11 w-full rounded-lg border border-white/15 bg-[#102b1b] px-3 text-sm text-white"
-              >
-                {candidatePatterns.map((pattern) => (
-                  <option key={patternKey(pattern)} value={patternKey(pattern)}>
-                    {patternLabel(pattern)}{pattern.wildAssignments.length > 0 ? ` · ${describeWild(pattern.wildAssignments, cardById)}` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
+          {sameRank.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelectedIds((previous) => [...previous, ...sameRank.map((card) => card.id ?? '')])}
+              className="min-h-11 w-full rounded-lg bg-white/10 text-sm text-gray-100"
+            >
+              把另外 {sameRank.length} 张 {lastSelected!.rank} 也选上
+            </button>
+          )}
+          {candidatePatterns.length > 1 && (
+            <div className="space-y-1">
+              <p className="text-xs text-gray-300">这几张有多种组法，选一种：</p>
+              <div className="flex flex-wrap gap-2">
+                {candidatePatterns.map((pattern) => {
+                  const key = patternKey(pattern);
+                  const isActive = activePattern ? patternKey(activePattern) === key : false;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => chooseCandidate(key)}
+                      className={`min-h-11 rounded-lg px-3 text-sm ${isActive ? 'bg-yellow-500 font-bold text-black' : 'bg-white/10 text-gray-100'}`}
+                    >
+                      {patternLabel(pattern)}{pattern.wildAssignments.length > 0 ? ` · ${describeWild(pattern.wildAssignments, cardById)}` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {!activePattern && (
             <p className="rounded-lg border border-red-500/30 bg-red-900/20 p-2 text-xs text-red-200" role="status">
               {selectionResult.reason ?? '当前选牌还不能组成已支持的合法牌型。可以增减牌后重试。'}
             </p>
@@ -310,29 +356,31 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
             disabled={!activePattern}
             className="min-h-11 w-full rounded-xl bg-yellow-500 px-4 py-2 font-bold text-black disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {activePattern ? `确认组成：${patternLabel(activePattern)}` : '当前组合不合法'}
+            {activePattern ? `组成这一手（第 ${userHands.length + 1} 手）` : '换几张试试'}
           </button>
         </div>
       )}
 
       {userHands.length > 0 && (
         <div className="space-y-2">
-          <h3 className="text-sm font-bold text-gray-200">已分好的牌组</h3>
+          <h3 className="text-sm font-bold text-gray-200">我的分法</h3>
           {userHands.map((hand, index) => (
             <div key={`${problem.id}-${hand.pattern.cardIds.join('-')}`} className="rounded-xl border border-[#2a6b40]/30 bg-[#1a3d26] p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold text-green-200">第 {index + 1} 手 · {patternLabel(hand.pattern)}</p>
+                  <p className="text-sm font-semibold text-green-200">第 {index + 1} 手 · {describePattern(hand.pattern)}</p>
                   <p className="text-xs text-gray-400">{hand.cards.length} 张{hand.pattern.wildAssignments.length > 0 ? ` · ${describeWild(hand.pattern.wildAssignments, cardById)}` : ''}</p>
                 </div>
                 {phase === 'arranging' && (
                   <button type="button" onClick={() => restoreHand(index)} className="flex min-h-11 items-center gap-1 rounded-lg bg-white/10 px-3 text-xs text-gray-200">
-                    <Undo2 className="h-4 w-4" />退回修改
+                    <Undo2 className="h-4 w-4" />退回
                   </button>
                 )}
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {hand.cards.map((card) => <CardView key={card.id} card={card} level={problem.level} size="sm" />)}
+              <div className="flex flex-wrap gap-1">
+                {orderForPattern(hand.cards, hand.pattern, problem.level).map((card) => (
+                  <CardView key={card.id} card={card} level={problem.level} size="sm" />
+                ))}
               </div>
             </div>
           ))}
@@ -363,9 +411,14 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
               </span>
             </div>
             <p className="text-sm leading-relaxed text-gray-200">{feedback}</p>
+            {isRevisedSubmission && firstOutcome && (
+              <p className="mt-2 rounded-lg bg-black/20 px-2.5 py-1.5 text-xs text-yellow-200">
+                本关成绩与通过状态只认第一次提交（首次：{firstOutcome.correct ? '已通过' : '未达标'}），本次修改仅作练习、不重复记统计。
+              </p>
+            )}
           </div>
 
-          {!isCorrect && <button type="button" onClick={returnToEdit} className="min-h-11 w-full rounded-xl bg-yellow-500 py-2 font-bold text-black">返回修改分组</button>}
+          <button type="button" onClick={returnToEdit} className="min-h-11 w-full rounded-xl bg-white/10 py-2 text-sm font-medium text-white">回去改着练</button>
           <button type="button" onClick={() => setShowReference((value) => !value)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-white/5 py-2 text-sm text-gray-200 hover:bg-white/10">
             <Lightbulb className="h-4 w-4 text-yellow-400" />{showReference ? '收起参考分法' : '查看一组已验证参考分法'}
           </button>
@@ -385,11 +438,11 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
           )}
 
           {onFinish ? (
-            <button type="button" onClick={() => onFinish(isCorrect)} className="min-h-11 w-full rounded-xl bg-white/10 font-medium text-white">
+            <button type="button" onClick={() => onFinish(firstOutcome?.correct ?? isCorrect)} className="min-h-11 w-full rounded-xl bg-yellow-500 font-bold text-black">
               继续今天的训练
             </button>
           ) : (
-            <button type="button" onClick={reset} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-white/10 font-medium text-white">
+            <button type="button" onClick={reset} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-yellow-500 font-bold text-black">
               <RotateCcw className="h-4 w-4" />再练一题
             </button>
           )}

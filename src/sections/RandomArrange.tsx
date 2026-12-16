@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { ArrowLeft, CheckCircle2, Lightbulb, RotateCcw, Undo2, XCircle } from 'lucide-react';
-import { CardTable } from '@/components/CardTable';
 import { CardView } from '@/components/CardView';
+import { GroupedHandView } from '@/components/GroupedHandView';
 import { ARRANGE_PASS_MARGIN, ARRANGE_WILDS, dealArrangeHand, reviewArrangement } from '@/domain/arrangeDeal';
 import type { ArrangeDeal, ArrangeReview } from '@/domain/arrangeDeal';
 import { classifyHand, getPreferredPattern, isWildCard } from '@/domain/guandanRules';
@@ -15,6 +15,8 @@ import { describePattern, TIER_NAMES } from '@/domain/quiz';
 import type { QuizTier } from '@/domain/quiz';
 import { recordPracticeResult } from '@/lib/dailyTraining';
 import { orderForPattern, sortByPower } from '@/lib/cardSort';
+import type { HandSortMode } from '@/lib/handLayout';
+import { loadUiPrefs, setHandSortMode } from '@/lib/uiPrefs';
 import { SUIT_SYMBOLS } from '@/types/guandan';
 import type { GameLevel } from '@/types/guandan';
 
@@ -64,12 +66,21 @@ export function RandomArrange({ deal, onBack, onFinish, finishLabel, embedded = 
   const [chosenSignature, setChosenSignature] = useState<string | null>(null);
   const [plays, setPlays] = useState<Play[]>([]);
   const [result, setResult] = useState<{ review: ArrangeReview; solution: HandSolution; ms: number } | null>(null);
+  /** 成绩只认第一次交卷；看过答案后再改仅作练习，不改成绩。 */
+  const [firstSubmission, setFirstSubmission] = useState<{ passed: boolean; ms: number } | null>(null);
   const [showSolution, setShowSolution] = useState(false);
   const [message, setMessage] = useState('');
   const [startedAt, setStartedAt] = useState(() => performance.now());
+  const [sortMode, setSortMode] = useState<HandSortMode>(() => loadUiPrefs().handSortMode);
+
+  const handleSortChange = (mode: HandSortMode) => {
+    setSortMode(mode);
+    setHandSortMode(mode);
+  };
 
   const usedIds = useMemo(() => new Set(plays.flatMap((play) => play.cards.map((card) => card.id ?? ''))), [plays]);
-  const selectedCards = useMemo(() => cards.filter((card) => selected.includes(card.id ?? '')), [cards, selected]);
+  const remainingCards = useMemo(() => cards.filter((card) => !usedIds.has(card.id ?? '')), [cards, usedIds]);
+  const selectedCards = useMemo(() => remainingCards.filter((card) => selected.includes(card.id ?? '')), [remainingCards, selected]);
   const candidates = useMemo(() => {
     const unique = new Map<string, HandPattern>();
     for (const pattern of classifyHand(selectedCards, level).patterns) {
@@ -82,27 +93,29 @@ export function RandomArrange({ deal, onBack, onFinish, finishLabel, embedded = 
   const active = candidates.find((pattern) => playSignature(pattern) === chosenSignature) ?? preferred;
   const lastSelected = selectedCards.find((card) => card.id === selected.at(-1));
   const sameRank = lastSelected && lastSelected.suit !== null && !isWildCard(lastSelected, level)
-    ? cards.filter((card) => card.rank === lastSelected.rank && !isWildCard(card, level) && !usedIds.has(card.id ?? '') && !selected.includes(card.id ?? ''))
+    ? remainingCards.filter((card) => card.rank === lastSelected.rank && !isWildCard(card, level) && !selected.includes(card.id ?? ''))
     : [];
 
-  const handLabels = useMemo(() => {
-    const labels: Record<number, string> = {};
-    cards.forEach((card, index) => {
-      const playIndex = plays.findIndex((play) => play.cards.some((item) => item.id === card.id));
-      if (playIndex >= 0) labels[index] = String(playIndex + 1);
-    });
-    return labels;
-  }, [cards, plays]);
-  const selectedIndices = cards.flatMap((card, index) => (selected.includes(card.id ?? '') ? [index] : []));
-  const usedIndices = cards.flatMap((card, index) => (usedIds.has(card.id ?? '') ? [index] : []));
-  const remaining = cards.length - usedIds.size;
+  const remaining = remainingCards.length;
 
-  const toggle = (index: number) => {
-    const id = cards[index].id ?? '';
+  const toggleCard = (id: string) => {
     if (usedIds.has(id)) return;
     setMessage('');
     setChosenSignature(null);
     setSelected((previous) => (previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]));
+  };
+
+  const toggleColumn = (cardIds: string[]) => {
+    const available = cardIds.filter((id) => !usedIds.has(id));
+    if (available.length === 0) return;
+    setMessage('');
+    setChosenSignature(null);
+    setSelected((previous) => {
+      const allSelected = available.every((id) => previous.includes(id));
+      if (allSelected) return previous.filter((id) => !available.includes(id));
+      const added = available.filter((id) => !previous.includes(id));
+      return [...previous, ...added];
+    });
   };
 
   const confirm = () => {
@@ -125,7 +138,10 @@ export function RandomArrange({ deal, onBack, onFinish, finishLabel, embedded = 
       return;
     }
     const solution = solveHand(deal.cards, level);
-    setResult({ review: reviewArrangement(deal.cards, level, plays, solution), solution, ms: event.timeStamp - startedAt });
+    const review = reviewArrangement(deal.cards, level, plays, solution);
+    const ms = Math.max(0, event.timeStamp - startedAt);
+    if (!firstSubmission) setFirstSubmission({ passed: review.passed, ms });
+    setResult({ review, solution, ms });
     window.scrollTo({ top: 0 });
   };
 
@@ -152,12 +168,16 @@ export function RandomArrange({ deal, onBack, onFinish, finishLabel, embedded = 
 
       {result && (
         <div className="space-y-2">
-          <ResultPanel result={result} />
+          <ResultPanel result={result} firstSubmission={firstSubmission} />
           <div className="flex gap-2">
             <button type="button" onClick={backToEdit} className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl bg-white/10 text-sm text-white">
               <RotateCcw className="h-4 w-4" />回去改
             </button>
-            <button type="button" onClick={() => onFinish(result.review.passed, result.ms)} className="min-h-11 flex-1 rounded-xl bg-yellow-500 font-bold text-black">
+            <button
+              type="button"
+              onClick={() => onFinish(firstSubmission?.passed ?? result.review.passed, firstSubmission?.ms ?? result.ms)}
+              className="min-h-11 flex-1 rounded-xl bg-yellow-500 font-bold text-black"
+            >
               {finishLabel}
             </button>
           </div>
@@ -172,14 +192,16 @@ export function RandomArrange({ deal, onBack, onFinish, finishLabel, embedded = 
       )}
 
       {!result && (
-        <CardTable
-          cards={cards}
+        <GroupedHandView
+          cards={remainingCards}
           level={level as GameLevel}
-          onCardClick={toggle}
-          selectedIndices={selectedIndices}
-          disabledIndices={usedIndices}
-          handLabels={handLabels}
-          size="sm"
+          sortMode={sortMode}
+          onSortChange={handleSortChange}
+          selectedIds={selected}
+          onToggleCard={toggleCard}
+          onToggleColumn={toggleColumn}
+          onClearSelection={() => { setSelected([]); setChosenSignature(null); setMessage(''); }}
+          emptyText="27 张牌已全部分好，可以交卷"
         />
       )}
 
@@ -260,9 +282,10 @@ export function RandomArrangePractice({ tier, onBack }: { tier: QuizTier; onBack
   );
 }
 
-function ResultPanel({ result }: { result: { review: ArrangeReview; ms: number } }) {
+function ResultPanel({ result, firstSubmission }: { result: { review: ArrangeReview; ms: number }; firstSubmission: { passed: boolean; ms: number } | null }) {
   const { review, ms } = result;
   const over = review.userHands - review.minHands;
+  const revisedAfterFirst = Boolean(firstSubmission && (firstSubmission.passed !== review.passed || firstSubmission.ms !== ms));
   return (
     <div className={`space-y-2 rounded-xl border p-3 ${review.passed ? 'border-green-500/30 bg-green-900/30' : 'border-yellow-500/30 bg-yellow-900/20'}`}>
       <p className={`flex items-center gap-2 font-bold ${review.passed ? 'text-green-300' : 'text-yellow-200'}`}>
@@ -273,6 +296,11 @@ function ResultPanel({ result }: { result: { review: ArrangeReview; ms: number }
         {over <= 0 ? '和最少手数一样。' : review.passed ? `只比最少多 ${over} 手，算达标（最多可多 ${ARRANGE_PASS_MARGIN} 手）。` : `比最少多 ${over} 手；不超过 ${review.minHands + ARRANGE_PASS_MARGIN} 手算达标。`}
         用时 {formatSeconds(ms)}{ms > TARGET_MS ? '，目标是 2 分钟内。' : '。'}
       </p>
+      {revisedAfterFirst && firstSubmission && (
+        <p className="rounded-lg bg-black/20 px-2.5 py-1.5 text-xs text-yellow-200">
+          成绩只认第一次交卷（首次：{firstSubmission.passed ? '达标' : '未达标'}），本次修改仅作练习。
+        </p>
+      )}
       {review.notes.length > 0 && (
         <ul className="list-disc space-y-1 pl-5 text-sm text-gray-200">
           {review.notes.map((note) => <li key={note}>{note}</li>)}
