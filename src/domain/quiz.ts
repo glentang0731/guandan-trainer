@@ -12,6 +12,7 @@ import {
 } from './guandanRules';
 import type { HandPattern, PatternType, StandardRank } from './guandanRules';
 import { generateTributeQuiz, generateUpgradeQuiz } from './matchQuiz';
+import { solveHand } from './handSolver';
 import { generatePlays } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { createRng, pickOne, randomLevel, shuffle } from './random';
@@ -67,6 +68,8 @@ export interface ChoiceQuiz extends QuizBase {
   correctIndex: number;
   /** 解析末尾加粗显示的一句要点。 */
   takeaway?: string;
+  /** 8–12 张小手牌逢人配取舍题的元信息，便于测试独立验算。 */
+  wildTradeoff?: { bestHands: number; bestBombs: number; optionPlays: Play[] };
 }
 
 export interface FindQuiz extends QuizBase {
@@ -274,8 +277,9 @@ type PairMode = 'same' | 'bomb' | 'different';
 const CLOSEST_POOL: Record<QuizTier, number> = { 1: Infinity, 2: 4, 3: 2 };
 
 function pickPair(rng: Rng, level: string, mode: PairMode, tier: QuizTier): [Play, Play] | null {
-  const plays1 = generatePlays(deal(rng, 27), level);
-  const plays2 = generatePlays(deal(rng, 27), level);
+  const deck = shuffle(rng, createDeck());
+  const plays1 = generatePlays(deck.slice(0, 27), level);
+  const plays2 = generatePlays(deck.slice(27, 54), level);
   const ordinary = (plays: Play[]) => plays.filter((play) => !isBombTier(play.pattern) && (tier === 1 || play.pattern.type !== 'single'));
   const bombs = (plays: Play[]) => plays.filter((play) => isBombTier(play.pattern));
   const closest = (a: Play, pool: Play[]) => {
@@ -437,9 +441,128 @@ const WILD_TARGET_TYPES: Record<QuizTier, PatternType[]> = {
   3: ['consecutivePairs', 'plate', 'straightFlush'],
 };
 
+function wildUsageLabel(play: Play, level: string): string {
+  const { pattern } = play;
+  if (pattern.type === 'single') return `配当级牌 ${level} 单出`;
+  const sub = pattern.wildAssignments.find((item) => !item.natural);
+  if (pattern.type === 'tripleWithPair') {
+    const asRank = new Map(pattern.wildAssignments.map((item) => [item.cardId, item.asRank as string]));
+    const pairRank = play.cards.map((card) => asRank.get(card.id ?? '') ?? card.rank).find((rank) => rank !== pattern.mainRank);
+    return `补成 三带二（三张 ${pattern.mainRank} 带一对 ${pairRank}）`;
+  }
+  if (pattern.type === 'straightFlush') {
+    return `补成 ${describePattern(pattern)}${sub ? `（配当 ${SUIT_SYMBOLS[sub.asSuit]}${sub.asRank}）` : ''}`;
+  }
+  if (pattern.type === 'bomb') return `补成 ${describePattern(pattern)}`;
+  return `补成 ${describePattern(pattern)}${sub ? `（配当 ${sub.asRank}）` : ''}`;
+}
+
+function bombCountOf(plays: Play[]): number {
+  return plays.filter((play) => isBombTier(play.pattern)).length;
+}
+
+/**
+ * 8–12 张小手牌逢人配取舍题（阶段 D，融入 wild 进阶/挑战档）：
+ * 展示 8–12 张含 1 张逢人配的手牌，比较把配用在不同组合后整手牌的“最少手数与炸弹数”。
+ */
+function generateWildTradeoff(rng: Rng, seed: number, tier: 2 | 3, level: StandardRank): ChoiceQuiz | null {
+  const deck = createDeck();
+  const wildCards = deck.filter((card) => isWildCard(card, level));
+  const wild = pickOne(rng, wildCards);
+  const size = tier === 2 ? 8 + Math.floor(rng() * 3) : 10 + Math.floor(rng() * 3);
+  const hand = [wild, ...deal(rng, size - 1, new Set(wildCards.map((card) => card.id)))];
+  const solution = solveHand(hand, level);
+  const bestHands = solution.hands;
+  const bestBombs = bombCountOf(solution.plays);
+  const bestPlay = solution.plays.find((play) => play.cards.some((card) => card.id === wild.id));
+  if (!bestPlay || bestPlay.cards.length < 4) return null;
+
+  const evalPlay = (play: Play) => {
+    const used = new Set(play.cards.map((card) => card.id));
+    const rest = hand.filter((card) => !used.has(card.id));
+    const restSol = rest.length === 0 ? { hands: 0, plays: [] as Play[] } : solveHand(rest, level);
+    return {
+      hands: 1 + restSol.hands,
+      bombs: (isBombTier(play.pattern) ? 1 : 0) + bombCountOf(restSol.plays),
+    };
+  };
+
+  // 同一种“配的用法文案”可能对应多种实体牌取法，取该文案能达到的最好（最少手数、最多炸弹）成绩，避免冤枉选项。
+  const byLabel = new Map<string, { label: string; play: Play; hands: number; bombs: number }>();
+  const register = (play: Play) => {
+    if (!play.cards.some((card) => card.id === wild.id)) return;
+    const label = wildUsageLabel(play, level);
+    const score = evalPlay(play);
+    const existing = byLabel.get(label);
+    if (!existing || score.hands < existing.hands || (score.hands === existing.hands && score.bombs > existing.bombs)) {
+      byLabel.set(label, { label, play, ...score });
+    }
+  };
+  register(bestPlay);
+  for (const play of generatePlays(hand, level)) register(play);
+
+  const bestLabel = wildUsageLabel(bestPlay, level);
+  const bestEntry = byLabel.get(bestLabel)!;
+  if (bestEntry.hands !== bestHands || bestEntry.bombs !== bestBombs) return null;
+
+  const strictlyWorse = [...byLabel.values()].filter((entry) =>
+    entry.label !== bestLabel && (entry.hands > bestHands || (entry.hands === bestHands && entry.bombs < bestBombs)));
+  if (strictlyWorse.length < 2) return null;
+
+  // 尽量选不同牌型的干扰项，让取舍更清晰（例如配炸弹 vs 凑对子 vs 单出 vs 凑顺子）。
+  const picked: typeof strictlyWorse = [];
+  const usedTypes = new Set<PatternType>();
+  for (const entry of shuffle(rng, strictlyWorse)) {
+    if (!usedTypes.has(entry.play.pattern.type)) {
+      usedTypes.add(entry.play.pattern.type);
+      picked.push(entry);
+    }
+    if (picked.length === 3) break;
+  }
+  for (const entry of shuffle(rng, strictlyWorse)) {
+    if (picked.length === 3) break;
+    if (!picked.includes(entry)) picked.push(entry);
+  }
+  if (picked.length < 2) return null;
+
+  const entries = shuffle(rng, [bestEntry, ...picked]);
+  const options = entries.map((entry) => entry.label);
+  const correctIndex = entries.indexOf(bestEntry);
+  const planText = solution.plays.map((play) => describePattern(play.pattern)).join(' + ');
+  const wrongLines = entries
+    .filter((entry) => entry !== bestEntry)
+    .map((entry) => {
+      const diff = entry.hands > bestHands
+        ? `整手要 ${entry.hands} 手（多出 ${entry.hands - bestHands} 手）`
+        : `虽然也是 ${entry.hands} 手，但炸弹（含同花顺）只剩 ${entry.bombs} 个`;
+      return `「${entry.label}」：${diff}。`;
+    });
+  return {
+    kind: 'wild',
+    mode: 'choice',
+    seed,
+    tier,
+    level,
+    prompt: `这手 ${hand.length} 张牌里有一张逢人配（红桃 ${level}）。按一种最少手数的分法（手数相同时多留炸弹、同花顺），配怎么用更好？`,
+    groups: [{ label: `你的手牌（${hand.length} 张）`, cards: hand }],
+    options,
+    correctIndex,
+    explanation: [
+      `选「${bestEntry.label}」：按一种最少手数的分法，整手牌只要 ${bestHands} 手${bestBombs > 0 ? `、能留 ${bestBombs} 个炸弹（含同花顺）` : ''}（例如：${planText}）。`,
+      ...wrongLines,
+    ].join('\n'),
+    takeaway: '逢人配优先拿去补炸弹、同花顺或能明显少手数的长牌，少拿去配散对子或单出。',
+    wildTradeoff: { bestHands, bestBombs, optionPlays: entries.map((entry) => entry.play) },
+  };
+}
+
 function generateWild(seed: number, tier: QuizTier): ChoiceQuiz {
   const rng = kindRng('wild', seed, tier);
   const level = randomLevel(rng);
+  const wantTradeoff = (tier === 2 && rng() < 0.4) || (tier === 3 && rng() < 0.5);
+  if (wantTradeoff) {
+    return attempt(() => generateWildTradeoff(rng, seed, tier as 2 | 3, level));
+  }
   const deck = createDeck();
   const wildCards = deck.filter((card) => isWildCard(card, level));
   return attempt(() => {

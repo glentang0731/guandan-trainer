@@ -7,7 +7,7 @@ import type { Play } from './moveGenerator';
 import { describePattern, explainComparison } from './quiz';
 import { adviceText, followsSaying, matchSayings, sceneText } from './sayings';
 import type { SayingId } from './sayings';
-import { DANGER_CARDS, decideAction, isBombLike, planHand, threatOf, threatText } from './tableAI';
+import { canBombThenFinish, DANGER_CARDS, decideAction, isBombLike, planHand, smallestGift, threatOf, threatText } from './tableAI';
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
@@ -257,19 +257,37 @@ export function reviewDeal(game: TableGame, start: GameState = openingState(game
     const teammate = before.players.teammate;
     const next = nextActive(before, 'self');
     const nextEnemyCount = next && next !== 'teammate' ? before.players[next].cardCount : Infinity;
+    const enemies = (['enemy1', 'enemy2'] as PlayerPosition[]).filter((seat) => !before.players[seat].isOut);
+    const enemyOne = enemies.filter((seat) => before.players[seat].cardCount === 1);
+    const enemyTwo = enemies.filter((seat) => before.players[seat].cardCount === 2);
+    const planBeforeSelf = planHand(hand, level);
     if (play && !finishing && last && !leads && last.player === 'teammate' && last.pattern && !teammate.isOut && nextEnemyCount > DANGER_CARDS) {
       note(1, index, `队友出了 ${describePattern(last.pattern)}，你又用 ${describePattern(play.pattern)} 压了队友${isBombLike(play.pattern) ? '，还用掉了炸弹' : ''}。队友的牌能管住时，一般让他走。`);
     }
-    if (play && !finishing && leads && !teammate.isOut && teammate.cardCount === 1 && nextEnemyCount !== 1 && play.pattern.type !== 'single') {
+    if (play && !finishing && leads && !teammate.isOut && teammate.cardCount === 1 && enemyOne.length === 0
+      && play.pattern.type !== 'single' && smallestGift(hand, level, 'single', planBeforeSelf)) {
       note(2, index, `队友只剩 1 张时你领出了 ${describePattern(play.pattern)}。这时出一张小单张，队友就可能出完。`);
     }
-    if (play && !finishing && leads && next && nextEnemyCount === 1 && play.pattern.type === 'single' && play.pattern.mainRank !== 'JK'
-      && generatePlays(before.players.self.cards, level).some((option) => option.pattern.type !== 'single' && !isBombLike(option.pattern))) {
-      note(2, index, `${POSITION_NAMES[next]}只剩 1 张时你出了 ${describePattern(play.pattern)}，正好给他机会出完。能出别的牌型时，先别出单张。`);
+    if (play && !finishing && leads && !teammate.isOut && teammate.cardCount === 2 && enemyTwo.length === 0
+      && play.pattern.type !== 'pair' && play.pattern.type !== 'single' && smallestGift(hand, level, 'pair', planBeforeSelf)) {
+      note(2, index, `队友只剩 2 张时你领出了 ${describePattern(play.pattern)}。这时出一手小对子，队友就可能出完。`);
+    }
+    const bombIds = new Set(planBeforeSelf.filter((item) => isBombLike(item.pattern)).flatMap((item) => item.cards.map((card) => card.id)));
+    const nonBombHand = hand.filter((card) => !bombIds.has(card.id));
+    if (play && !finishing && leads && enemyOne.length > 0 && play.pattern.type === 'single' && play.pattern.mainRank !== 'JK'
+      && generatePlays(nonBombHand, level).some((option) => option.pattern.type !== 'single' && !isBombLike(option.pattern))) {
+      const who = enemyOne.map((seat) => POSITION_NAMES[seat]).join('和');
+      note(2, index, `${who}${enemyOne.length > 1 ? '都' : ''}只剩 1 张时你出了 ${describePattern(play.pattern)}，正好给他机会出完。能出别的牌型时，先别出单张。`);
+    }
+    if (play && !finishing && leads && enemyTwo.length > 0 && enemyOne.length === 0 && play.pattern.type === 'pair' && play.pattern.mainRank !== 'JK'
+      && generatePlays(nonBombHand, level).some((option) => option.pattern.type !== 'pair' && !isBombLike(option.pattern))) {
+      const who = enemyTwo.map((seat) => POSITION_NAMES[seat]).join('和');
+      note(2, index, `${who}${enemyTwo.length > 1 ? '都' : ''}只剩 2 张时你出了 ${describePattern(play.pattern)}，正好给他机会出完。能出别的牌型时，先别出对子。`);
     }
     const threat = !play && last && last.player !== 'teammate' && last.pattern ? threatOf(before, last.player) : null;
-    if (threat && last?.pattern && threat.count <= DANGER_CARDS) {
-      passedThreats.push({ pattern: last.pattern, count: threat.count });
+    if (threat && last?.pattern && threat.count <= 7) {
+      const skipFour = threat.count === 4 && !canBombThenFinish(hand, level, last.pattern);
+      if (!skipFour) passedThreats.push({ pattern: last.pattern, count: threat.count });
       const beating = generatePlays(before.players.self.cards, level, last.pattern).sort((a, b) => Number(isBombLike(a.pattern)) - Number(isBombLike(b.pattern)));
       if (beating.length > 0 && threat.count <= 2) {
         const orBomb = !isBombLike(beating[0].pattern) && beating.some((option) => isBombLike(option.pattern)) ? '或炸弹' : '';

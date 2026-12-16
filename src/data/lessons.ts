@@ -278,6 +278,16 @@ export const LESSONS: Lesson[] = [
         examples: [{ caption: '打 5：队友报单，送 ♣3；♠5 是级牌，太大', level: '5', cards: ['3c', 'Kd', 'Kh', '5s'], expect: null }],
       },
       {
+        title: '队友报双，送小对子',
+        addedIn: 3,
+        points: [
+          TEAMPLAY_TAKEAWAYS.teammateGiftPair,
+          '队友只剩 2 张、且对手没人报双时，手里有不拆炸弹的小对子（小于 A）就送最小的对子。',
+          'A、级牌、王这类大对子，队友多半压不过；三张、顺子、三带二他只有 2 张绝对接不了。',
+        ],
+        examples: [{ caption: '打 5：队友报双，送对 4；对 A 太大，三张 9 他接不了', level: '5', cards: ['4c', '4d', '9c', '9d', '9s', 'As', 'Ah'], expect: null }],
+      },
+      {
         title: '接风后第一手',
         addedIn: 2,
         points: [

@@ -81,4 +81,22 @@ describe('合法出牌生成器', () => {
       }
     }
   }, 60_000);
+
+  it('三带二优先带闲置小对子，不优先拆级牌对子或炸弹', () => {
+    // 打 2：手里有三张 8、对 2（级牌）、四张 3（炸弹）、对 5（闲小对子）
+    const hand: Card[] = [
+      { id: '8s', rank: '8', suit: 'spades' }, { id: '8d', rank: '8', suit: 'diamonds' }, { id: '8c', rank: '8', suit: 'clubs' },
+      { id: '2s', rank: '2', suit: 'spades' }, { id: '2d', rank: '2', suit: 'diamonds' },
+      { id: '3s', rank: '3', suit: 'spades' }, { id: '3d', rank: '3', suit: 'diamonds' }, { id: '3c', rank: '3', suit: 'clubs' }, { id: '3h', rank: '3', suit: 'hearts' },
+      { id: '5s', rank: '5', suit: 'spades' }, { id: '5d', rank: '5', suit: 'diamonds' },
+    ];
+    const fullHouse = generatePlays(hand, '2').find((play) => play.pattern.type === 'tripleWithPair' && play.pattern.mainRank === '8');
+    expect(fullHouse).toBeDefined();
+    expect(fullHouse!.cards.filter((card) => card.rank !== '8').map((card) => card.rank)).toEqual(['5', '5']);
+
+    // 没有普通闲对子、只有级牌对子和炸弹时，优先级牌对子而不是拆炸弹
+    const noPlainPair = hand.filter((card) => card.rank !== '5');
+    const fullHouse2 = generatePlays(noPlainPair, '2').find((play) => play.pattern.type === 'tripleWithPair' && play.pattern.mainRank === '8');
+    expect(fullHouse2!.cards.filter((card) => card.rank !== '8').map((card) => card.rank)).toEqual(['2', '2']);
+  });
 });

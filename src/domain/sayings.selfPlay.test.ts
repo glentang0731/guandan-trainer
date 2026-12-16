@@ -36,6 +36,17 @@ describe(`口诀场景在 ${DEALS} 副自动对打里出现多少次`, () => {
         turns += 1;
         if (scenes.length > 0) turnsWithSaying += 1;
         for (const scene of scenes) counts.set(branchOf(scene), (counts.get(branchOf(scene)) ?? 0) + 1);
+        // 核对同回合口诀不互掐：跟牌不同时出现 holdBomb 与 stop；领出不同时 avoid 与 lead 同一牌型，也不同时触发互相矛盾的张数 lead 口诀。
+        const kinds = new Set(scenes.map((scene) => scene.advice.kind));
+        expect(kinds.has('holdBomb') && kinds.has('stop'), `seed ${seed} holdBomb+stop`).toBe(false);
+        const avoided = new Set(scenes.flatMap((scene) => (scene.advice.kind === 'avoid' ? scene.advice.types : [])));
+        for (const scene of scenes) {
+          if (scene.advice.kind === 'lead') {
+            expect(scene.advice.types.some((type) => avoided.has(type)), `seed ${seed} avoid+lead 冲突`).toBe(false);
+          }
+        }
+        const countLeads = scenes.filter((scene) => scene.advice.kind === 'lead' && scene.count !== undefined);
+        expect(countLeads.length, `seed ${seed} 多条张数领出口诀互掐`).toBeLessThanOrEqual(1);
         const action: GameAction = entry.action === 'pass'
           ? { type: 'pass' }
           : { type: 'play', cardIds: (entry.cards ?? []).map((card) => card.id ?? ''), patternType: entry.pattern?.type, wildAssignments: entry.pattern?.wildAssignments };

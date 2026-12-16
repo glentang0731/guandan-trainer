@@ -10,7 +10,7 @@ import type { QuizTier } from './quiz';
 import { decideAction } from './tableAI';
 
 const TIERS: QuizTier[] = [1, 2, 3];
-const SEEDS = 25;
+const SEEDS = 50;
 
 /** 从 deal 重新发牌，按回放步骤逐步走状态机：每步都必须合法，返回停下时的局面。 */
 function replayState(replay: MemoryReplay): GameState {
@@ -29,6 +29,7 @@ function replayState(replay: MemoryReplay): GameState {
 function matcher(type: MemoryQuestionType, level: string): (card: Card) => boolean {
   if (type.endsWith('BigJoker')) return (card) => card.rank === 'JK';
   if (type.endsWith('SmallJoker')) return (card) => card.rank === 'jk';
+  if (type.endsWith('Wild')) return (card) => isWildCard(card, level);
   return (card) => card.rank === level;
 }
 
@@ -76,17 +77,20 @@ describe('记牌回放题', () => {
     }
   });
 
-  it('每个难度都出到了各自的题型，且多数题答案不是 0', () => {
+  it('每个难度都出到了各自的题型（含单独记红桃级牌），多数非 0 且保留一定比例的 0 破除应试套路', () => {
     const expectedTypes: Record<QuizTier, MemoryQuestionType[]> = {
-      1: ['playedBigJoker', 'playedSmallJoker', 'playedLevel'],
-      2: ['outsideBigJoker', 'outsideSmallJoker', 'playedLevel', 'bombs', 'cardsLeft'],
-      3: ['outsideLevel', 'outsideBigJoker', 'outsideSmallJoker', 'bombs', 'cardsLeft'],
+      1: ['playedBigJoker', 'playedSmallJoker', 'playedLevel', 'playedWild'],
+      2: ['outsideBigJoker', 'outsideSmallJoker', 'playedLevel', 'outsideWild', 'bombs', 'cardsLeft'],
+      3: ['outsideLevel', 'outsideWild', 'outsideBigJoker', 'outsideSmallJoker', 'bombs', 'cardsLeft'],
     };
+    let zeroCount = 0;
     for (const tier of TIERS) {
       const ofTier = replays.filter((replay) => replay.tier === tier);
       expect(new Set(ofTier.map((replay) => replay.question.type))).toEqual(new Set(expectedTypes[tier]));
       expect(ofTier.filter((replay) => replay.question.answer > 0).length).toBeGreaterThan(ofTier.length / 2);
+      zeroCount += ofTier.filter((replay) => replay.question.answer === 0).length;
     }
+    expect(zeroCount, '答案是 0 的题也会以合理比例出现').toBeGreaterThan(0);
   });
 
   it('同一个种子出同一道题', () => {
@@ -108,6 +112,10 @@ describe('记牌回放题', () => {
         const mine = state.players.self.cards.filter((card) => card.rank === level).length;
         expect(memoryQuestion(state, 'playedLevel', createRng(seed)).answer).toBe(played);
         expect(memoryQuestion(state, 'outsideLevel', createRng(seed)).answer).toBe(8 - played - mine);
+        const playedWild = state.history.flatMap((entry) => entry.cards ?? []).filter((card) => isWildCard(card, level)).length;
+        const myWild = state.players.self.cards.filter((card) => isWildCard(card, level)).length;
+        expect(memoryQuestion(state, 'playedWild', createRng(seed)).answer).toBe(playedWild);
+        expect(memoryQuestion(state, 'outsideWild', createRng(seed)).answer).toBe(2 - playedWild - myWild);
         checked += 1;
         break;
       }
@@ -125,16 +133,19 @@ describe('记牌回放题', () => {
     expect(24 - lastQuizMark(14)).toBeGreaterThanOrEqual(TABLE_QUIZ_EVERY);
   });
 
-  it('牌桌随堂题不问剩几张牌（桌上看得到），答案不是 0 的优先，同一局面同一种子出同一题', () => {
+  it('牌桌随堂题不问剩几张牌（桌上看得到），包含红桃级牌剩余题，同一局面同一种子出同一题', () => {
     expect(TABLE_QUESTION_TYPES).not.toContain('cardsLeft');
-    for (const replay of replays.filter((item) => item.tier === 3).slice(0, 15)) {
+    expect(TABLE_QUESTION_TYPES).toContain('outsideWild');
+    let nonZero = 0;
+    const sample = replays.filter((item) => item.tier === 3).slice(0, 30);
+    for (const replay of sample) {
       const state = replayState(replay);
       const question = tableQuestion(state, replay.deal);
       expect(TABLE_QUESTION_TYPES).toContain(question.type);
       expect(tableQuestion(state, replay.deal)).toEqual(question);
-      const answers = TABLE_QUESTION_TYPES.map((type) => memoryQuestion(state, type, createRng(1)).answer);
-      if (answers.some((answer) => answer > 0)) expect(question.answer).toBeGreaterThan(0);
+      if (question.answer > 0) nonZero += 1;
       expect(question.answer).toBe(expected({ ...replay, question }, state));
     }
+    expect(nonZero).toBeGreaterThan(sample.length / 2);
   });
 });

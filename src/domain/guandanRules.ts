@@ -359,6 +359,19 @@ function patternKey(pattern: HandPattern): string {
   return `${pattern.type}:${pattern.cardCount}:${pattern.mainRank ?? ''}:${pattern.sequenceHigh ?? ''}:${substitutions}`;
 }
 
+function comparePreference(a: HandPattern, b: HandPattern, level?: string): number {
+  const typeDifference = TYPE_PREFERENCE[b.type] - TYPE_PREFERENCE[a.type];
+  if (typeDifference !== 0) return typeDifference;
+  if (level) {
+    const strength = comparePatterns(b, a, level);
+    if (strength !== null && strength !== 0) return strength;
+    const naturalA = a.wildAssignments.filter((item) => item.natural).length;
+    const naturalB = b.wildAssignments.filter((item) => item.natural).length;
+    return naturalB - naturalA;
+  }
+  return 0;
+}
+
 /** Classify a play. Without declarations, returns legal alternatives for each possible rank substitution. */
 export function classifyHand(
   cards: Card[],
@@ -378,13 +391,7 @@ export function classifyHand(
       found.set(patternKey(pattern), pattern);
     }
   }
-  const patterns = [...found.values()].sort((a, b) => {
-    const typeDifference = TYPE_PREFERENCE[b.type] - TYPE_PREFERENCE[a.type];
-    if (typeDifference !== 0) return typeDifference;
-    const naturalA = a.wildAssignments.filter((item) => item.natural).length;
-    const naturalB = b.wildAssignments.filter((item) => item.natural).length;
-    return naturalB - naturalA;
-  });
+  const patterns = [...found.values()].sort((a, b) => comparePreference(a, b, level));
   return patterns.length > 0
     ? { valid: true, patterns }
     : { valid: false, patterns: [], reason: '这些牌不能按冻结规则组成受支持的牌型' };
@@ -450,12 +457,12 @@ export function canBeat(candidate: HandPattern, previous: HandPattern, level: st
   return comparePatterns(candidate, previous, level) === 1;
 }
 
-export function getPreferredPattern(patterns: HandPattern[]): HandPattern | undefined {
-  return [...patterns].sort((a, b) => {
-    const typeDifference = TYPE_PREFERENCE[b.type] - TYPE_PREFERENCE[a.type];
-    if (typeDifference !== 0) return typeDifference;
-    return b.wildAssignments.filter((item) => item.natural).length - a.wildAssignments.filter((item) => item.natural).length;
-  })[0];
+/**
+ * 返回默认优先读法：不同牌型按牌型优先级，同牌型优先牌力较大的读法，牌力相同时优先自然牌。
+ * 传入来自 classifyHand 的列表时（已按 level 排好）可省略 level；手动拼接未排序列表时可传 level。
+ */
+export function getPreferredPattern(patterns: HandPattern[], level?: string): HandPattern | undefined {
+  return [...patterns].sort((a, b) => comparePreference(a, b, level))[0];
 }
 
 export function patternLabel(pattern: HandPattern): string {

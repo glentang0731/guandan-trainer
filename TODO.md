@@ -141,7 +141,33 @@
 - [x] 关于页加上「开发者 Glen Tang」（不放邮箱、不放仓库链接）。375×812 目测一行排得下，返回回到进度页。2026-12-14 上线。
 - [x] 2026-12-16 为换到 Antigravity 做交接：`docs/交接-给下一个代理.md` 写明现状、先读什么、先不要做的清单；`AGENTS.md` 指向它；`.agents/rules/` 放入 Antigravity 能加载的领域、题库、界面约束（它不读 `.cursor/rules/`）。没有改产品代码。
 
-## 优化阶段 C · 「训练」页重组与学习闭环打通（分支 `opt-c-training-ia`，版本 0.3.0，待 Glen 手机验收）
+## 优化阶段 D · 教学口径对齐与实战补盲（分支 `opt-d-domain-align`，版本 0.4.0，待跨模型交叉审查与二轮复核）
+
+- 按 `docs/产品优化方案与分阶段计划.md` 阶段 D 与 Glen 2026-12-16 拍板的 4 项细节实现；**改动了 `src/domain/`**，合并前必须由另一家模型独立审查并完成二轮复核，再由 Glen 手机验收后合入 `main`。
+- [x] 默认读法、出牌生成与电脑玩家失误修复：
+  - `guandanRules.ts`：`classifyHand` 与 `getPreferredPattern` 默认首选顺序改为同牌型按当前级牌牌力从大到小排（牌力相同时自然牌优先），不改胜负规则；
+  - `moveGenerator.ts`：三带二按“闲置小对子 → 三张 → 级牌 → 炸弹 → 用配补”顺序挑带牌，不再一打 2 就先拆级牌对子或炸弹；
+  - `tableAI.ts`：跟普通牌拆牌检查余牌规划炸弹数不减少（绝不拆炸弹跟普通牌）；对手报单/报双领出避让与兜底不拆炸弹；`smallestGift` 送队友牌限定 `< A`、不拆规划炸弹、不用逢人配硬凑、且打完后余牌规划炸弹数不减少；`planCache` 改为容量 512 的 LRU 淘汰。
+- [x] 电脑玩家、复盘与口诀口径对齐：
+  - 上家报单/报双：`tableAI.ts` 领出与 `tableCoach.ts` 复盘对齐 `sayings.ts`/`teamplay.ts`，检查下家和上家两家未出完对手；
+  - 下家危险压队友：`blockPlay` 扩展支持队友未出完且出 2–10 小单张/小对子、下家剩 ≤ 5 张且够接、队友不是剩 1–2 张时用 A 以上大牌顶住，同步对齐 `teamplay.ts` 豁免；
+  - 炸五不炸四 / 打七不打八：`tableAI.ts` 抽出并导出 `findBombThenFinish` / `canBombThenFinish` 与 `sayings.ts` 共用，对手剩 4 张仅当能炸完一手出完才炸（复盘也不再批评剩 4 张没炸），剩 5/6/7 张可用炸弹拦，剩 8 张以上留到自己 ≤ 3 手再炸；
+  - 同回合口诀不互掐与逢人配不算现成牌型：`sayings.ts` 领出按“报单/报双硬避让 > 剩牌更少的张数口诀 > 小单张/开局”消解冲突（不再同回合既让出对子又让出三张或既避单又出单），跟牌有 `holdBomb` 时不叠加 `firstStraight`；`readyTypes` 过滤靠逢人配替代硬凑的普通牌型。
+- [x] 五项出题与判定细节修复：
+  - `quiz.ts`：`compare`/`beat` 的 `pickPair` 改为从同一两副牌不重叠切分两手牌，彻底去重实体牌；
+  - `sayingQuiz.ts`：入门/进阶/挑战选项统一 `shuffle` 打乱（修掉“七张八张”答案永在第 1 项与挑战跟牌固定顺序），`smallOnly` 选项标签写明「小单张」；
+  - `matchQuiz.ts`：还贡无 2–10 题只在级牌为 J/Q/K/A 且手牌含级牌时解释“级牌比 A 大”，有 2–10 时按实际牌面准确点出级牌/逢人配；
+  - `teamplay.ts` / `teamplayQuiz.ts`：新增 `bestPlayForSignature`，让 `flawsOf` 与 `flawDetail` 统一按 `leastExtraHands` 口径 0 偏差，选项也标准化为同签名最少额外手数的实牌；
+  - `memoryReplay.ts`：回放与随堂提问保留约 25% 允许答案为 0 的题，破除“永远不选 0”应试套路。
+- [x] 四项实战高频小训练点与补课页：
+  - 进贡/抗贡后谁先出：`matchQuiz.ts` 新增 `leader` 场景（单贡末游、双贡交给头游者含同大给上家、抗贡头游）接入三档 `tribute` 题；
+  - 单独记红桃级牌（逢人配）剩余张数：`memoryReplay.ts` 新增 `playedWild` / `outsideWild`（两副牌共 2 张）接入回放与随堂提问；
+  - 队友报双送小对子：`tableCoach.ts` 复盘、`teamplay.ts` 错因、`teamplayQuiz.ts`（`teammate-gift-pair` 分段）、`lessons.ts`（`teamGive` 新增 `addedIn: 3` 补课页「队友报双，送小对子」）与 `CheatsheetPage.tsx` 同步补齐；
+  - 8–12 张小手牌逢人配取舍：`quiz.ts` 将 `generateWildTradeoff` 融入 `wild` 题型进阶（8–10 张）与挑战（10–12 张）档，由 `handSolver` 验算精确最少手数与炸弹数（文案只写“按一种最少手数的分法”，不写“最优”）；关于页版本号更新为 `0.4.0（阶段 D · 2026-12-16）`。
+- [x] 证据（2026-12-16）：更新并新增单测与批量验算（`guandanRules.test.ts`、`moveGenerator.test.ts`、`tableAI.test.ts`、`sayings.test.ts`、`sayings.selfPlay.test.ts` 200 副口诀无冲突扫描、`quiz.test.ts` 实体牌去重与 `wildTradeoff` 独立求解器全量复算、`sayingQuiz.test.ts` 选项分布、`matchQuiz.test.ts` 谁先出三情形与还贡解析、`memoryReplay.test.ts` 红桃级牌计数与 0 答案出现、`teamplay.test.ts`、`teamplayQuiz.test.ts` 报双送小对子每档千题复算、`lessons.test.ts`、`backup.test.ts`、`dailyTraining.test.ts`）；全量 Vitest **35 文件 / 451 项测试全部通过**（含 2000 副整局自动对打零非法零卡死），`tsc -b`、`vite build`、`eslint .`、`validate:data`、`git diff --check` 全 0 错误；375×812 手机竖屏浏览器实测速查页新增「队友报双怎么送」、短课目录「队友报双，送小对子」页及 7 张示例牌面、逢人配/进贡还贡/配合判断专项答题与解析、关于页 `0.4.0`，控制台 0 报错、0 横向溢出。
+- [ ] 待完成：跨模型独立审查（在 Antigravity 切换另一家模型新开对话）→ 修复与二轮复核 → Glen 手机验收后合入 `main`。
+
+## 优化阶段 C · 「训练」页重组与学习闭环打通（分支 `opt-c-training-ia`，已合入 main 上线 0.3.0）
 
 - 按 `docs/产品优化方案与分阶段计划.md` 阶段 C、Glen 2026-12-16 拍板的 4 项细节与第 0 步选定的**方案 1** 实现；**未改 `src/domain/`**，按规则不需要跨模型交叉审查。
 - [x] 第 0 步样稿：`docs/design-samples/training.html` 制作「方案 1（入门固定关并入理牌/记牌卡片内）vs 方案 2（保留页底独立折叠区）」交互式 375px 样稿并实渲染对比，Glen 选定 **方案 1**。

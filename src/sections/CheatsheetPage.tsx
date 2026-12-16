@@ -12,6 +12,7 @@ const teamplayGuide = [
   { title: '拆不拆牌去压', text: TEAMPLAY_TAKEAWAYS.split },
   { title: '队友的牌不压', text: TEAMPLAY_TAKEAWAYS.teammateHold },
   { title: '队友报单怎么送', text: TEAMPLAY_TAKEAWAYS.teammateGift },
+  { title: '队友报双怎么送', text: TEAMPLAY_TAKEAWAYS.teammateGiftPair },
   { title: '下家快出完怎么顶', text: TEAMPLAY_TAKEAWAYS.block },
   { title: '接风后先出什么', text: TEAMPLAY_TAKEAWAYS.jiefeng },
 ] as const;

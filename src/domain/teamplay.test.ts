@@ -94,12 +94,12 @@ describe('拆牌多出几手', () => {
     expect(leastExtraHands(own, spades, '2')).toBe(0);
   });
 
-  it('解析里的“多出几手”说的是选项写明的那一手本身', () => {
+  it('解析里的“多出几手”与 leastExtraHands 口径一致，不因选了次优实体牌多报手数', () => {
     const own = hand('K:spades', 'K:hearts', 'K:diamonds', '8:spades', '8:hearts', '5:spades', '5:hearts', '5:diamonds', '5:clubs');
     const withFives = play(pick(own, 0, 1, 2, 5, 6), '2');
     const last = hand('3:clubs', '3:diamonds', '3:hearts', '2:clubs', '2:diamonds');
     const state = table({ self: own, counts: { enemy1: 15 }, last: { player: 'enemy1', cards: last } });
-    expect(flawDetail(state, 'self', withFives, 'extraHands').extra).toBe(1);
+    expect(flawDetail(state, 'self', withFives, 'extraHands').extra).toBe(leastExtraHands(own, withFives, '2'));
   });
 });
 

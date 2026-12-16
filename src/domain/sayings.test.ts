@@ -212,9 +212,17 @@ describe('场景判定：轮到你领出', () => {
     expect(ids(matchSayings(table({ me: PLAIN(), counts: { enemy1: 27, enemy2: 27 } }), 'self'))).toEqual([]);
   });
 
-  it('两家张数不同触发两条，相同合成一条；一手就能出完不提醒；不是你的回合不提醒', () => {
+  it('两家张数不同且冲突时以更危急（张数少）为准，相同合成一条；一手就能出完不提醒；不是你的回合不提醒', () => {
     const two = matchSayings(table({ me: PLAIN(), counts: { enemy1: 5, enemy2: 6 } }), 'self');
-    expect(ids(two)).toEqual(['six', 'lead5pair']);
+    expect(ids(two)).toEqual(['lead5pair']);
+    // 报单不出单与九张打一张不互掐；报双不出对与逢五出二不互掐
+    expect(ids(matchSayings(table({ me: PLAIN(), counts: { enemy1: 1, enemy2: 9 } }), 'self'))).toEqual(['lastOneTwo']);
+    expect(ids(matchSayings(table({ me: PLAIN(), counts: { enemy1: 2, enemy2: 5 } }), 'self'))).toEqual(['lastOneTwo']);
+    // 已有明确牌型口诀时不叠加七张八张正常出夯
+    expect(ids(matchSayings(table({ me: PLAIN(), counts: { enemy1: 5, enemy2: 7 } }), 'self'))).toEqual(['lead5pair']);
+    // 有两张以上小单张的开局，不再同时弹对子先行互掐
+    const openingSingles = matchSayings(table({ me: SINGLES(), counts: { enemy1: 27, enemy2: 27 }, opening: true }), 'self');
+    expect(ids(openingSingles)).toEqual(['smallSingles']);
     const same = matchSayings(table({ me: PLAIN(), counts: { enemy1: 6, enemy2: 6 } }), 'self');
     expect(same).toEqual([{ id: 'six', advice: { kind: 'lead', types: ['triple', 'tripleWithPair'] }, seats: ['enemy1', 'enemy2'], count: 6 }]);
     expect(sceneText(table({ me: PLAIN(), counts: { enemy1: 6, enemy2: 6 } }), same[0])).toBe('下家和上家都只剩 6 张，轮到你领出');
@@ -222,6 +230,13 @@ describe('场景判定：轮到你领出', () => {
     const notMine = table({ me: PLAIN(), counts: { enemy1: 5 } });
     notMine.table.currentPlayer = 'enemy2';
     expect(matchSayings(notMine, 'self')).toEqual([]);
+  });
+
+  it('靠逢人配替代才能硬凑出的对子或三张，不算现成牌型，不触发逢五出二/逢六出三', () => {
+    const wildAndSingles = cards('5:hearts', '3:clubs', '7:diamonds', '9:spades', 'J:clubs', 'K:diamonds');
+    expect(ids(matchSayings(table({ me: wildAndSingles, counts: { enemy1: 5 }, level: '5' }), 'self'))).not.toContain('lead5pair');
+    const wildAndPair = cards('5:hearts', '8:clubs', '8:diamonds', 'J:spades', 'K:clubs');
+    expect(ids(matchSayings(table({ me: wildAndPair, counts: { enemy1: 6 }, level: '5' }), 'self'))).not.toContain('six');
   });
 });
 

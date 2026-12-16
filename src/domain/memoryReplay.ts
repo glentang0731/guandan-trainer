@@ -3,7 +3,7 @@ import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 import { applyGameAction, createTableGame, TURN_ORDER } from './guandanGame';
 import { cardText } from './guandanMatch';
-import { patternLabel } from './guandanRules';
+import { isWildCard, patternLabel } from './guandanRules';
 import type { HandPattern } from './guandanRules';
 import { createRng, pickOne, shuffle } from './random';
 import type { Rng } from './random';
@@ -15,8 +15,8 @@ import { decideAction, isBombLike } from './tableAI';
  * 计数一律按实体牌：红桃级牌当配打出去也还是一张级牌。
  */
 export type MemoryQuestionType =
-  | 'playedBigJoker' | 'playedSmallJoker' | 'playedLevel'
-  | 'outsideBigJoker' | 'outsideSmallJoker' | 'outsideLevel'
+  | 'playedBigJoker' | 'playedSmallJoker' | 'playedLevel' | 'playedWild'
+  | 'outsideBigJoker' | 'outsideSmallJoker' | 'outsideLevel' | 'outsideWild'
   | 'bombs' | 'cardsLeft';
 
 export interface MemoryQuestion {
@@ -58,16 +58,18 @@ export const REPLAY_PLAYS: Record<QuizTier, number> = { 1: 8, 2: 16, 3: 22 };
 
 /** 入门只打 8 手，几乎没人出炸弹，所以炸弹题从进阶开始。 */
 const REPLAY_TYPES: Record<QuizTier, MemoryQuestionType[]> = {
-  1: ['playedBigJoker', 'playedSmallJoker', 'playedLevel'],
-  2: ['outsideBigJoker', 'outsideSmallJoker', 'playedLevel', 'bombs', 'cardsLeft'],
-  3: ['outsideLevel', 'outsideBigJoker', 'outsideSmallJoker', 'bombs', 'cardsLeft'],
+  1: ['playedBigJoker', 'playedSmallJoker', 'playedLevel', 'playedWild'],
+  2: ['outsideBigJoker', 'outsideSmallJoker', 'playedLevel', 'outsideWild', 'bombs', 'cardsLeft'],
+  3: ['outsideLevel', 'outsideWild', 'outsideBigJoker', 'outsideSmallJoker', 'bombs', 'cardsLeft'],
 };
 
 /** 牌桌上随堂提问用：桌上能看到各家剩几张，所以不问剩牌数。 */
-export const TABLE_QUESTION_TYPES: MemoryQuestionType[] = ['outsideBigJoker', 'outsideSmallJoker', 'outsideLevel', 'playedLevel', 'bombs'];
+export const TABLE_QUESTION_TYPES: MemoryQuestionType[] = [
+  'outsideBigJoker', 'outsideSmallJoker', 'outsideLevel', 'outsideWild', 'playedLevel', 'bombs',
+];
 
-/** 两副牌里每种牌的张数：大王、小王各 2 张，每个点数 8 张。 */
-const TOTAL = { JK: 2, jk: 2, level: 8 } as const;
+/** 两副牌里每种牌的张数：大王、小王、红桃级牌各 2 张，每个点数 8 张。 */
+const TOTAL = { JK: 2, jk: 2, level: 8, wild: 2 } as const;
 
 interface Play {
   number: number;
@@ -110,6 +112,9 @@ interface CountedCard {
 function countedCard(type: MemoryQuestionType, level: string): CountedCard {
   if (type === 'playedBigJoker' || type === 'outsideBigJoker') return { matches: (card) => card.rank === 'JK', name: '大王', total: TOTAL.JK };
   if (type === 'playedSmallJoker' || type === 'outsideSmallJoker') return { matches: (card) => card.rank === 'jk', name: '小王', total: TOTAL.jk };
+  if (type === 'playedWild' || type === 'outsideWild') {
+    return { matches: (card) => isWildCard(card, level), name: `红桃 ${level}（逢人配）`, total: TOTAL.wild };
+  }
   return { matches: (card) => card.rank === level, name: `级牌 ${level}（含红桃 ${level} 配）`, total: TOTAL.level };
 }
 
@@ -168,10 +173,15 @@ export const TABLE_QUIZ_EVERY = 12;
 /** 不超过 plays 的最近一个提问节点（0、12、24…）。 */
 export const lastQuizMark = (plays: number) => plays - (plays % TABLE_QUIZ_EVERY);
 
-/** 牌桌上问一道记牌题：题型随机，答案不是 0 的优先（0 容易蒙对）。 */
+/** 按一定概率允许答案为 0，避免玩家养成“永远排除 0”的应试套路。 */
+const ALLOW_ZERO_RATE = 0.25;
+
+/** 牌桌上问一道记牌题：题型随机，保留约 25% 答案为 0 的题（避免永远不选 0），其余优先非 0。 */
 export function tableQuestion(state: GameState, seed: number): MemoryQuestion {
   const rng = createRng(seed);
+  const allowZero = rng() < ALLOW_ZERO_RATE;
   const questions = shuffle(rng, TABLE_QUESTION_TYPES).map((type) => memoryQuestion(state, type, createRng(seed + 1)));
+  if (allowZero) return questions[0];
   return questions.find((question) => question.answer > 0) ?? questions[0];
 }
 
@@ -194,14 +204,20 @@ const ATTEMPTS = 20;
 
 /** 按种子出一道记牌回放题：四家都由电脑代打，看完回放再答。 */
 export function generateReplay(seed: number, tier: QuizTier): MemoryReplay {
-  const types = shuffle(createRng(Math.imul(seed ^ 0x5bd1e995, 31) + tier), REPLAY_TYPES[tier]);
+  const pickRng = createRng(Math.imul(seed ^ 0x5bd1e995, 31) + tier);
+  const allowZero = pickRng() < ALLOW_ZERO_RATE;
+  const types = shuffle(pickRng, REPLAY_TYPES[tier]);
   let chosen: { deal: number; state: GameState; opening: Card[]; question: MemoryQuestion } | null = null;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const deal = (Math.imul(seed, 2654435761) + attempt * 40503 + tier) >>> 0;
     const played = playUntil(deal, REPLAY_PLAYS[tier]);
     if (!played) continue;
     const questions = types.map((type) => memoryQuestion(played.state, type, createRng(deal)));
-    // 答案是 0 的题容易蒙对：同一副里先换题型，都是 0 才换一副。
+    if (allowZero) {
+      chosen = { deal, ...played, question: questions[0] };
+      break;
+    }
+    // 多数题仍优先非 0，避免整批都是 0 失去记牌意义；但上面保留了约 25% 允许 0，破除“永远排除 0”的套路。
     const question = questions.find((item) => item.answer > 0);
     chosen ??= { deal, ...played, question: questions[0] };
     if (question) {

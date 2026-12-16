@@ -118,25 +118,79 @@ describe('牌桌规则：双下与名次', () => {
 });
 
 describe('电脑玩家的几条规则', () => {
-  it('能压也不压队友的牌（除非这一手正好出完）', () => {
-    const state = table({ current: 'self', hands: { self: hand('A:spades', '3:clubs', '4:hearts') }, last: { player: 'teammate', cards: hand('8:clubs') } });
+  it('下家不急时，能压也不压队友的牌（除非这一手正好出完）；下家快出完且队友出小牌时用 A 以上顶住', () => {
+    const state = table({ current: 'self', hands: { self: hand('A:spades', '3:clubs', '4:hearts'), enemy1: many('e1', 10) }, last: { player: 'teammate', cards: hand('8:clubs') } });
     const decision = decideAction(state, 'self');
     expect(decision.action.type).toBe('pass');
     expect(decision.reason).toContain('队友');
-    const finishing = table({ current: 'self', hands: { self: hand('A:spades') }, last: { player: 'teammate', cards: hand('8:clubs') } });
+    const finishing = table({ current: 'self', hands: { self: hand('A:spades'), enemy1: many('e1', 10) }, last: { player: 'teammate', cards: hand('8:clubs') } });
     expect(decideAction(finishing, 'self').action.type).toBe('play');
+    const urgentNext = table({ current: 'self', hands: { self: hand('A:spades', '3:clubs', '4:hearts'), enemy1: many('e1', 3), teammate: many('t', 8) }, last: { player: 'teammate', cards: hand('8:clubs') } });
+    const blocked = decideAction(urgentNext, 'self');
+    expect(blocked.play?.cards.map((card) => card.rank)).toEqual(['A']);
+    expect(blocked.reason).toContain('队友出的是小单张');
+    expect(blocked.reason).toContain('顶住');
   });
 
-  it('队友只剩 1 张时，领出最小的单张送他', () => {
+  it('队友只剩 1 张或 2 张时送小牌，但不送大牌（≥ A）、不拆炸弹、不用逢人配硬凑', () => {
     const state = table({ current: 'self', hands: { self: hand('5:clubs', '5:diamonds', '9:spades', 'K:hearts', 'K:clubs'), teammate: hand('A:clubs') } });
     const decision = decideAction(state, 'self');
     expect(decision.play?.pattern.type).toBe('single');
     expect(decision.play?.pattern.mainRank).toBe('5');
+
+    // 队友剩 2 张：送最小的小对子
+    const pairGift = table({ current: 'self', hands: { self: hand('4:clubs', '4:diamonds', '9:spades', 'K:hearts', 'K:clubs'), teammate: hand('A:clubs', 'A:diamonds') } });
+    const pairDec = decideAction(pairGift, 'self');
+    expect(pairDec.play?.pattern.type).toBe('pair');
+    expect(pairDec.play?.pattern.mainRank).toBe('4');
+
+    // 手里最小单张在炸弹里、其余只有 ≥ A 的大牌：不拆炸弹、不把 A/王当“送队友”的牌
+    const bombHand = hand('3:clubs', '3:diamonds', '3:spades', '3:hearts', 'A:spades', 'JK:joker', 'A:clubs', 'A:diamonds');
+    const noBombBreak = table({ current: 'self', hands: { self: bombHand, teammate: hand('8:clubs') } });
+    const nbDec = decideAction(noBombBreak, 'self');
+    expect(nbDec.play?.cards.every((card) => card.rank !== '3')).toBe(true);
+    expect(nbDec.reason).not.toContain('送他走');
+
+    // 队友报双时不用逢人配硬凑对子送
+    const wildPairHand = hand('2:hearts', '5:clubs', '8:spades', '9:diamonds', '10:clubs');
+    const noWildGift = table({ current: 'self', level: '2', hands: { self: wildPairHand, teammate: hand('8:clubs', '8:diamonds') } });
+    expect(decideAction(noWildGift, 'self').play?.pattern.type).toBe('single');
   });
 
-  it('下家只剩 1 张时，有别的牌型就不领出单张', () => {
+  it('上家或下家只剩 1 张时，有别的牌型就不领出单张；兜底也不拆炸弹', () => {
     const state = table({ current: 'self', hands: { self: hand('4:clubs', '9:spades', '9:hearts', 'K:clubs'), enemy1: hand('A:clubs') } });
     expect(decideAction(state, 'self').play?.pattern.type).not.toBe('single');
+    const upperOne = table({ current: 'self', hands: { self: hand('4:clubs', '9:spades', '9:hearts', 'K:clubs'), enemy1: many('e1', 10), enemy2: hand('A:clubs') } });
+    expect(decideAction(upperOne, 'self').play?.pattern.type).not.toBe('single');
+    // 只有单张 + 一个炸弹，下家报单时出最大的散单张，不拆炸弹凑对子
+    const singleAndBomb = hand('5:clubs', 'K:diamonds', '8:clubs', '8:diamonds', '8:spades', '8:hearts');
+    const keepBomb = decideAction(table({ current: 'self', hands: { self: singleAndBomb, enemy1: hand('A:clubs') } }), 'self');
+    expect(keepBomb.play?.pattern.type).toBe('single');
+    expect(keepBomb.play?.pattern.mainRank).toBe('K');
+  });
+
+  it('跟普通牌拆牌时不拆规划里的炸弹；炸弹对齐炸五不炸四、打七不打八', () => {
+    // 非紧急：四张 K 炸弹 + 对 7 + 对 5 + 对 3（规划 4 手含 1 炸弹）。拆一张 K 跟单张 10 后剩三带二+两对（总手数仍 4 手、extra=0），但不能拆炸弹！
+    const bombAndPairs = hand('K:clubs', 'K:diamonds', 'K:spades', 'K:hearts', '7:clubs', '7:diamonds', '5:spades', '5:hearts', '3:clubs', '3:diamonds');
+    const calmFollow = decideAction(table({ current: 'self', hands: { self: bombAndPairs, enemy2: many('e2', 15) }, last: { player: 'enemy2', cards: hand('10:clubs') } }), 'self');
+    expect(calmFollow.action.type).toBe('pass');
+
+    // 炸五不炸四：对手剩 4 张、自己还有 4 手（炸完不能一手出完），按口诀先不炸
+    const bombHand = () => hand('7:clubs', '7:diamonds', '7:spades', '7:hearts', '3:clubs', '5:diamonds', '9:spades');
+    const fourLeft = decideAction(table({ current: 'self', hands: { self: bombHand(), enemy2: many('e2', 4) }, last: { player: 'enemy2', cards: hand('A:spades') } }), 'self');
+    expect(fourLeft.action.type).toBe('pass');
+    expect(fourLeft.reason).toContain('炸五不炸四');
+
+    // 对手剩 4 张但自己炸完一手出完：照炸
+    const bombAndOne = hand('7:clubs', '7:diamonds', '7:spades', '7:hearts', 'K:clubs', 'K:diamonds');
+    const fourFinish = decideAction(table({ current: 'self', hands: { self: bombAndOne, enemy2: many('e2', 4) }, last: { player: 'enemy2', cards: hand('A:spades') } }), 'self');
+    expect(fourFinish.play?.pattern.type).toBe('bomb');
+
+    // 打七不打八：对手剩 7 张用炸弹拦，剩 8 张先留炸弹
+    const sevenLeft = decideAction(table({ current: 'self', hands: { self: bombHand(), enemy2: many('e2', 7) }, last: { player: 'enemy2', cards: hand('A:spades') } }), 'self');
+    expect(sevenLeft.play?.pattern.type).toBe('bomb');
+    const eightLeft = decideAction(table({ current: 'self', hands: { self: bombHand(), enemy2: many('e2', 8) }, last: { player: 'enemy2', cards: hand('A:spades') } }), 'self');
+    expect(eightLeft.action.type).toBe('pass');
   });
 
   it('对手快出完时用炸弹拦；对手还多时留着炸弹', () => {
@@ -371,13 +425,16 @@ describe('教练功能', () => {
     expect(flagged(0)).toBe(false);
   });
 
-  it('复盘：只有对手快出完、能用炸弹压却过了，才说“炸弹没用上”', () => {
-    const bombHand = () => hand('7:clubs', '7:diamonds', '7:spades', '7:hearts', '3:clubs', '4:diamonds');
+  it('复盘：只有对手快出完、能用炸弹压却过了，才说“炸弹没用上”（对手剩 4 张且自己无法炸完收尾时不批评）', () => {
+    const bombHand = () => hand('7:clubs', '7:diamonds', '7:spades', '7:hearts', '3:clubs', '4:diamonds', '9:spades');
     const missed = (enemyCards: Card[]) => {
       const start = table({ current: 'self', hands: { self: bombHand(), enemy2: enemyCards }, last: { player: 'enemy2', cards: hand('A:spades') } });
       return replay(start, [['self', 'pass']]).notes.some((item) => item.text.includes('没用上'));
     };
     expect(missed(many('e2', 5))).toBe(true);
+    expect(missed(many('e2', 7))).toBe(true);
+    expect(missed(many('e2', 4)), '按炸五不炸四，剩 4 张且炸完不能一手出完时不批评').toBe(false);
+    expect(missed(many('e2', 8))).toBe(false);
     expect(missed(many('e2', 20))).toBe(false);
     const wildOnly = table({ current: 'self', hands: { self: hand('5:clubs', '5:diamonds', '5:spades', '5:hearts', '2:hearts', '9:clubs'), enemy2: many('e2', 4) },
       last: { player: 'enemy2', cards: hand('3:clubs', '3:diamonds', '3:spades', '3:hearts', '3:clubs') } });

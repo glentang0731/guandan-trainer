@@ -35,9 +35,9 @@ const INTRO_ANSWERS: Record<SayingBranch, string> = {
   lead9: '单张',
   lead10: '对子',
   unclearPair: '对子',
-  'jokerSingle-joker': '单张',
+  'jokerSingle-joker': '小单张',
   'jokerSingle-none': '三带二',
-  smallSingles: '单张',
+  smallSingles: '小单张',
   firstStraight: '用炸弹压',
   partner: '不用炸弹，先过',
   lastOne: '单张',
@@ -74,7 +74,7 @@ function ruleFor(state: GameState): Rule {
 }
 
 const TIER2_ANSWERS: Record<Rule, string> = {
-  avoidSingle: '单张', avoidPair: '对子', leadPair: '对子', leadThree: '三张或三带二', leadSingle: '单张', leadSmall: '单张',
+  avoidSingle: '单张', avoidPair: '对子', leadPair: '对子', leadThree: '三张或三带二', leadSingle: '单张', leadSmall: '小单张',
   stop: '用炸弹压', hold: '不用炸弹，先过', pass: '不用炸弹，先过',
 };
 
@@ -127,16 +127,19 @@ function checkState(quiz: SayingQuiz): Rule {
 }
 
 describe('口诀题（每档 1000 道）', () => {
-  it('入门：点名口诀，答案按手写对照表；每个分支都出得到', () => {
+  it('入门：点名口诀，答案按手写对照表；选项已打乱（七张八张不总在第 1 项）；每个分支都出得到', () => {
     const quizzes = batch(1);
+    const lead78Positions = new Set<number>();
     for (const quiz of quizzes) {
       checkCommon(quiz);
       expect(quiz.groups).toEqual([]);
       expect(quiz.state).toBeUndefined();
       expect(quiz.options[quiz.correctIndex], quiz.prompt).toBe(INTRO_ANSWERS[quiz.branch]);
       expect(quiz.options.filter((option) => option === INTRO_ANSWERS[quiz.branch])).toHaveLength(1);
+      if (quiz.branch === 'lead78') lead78Positions.add(quiz.correctIndex);
     }
     expect(new Set(quizzes.map((quiz) => quiz.branch))).toEqual(new Set(Object.keys(INTRO_ANSWERS)));
+    expect(lead78Positions.size).toBe(4);
   });
 
   const tier2Branches = new Set<SayingBranch>();

@@ -13,6 +13,7 @@ import type { ChoiceQuiz, QuizTier } from './quiz';
 import { describePattern, describeWild } from './quiz';
 import { BLOCK_NEXT_CARDS, blockPlay, chooseReturnCard, decideAction, isBombLike, planHand } from './tableAI';
 import {
+  bestPlayForSignature,
   checkReturn,
   extraHands,
   flawDetail,
@@ -31,7 +32,7 @@ import type { FlawId, ReturnCheck, TeamplayCategory } from './teamplay';
  * 与 quiz.ts、tableAI.ts、teamplay.ts 有运行时循环引用：模块顶层不能调用它们的函数。
  */
 
-export type TeamplayBand = 'return' | 'split-wait' | 'split-stop' | 'split-free' | 'teammate-hold' | 'teammate-gift' | 'block' | 'jiefeng';
+export type TeamplayBand = 'return' | 'split-wait' | 'split-stop' | 'split-free' | 'teammate-hold' | 'teammate-gift' | 'teammate-gift-pair' | 'block' | 'jiefeng';
 
 export interface TeamplayQuiz extends ChoiceQuiz {
   kind: 'teamplay';
@@ -54,7 +55,11 @@ const MAX_OPTIONS: Record<QuizTier, number> = { 1: 3, 2: 4, 3: 4 };
 export const TEAMPLAY_BANDS: Record<TeamplayCategory, Record<QuizTier, readonly TeamplayBand[]>> = {
   return: { 1: ['return'], 2: ['return'], 3: ['return'] },
   split: { 1: ['split-wait', 'split-stop'], 2: ['split-wait', 'split-stop', 'split-free'], 3: ['split-wait', 'split-stop', 'split-free'] },
-  teammate: { 1: ['teammate-hold', 'teammate-gift'], 2: ['teammate-hold', 'teammate-gift'], 3: ['teammate-hold', 'teammate-gift'] },
+  teammate: {
+    1: ['teammate-hold', 'teammate-gift', 'teammate-gift-pair'],
+    2: ['teammate-hold', 'teammate-gift', 'teammate-gift-pair'],
+    3: ['teammate-hold', 'teammate-gift', 'teammate-gift-pair'],
+  },
   block: { 1: ['block'], 2: ['block'], 3: ['block'] },
   jiefeng: { 1: ['jiefeng'], 2: ['jiefeng'], 3: ['jiefeng'] },
 };
@@ -176,8 +181,10 @@ function playQuiz(
   const following = !!state.table.lastHand && state.table.lastHand.player !== 'self';
   const { level } = state.table;
   const picked: (Play | null)[] = [];
-  for (const play of wrong) {
+  const self = state.players.self.cards;
+  for (const raw of wrong) {
     if (picked.length >= MAX_OPTIONS[base.tier] - 1) break;
+    const play = raw ? bestPlayForSignature(self, raw, level).play : null;
     if (sameLabel(play, correct, level) || picked.some((item) => (item === null && play === null) || sameLabel(item, play, level))) continue;
     if (flawsOf(state, 'self', play ?? undefined).length === 0) continue;
     picked.push(play);
@@ -295,6 +302,23 @@ function buildTeammate(rng: Rng, seed: number, tier: QuizTier, band: TeamplayBan
     return playQuiz(rng, { seed, tier, category: 'teammate', band }, state, null, wrong,
       `${countsLine(state)}。队友出了 ${playLabel(play, level)}（他还没出完），上家过了。按教练思路，压不压？`,
       TEAMPLAY_TAKEAWAYS.teammateHold, decision.reason, [...tableGroup(state), handGroup(state)]);
+  }
+
+  if (band === 'teammate-gift-pair') {
+    const counts = { enemy1: between(rng, 3, 18), teammate: 2, enemy2: between(rng, 3, 18) };
+    const hands = { self, enemy1: take(pool, counts.enemy1), teammate: take(pool, counts.teammate), enemy2: take(pool, counts.enemy2) };
+    const state = makeState({ level, hands });
+    const decision = decideAction(state, 'self');
+    if (!decision.play || decision.play.pattern.type !== 'pair' || !decision.reason.includes('送他走')) return null;
+    const plays = generatePlays(self, level).filter((item) => item.cards.length < self.length);
+    const bigPairs = plays.filter((item) => item.pattern.type === 'pair').reverse();
+    const bigHands = shuffle(rng, plays.filter((item) => item.cards.length >= 3));
+    const byType: Play[] = [];
+    for (const item of bigHands) if (!byType.some((chosen) => chosen.pattern.type === item.pattern.type)) byType.push(item);
+    const wrong = [...bigPairs.slice(0, 1), ...byType];
+    return playQuiz(rng, { seed, tier, category: 'teammate', band }, state, decision.play, wrong,
+      `${countsLine(state)}。轮到你领出。按教练思路，出哪一手？`,
+      TEAMPLAY_TAKEAWAYS.teammateGiftPair, decision.reason, [handGroup(state)]);
   }
 
   const counts = { enemy1: between(rng, 2, 18), teammate: 1, enemy2: between(rng, 3, 18) };

@@ -22,7 +22,7 @@ import type { ChoiceQuiz, QuizTier } from './quiz';
 
 /** 整局判断题的局面，测试拿它用规则引擎重算答案。 */
 export type MatchScenario =
-  | { type: 'who' | 'double' | 'anti'; previous: DealResult; hands: Record<PlayerPosition, Card[]>; level: StandardRank }
+  | { type: 'who' | 'double' | 'anti' | 'leader'; previous: DealResult; hands: Record<PlayerPosition, Card[]>; level: StandardRank }
   | { type: 'card' | 'return'; hand: Card[]; level: StandardRank }
   | { type: 'steps' | 'next' | 'passA'; previous: DealResult; levels: MatchLevels; playedFor: Team };
 
@@ -189,6 +189,57 @@ function tributeCard(rng: Rng, base: Base, withWild: boolean): MatchQuiz | null 
 
 const SMALL = new Set(['2', '3', '4', '5', '6', '7', '8', '9', '10']);
 
+/** 进贡/抗贡后这一副谁先出牌。 */
+function tributeLeader(rng: Rng, base: Base, mode: 'single' | 'double' | 'anti'): MatchQuiz | null {
+  const doubleDown = mode === 'double' || (mode === 'anti' && rng() < 0.5);
+  const previous = randomResult(rng, doubleDown);
+  const [first] = previous.order;
+  const losers = doubleDown ? TURN_ORDER.filter((position) => TEAM_OF[position] !== TEAM_OF[first]) : [lastOf(previous)];
+  let hands: Record<PlayerPosition, Card[]>;
+  if (mode === 'anti') {
+    const counts = doubleDown ? pickOne(rng, [[1, 1], [2, 0], [0, 2]]) : [2];
+    const deck = shuffle(rng, createDeck().filter((card) => card.rank !== 'JK'));
+    const jokers = createDeck().filter((card) => card.rank === 'JK');
+    hands = Object.fromEntries(TURN_ORDER.map((position, index) => [position, deck.slice(index * 26, index * 26 + 26)])) as Record<PlayerPosition, Card[]>;
+    losers.forEach((position, index) => { hands[position] = [...hands[position], ...jokers.splice(0, counts[index])]; });
+    const plan = planTribute(previous, hands, base.level);
+    if (plan.kind !== 'anti') return null;
+    const holding = losers.map((position, index) => `${name(position)}有 ${counts[index]} 张大王`).join('，');
+    const correct = name(plan.leader);
+    const distractors = TURN_ORDER.map(name);
+    return quiz('tribute', base,
+      `上一副：${orderText(previous)}。这一副发完牌，${holding}，抗贡不用进贡。这一副由谁先出牌？`,
+      correct, distractors, rng,
+      `抗贡不用进贡，由上一副的头游（${correct}）先出。${MATCH_RULES[7]}`,
+      { type: 'leader', previous, hands, level: base.level });
+  }
+
+  hands = dealHands(rng);
+  const plan = planTribute(previous, hands, base.level);
+  if (plan.kind !== mode) return null;
+  const correct = name(plan.leader);
+  const distractors = TURN_ORDER.map(name);
+  if (mode === 'single') {
+    return quiz('tribute', base,
+      `上一副：${orderText(previous)}。末游手里不到两张大王，正常单贡。还贡后，这一副由谁先出牌？`,
+      correct, distractors, rng,
+      `单贡由进贡的人（末游${correct}）先出。${MATCH_RULES[7]}`,
+      { type: 'leader', previous, hands, level: base.level });
+  }
+  const describe = (position: PlayerPosition) => {
+    const top = tributeCandidates(hands[position], base.level)[0];
+    return `${name(position)}手里最大的是${tributeLabel(top, base.level)}`;
+  };
+  const tie = isTie(plan, base.level);
+  const explanation = tie
+    ? `两张一样大，各自交给自己的上家。${correct}交给了头游（${name(first)}），所以还贡后由${correct}先出。${MATCH_RULES[7]}`
+    : `${correct}交的牌更大，交给了头游（${name(first)}），所以还贡后由${correct}先出。${MATCH_RULES[7]}`;
+  return quiz('tribute', base,
+    `上一副：${orderText(previous)}。这一副打 ${base.level}，${losers.map(describe).join('，')}（红桃 ${base.level} 不算，也不足两张大王）。还贡后，这一副由谁先出牌？`,
+    correct, distractors, rng, explanation,
+    { type: 'leader', previous, hands, level: base.level });
+}
+
 /** 你收了贡牌：能还哪一张。 */
 function tributeReturn(rng: Rng, base: Base, mode: 'plain' | 'level' | 'none'): MatchQuiz | null {
   const deck = shuffle(rng, createDeck());
@@ -201,9 +252,19 @@ function tributeReturn(rng: Rng, base: Base, mode: 'plain' | 'level' | 'none'): 
   const correct = cardText(correctCard);
   const wrong = shuffle(rng, hand.filter((card) => !candidates.has(card.id))).map(cardText)
     .filter((text) => !hand.some((card) => candidates.has(card.id) && cardText(card) === text));
-  const why = mode === 'none'
-    ? `你手里一张 2–10 都没有，只能还最小的一张（按这一副的牌力比，级牌 ${base.level} 比 A 还大）：${correct}。`
-    : `还贡要还牌面 2–10 的牌，${correct}可以还${mode === 'level' ? `（它是级牌，但牌面是 ${base.level}，一样能还）` : ''}；J、Q、K、A 和王都不行。`;
+  let why: string;
+  if (mode === 'none') {
+    const hasBigLevel = !SMALL.has(base.level) && hand.some((card) => card.rank === base.level);
+    const levelNote = hasBigLevel ? `（按这一副的牌力比，级牌 ${base.level} 比 A 还大）` : '';
+    why = `你手里一张 2–10 都没有，只能还最小的一张${levelNote}：${correct}。`;
+  } else {
+    const tag = isWildCard(correctCard, base.level)
+      ? `（它是红桃级牌“逢人配”，按规则牌面在 2–10 里同样能还，实战一般留着自己用）`
+      : correctCard.rank === base.level
+        ? `（它是级牌，但牌面是 ${base.level}，按规则一样能还）`
+        : '';
+    why = `还贡要还牌面 2–10 的牌，${correct}可以还${tag}；J、Q、K、A 和王都不行。`;
+  }
   return quiz('tribute', base, `你上一副是头游，收到了末游的贡牌。这一副打 ${base.level}，你手里是下面这些牌，下面哪一张可以还回去？`, correct, wrong, rng,
     `${why}${MATCH_RULES[6]}`, { type: 'return', hand, level: base.level }, [{ label: '你的牌', cards: hand }]);
 }
@@ -276,9 +337,9 @@ function build(seed: number, tier: QuizTier, kind: MatchQuiz['kind'], make: (rng
 }
 
 const TRIBUTE_TYPES: Record<QuizTier, readonly string[]> = {
-  1: ['who', 'who', 'card', 'return'],
-  2: ['who', 'card-wild', 'return', 'return-level', 'double', 'anti'],
-  3: ['card-wild', 'return-level', 'return-none', 'double-tricky', 'double', 'anti', 'anti'],
+  1: ['who', 'who', 'card', 'return', 'leader-single', 'leader-anti'],
+  2: ['who', 'card-wild', 'return', 'return-level', 'double', 'anti', 'leader-single', 'leader-double', 'leader-anti'],
+  3: ['card-wild', 'return-level', 'return-none', 'double-tricky', 'double', 'anti', 'anti', 'leader-double', 'leader-anti'],
 };
 
 export function generateTributeQuiz(seed: number, tier: QuizTier): MatchQuiz {
@@ -293,6 +354,9 @@ export function generateTributeQuiz(seed: number, tier: QuizTier): MatchQuiz {
       case 'return-none': return tributeReturn(rng, base, 'none');
       case 'double': return tributeDouble(rng, base, false);
       case 'double-tricky': return tributeDouble(rng, base, true);
+      case 'leader-single': return tributeLeader(rng, base, 'single');
+      case 'leader-double': return tributeLeader(rng, base, 'double');
+      case 'leader-anti': return tributeLeader(rng, base, 'anti');
       default: return tributeAnti(rng, base);
     }
   });

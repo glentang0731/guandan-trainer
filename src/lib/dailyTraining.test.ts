@@ -94,7 +94,7 @@ describe('每日训练排课', () => {
     const lessonItems = (data: TrainingData) => data.session!.items.filter(({ segment }) => segment === 'lesson').map(({ item }) => item);
     const learned = { ...defaultTrainingData(), sessionCount: 10, lessonsDone: [...LESSON_ORDER] };
     expect(lessonUpdates(learned)).toEqual([{ lessonId: 'teamGive', fromRevision: 1 }, { lessonId: 'teamBlock', fromRevision: 1 }]);
-    expect(lessonPages('teamGive', 1).map((page) => page.title)).toEqual(['接风后第一手']);
+    expect(lessonPages('teamGive', 1).map((page) => page.title)).toEqual(['队友报双，送小对子', '接风后第一手']);
     expect(lessonPages('teamBlock', 1).map((page) => page.title)).toEqual(['下家快出完：顶牌']);
     const first = plan(learned, 40);
     expect(lessonItems(first)).toEqual([{ type: 'lesson', lessonId: 'teamGive', fromRevision: 1 }]);
@@ -148,10 +148,12 @@ describe('每日训练排课', () => {
   });
 
   it('补课排进训练后，在配合判断页先补了：回到训练时不再重播，只补了一部分就从学到的那一版接着补', () => {
+    const latestGive = lessonRevision('teamGive');
     expect(supplementFrom({ lessonRevisions: {} }, 'teamGive', 1)).toBe(1);
     expect(supplementFrom({ lessonRevisions: { teamGive: 2 } }, 'teamGive', 1)).toBe(2);
-    expect(lessonPages('teamGive', supplementFrom({ lessonRevisions: { teamGive: 2 } }, 'teamGive', 1))).toEqual([]);
-    expect(supplementFrom({ lessonRevisions: { teamGive: 2 } }, 'teamGive', undefined)).toBeUndefined();
+    expect(lessonPages('teamGive', supplementFrom({ lessonRevisions: { teamGive: 2 } }, 'teamGive', 1)).map((page) => page.title)).toEqual(['队友报双，送小对子']);
+    expect(lessonPages('teamGive', supplementFrom({ lessonRevisions: { teamGive: latestGive } }, 'teamGive', 1))).toEqual([]);
+    expect(supplementFrom({ lessonRevisions: { teamGive: latestGive } }, 'teamGive', undefined)).toBeUndefined();
   });
 
   it('第一次学一节课就记到现在这一版，不会再补', () => {

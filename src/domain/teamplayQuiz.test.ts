@@ -164,6 +164,18 @@ function checkPlayQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>, exhaustive: { wait
       for (const play of wrong) expect(play!.pattern.type !== 'single' || power(play!) >= rankPower('A', level)).toBe(true);
       break;
     }
+    case 'teammate-gift-pair': {
+      expect(last).toBeNull();
+      expect(counts.teammate).toBe(2);
+      expect(counts.enemy1).toBeGreaterThan(2);
+      expect(counts.enemy2).toBeGreaterThan(2);
+      expect(correct!.pattern.type).toBe('pair');
+      const power = (play: Play) => rankPower(play.pattern.mainRank as CardRank, level);
+      expect(power(correct!)).toBeLessThan(rankPower('A', level));
+      expect(bombs(without(self, correct!.cards), level), '送对子不拆炸弹').toBeGreaterThanOrEqual(bombs(self, level));
+      for (const play of wrong) expect(play!.cards.length >= 3 || (play!.pattern.type === 'pair' && power(play!) >= rankPower('A', level))).toBe(true);
+      break;
+    }
     case 'block': {
       const power = (play: Play) => rankPower(play.pattern.mainRank as CardRank, level);
       const aPower = rankPower('A', level);
@@ -322,7 +334,7 @@ describe('配合判断题', () => {
 
   it('每条“不行的理由”、每个分段都出现过', () => {
     expect([...seen].sort()).toEqual(['breakForReturn', 'extraHands', 'feedLast', 'giftTooBig', 'giftUnusable', 'giveWild', 'letThrough', 'pressPartner', 'tooSmallBlock', 'wasteBomb']);
-    expect([...bands].sort()).toEqual(['block', 'jiefeng', 'return', 'split-free', 'split-stop', 'split-wait', 'teammate-gift', 'teammate-hold']);
+    expect([...bands].sort()).toEqual(['block', 'jiefeng', 'return', 'split-free', 'split-stop', 'split-wait', 'teammate-gift', 'teammate-gift-pair', 'teammate-hold']);
   });
 });
 

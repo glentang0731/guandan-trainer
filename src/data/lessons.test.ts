@@ -139,4 +139,20 @@ describe('配合短课', () => {
     expect(chosen.cards.map((card) => example.cards[own.findIndex((item) => item.id === card.id)])).toEqual(['As']);
     expect(blockPlay(state, 'self')?.cards.map((card) => card.id)).toEqual(chosen.cards.map((card) => card.id));
   });
+
+  it('队友报双送小对子示例和教练（tableAI）一致：送对 4', () => {
+    const example = getLesson('teamGive').pages.find((page) => page.title.includes('报双'))!.examples[0];
+    const own = exampleCards(example, 'gp');
+    const others = (seat: PlayerPosition, count: number) => exampleCards({ ...example, cards: Array(count).fill('Qc') }, seat);
+    const seats: [PlayerPosition, Card[]][] = [['self', own], ['enemy1', others('enemy1', 8)], ['teammate', others('teammate', 2)], ['enemy2', others('enemy2', 10)]];
+    const state: GameState = {
+      players: Object.fromEntries(seats.map(([position, cards]) => [position, { position, name: position, cards, cardCount: cards.length, isOut: false, finishOrder: 0 }])) as GameState['players'],
+      table: { phase: 'playing', rulesetId: RULESET_ID, currentPlayer: 'self', lastHand: null, lastValidPlayer: 'self', roundStarter: 'self', passCount: 0, level: example.level },
+      history: [],
+      selfIndex: 0,
+    };
+    const chosen = decideAction(state, 'self').play!;
+    expect(chosen.pattern.type).toBe('pair');
+    expect(chosen.pattern.mainRank).toBe('4');
+  });
 });

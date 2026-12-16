@@ -71,12 +71,14 @@ export const SAYING_BRANCHES: Record<QuizTier, readonly SayingBranch[]> = {
 };
 
 export const LEAD_OPTIONS = ['单张', '对子', '三带二', '顺子'];
+export const SMALL_SINGLE_OPTIONS = ['小单张', '对子', '三带二', '顺子'];
 export const SIX_OPTIONS = ['单张', '对子', '三张或三带二', '顺子'];
 export const BOMB_OPTIONS = ['用炸弹压', '不用炸弹，先过'];
 export const FREE_OPTIONS = ['照常出三带二、顺子就行', '要特意改出对子', '要特意改出单张', '要特意改出三张'];
 export const PASS_OPTION = '过';
 
 function optionsFor(advice: SayingAdvice): string[] {
+  if (advice.kind === 'lead' && advice.smallOnly) return SMALL_SINGLE_OPTIONS;
   if (advice.kind === 'lead' && advice.types.includes('triple')) return SIX_OPTIONS;
   if (advice.kind === 'lead' || advice.kind === 'avoid') return LEAD_OPTIONS;
   if (advice.kind === 'free') return FREE_OPTIONS;
@@ -86,6 +88,7 @@ function optionsFor(advice: SayingAdvice): string[] {
 function answerFor(advice: SayingAdvice): string {
   switch (advice.kind) {
     case 'lead':
+      if (advice.smallOnly) return SMALL_SINGLE_OPTIONS[0];
       if (advice.types.includes('triple')) return SIX_OPTIONS[2];
       return { single: '单张', pair: '对子', tripleWithPair: '三带二' }[advice.types[0] as 'single' | 'pair' | 'tripleWithPair'];
     case 'avoid': return advice.types[0] === 'single' ? '单张' : '对子';
@@ -131,14 +134,15 @@ function introSituation(rng: Rng, branch: SayingBranch): string {
   }
 }
 
-function choice(base: Omit<SayingQuiz, 'mode' | 'correctIndex' | 'options'>, options: string[], correct: string): SayingQuiz {
-  return { ...base, mode: 'choice', options, correctIndex: options.indexOf(correct) };
+function choice(rng: Rng, base: Omit<SayingQuiz, 'mode' | 'correctIndex' | 'options'>, options: string[], correct: string): SayingQuiz {
+  const shuffled = shuffle(rng, options);
+  return { ...base, mode: 'choice', options: shuffled, correctIndex: shuffled.indexOf(correct) };
 }
 
 function introQuiz(rng: Rng, seed: number, branch: SayingBranch): SayingQuiz {
   const spec = BRANCHES[branch];
   const { name } = getSaying(spec.saying);
-  return choice({
+  return choice(rng, {
     kind: 'saying', seed, tier: 1, level: randomLevel(rng), saying: spec.saying, branch,
     prompt: `口诀“${name}”：${introSituation(rng, branch)}。按这条口诀，${questionFor(spec.advice)}`,
     groups: [],
@@ -298,15 +302,19 @@ function sceneQuiz(rng: Rng, seed: number, tier: 2 | 3, branch: SayingBranch): S
     : [];
 
   if (tier === 2) {
-    return choice({ ...base, prompt: `${situation(state, scene)}。按口诀，${questionFor(scene.advice)}`, groups: tableGroup, explanation: explain(spec.saying, lead) },
+    return choice(rng, { ...base, prompt: `${situation(state, scene)}。按口诀，${questionFor(scene.advice)}`, groups: tableGroup, explanation: explain(spec.saying, lead) },
       optionsFor(scene.advice), answerFor(scene.advice));
   }
 
   const groups = [...tableGroup, { label: '你的手牌', cards: hand }];
   if (spec.follow) {
     const bomb = generatePlays(hand, level, state.table.lastHand!.pattern).filter((play) => isBombLike(play.pattern))[0];
-    const plays: (Play | null)[] = [null, bomb];
-    const options = [PASS_OPTION, `用 ${optionLabel(bomb)} 压`];
+    const pairs = shuffle(rng, [
+      { play: null as Play | null, label: PASS_OPTION },
+      { play: bomb as Play | null, label: `用 ${optionLabel(bomb)} 压` },
+    ]);
+    const plays = pairs.map((item) => item.play);
+    const options = pairs.map((item) => item.label);
     const correct = plays.findIndex((play) => followsSaying(scene, play ?? undefined, hand.length, level) === true);
     return { ...base, mode: 'choice', prompt: `${situation(state, scene)}。按口诀，过还是用炸弹压？`, groups, options, correctIndex: correct, optionPlays: plays, explanation: explain(spec.saying, lead) };
   }

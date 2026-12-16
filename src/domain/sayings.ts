@@ -1,11 +1,10 @@
-import { canBeat, classifyHand, isWildCard, RULESET_CONFIG, STANDARD_RANKS, SUITS } from './guandanRules';
-import type { HandPattern, PatternType, StandardRank } from './guandanRules';
+import type { PatternType } from './guandanRules';
 import { PARTNER, TURN_ORDER } from './guandanGame';
 import { generatePlays } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { describePattern, typeLabel } from './quiz';
-import { DANGER_CARDS, isBombLike, planHand, threatOf } from './tableAI';
-import type { Card, GameLevel, Suit } from '@/types/guandan';
+import { canBombThenFinish, DANGER_CARDS, isBombLike, planHand, threatOf } from './tableAI';
+import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 
@@ -206,11 +205,12 @@ function nextActive(state: GameState, position: PlayerPosition): PlayerPosition 
   return null;
 }
 
-/** 不拆规划里的炸弹类也能出的牌型。 */
+/** 不拆规划里的炸弹类、且不靠逢人配替代硬凑也能出的现成牌型。 */
 function readyTypes(hand: Card[], plan: Play[], level: string): Set<PatternType> {
   const bombIds = new Set(plan.filter((play) => isBombLike(play.pattern)).flatMap((play) => play.cards.map((card) => card.id)));
   const rest = hand.filter((card) => !bombIds.has(card.id));
-  return new Set(generatePlays(rest, level).map((play) => play.pattern.type));
+  const naturalPlays = generatePlays(rest, level).filter((play) => !play.pattern.wildAssignments.some((item) => !item.natural));
+  return new Set(naturalPlays.map((play) => play.pattern.type));
 }
 
 function isOpening(state: GameState, me: PlayerPosition, opponents: PlayerPosition[]): boolean {
@@ -224,104 +224,56 @@ function leadScenes(state: GameState, me: PlayerPosition, hand: Card[], plan: Pl
   const opponents = TURN_ORDER.filter((seat) => isEnemy(me, seat) && !state.players[seat].isOut);
   const ready = readyTypes(hand, plan, level);
   const normalTypes = new Set(generatePlays(hand, level).filter((play) => !isBombLike(play.pattern)).map((play) => play.pattern.type));
-  const scenes: SayingScene[] = [];
-  const counts = [...new Set(opponents.map((seat) => state.players[seat].cardCount))];
+  const avoidScenes: SayingScene[] = [];
+  const countLeadScenes: SayingScene[] = [];
+  const freeScenes: SayingScene[] = [];
+  const counts = [...new Set(opponents.map((seat) => state.players[seat].cardCount))].sort((a, b) => a - b);
   for (const count of counts) {
     const seats = opponents.filter((seat) => state.players[seat].cardCount === count);
-    const add = (id: SayingId, advice: SayingAdvice) => scenes.push({ id, advice, seats, count });
-    if (count === 1 && [...normalTypes].some((type) => type !== 'single')) add('lastOneTwo', { kind: 'avoid', types: ['single'] });
-    if (count === 2 && [...normalTypes].some((type) => type !== 'pair')) add('lastOneTwo', { kind: 'avoid', types: ['pair'] });
-    if (count === 5 && ready.has('pair')) add('lead5pair', { kind: 'lead', types: ['pair'] });
-    if (count === 6 && (ready.has('triple') || ready.has('tripleWithPair'))) add('six', { kind: 'lead', types: ['triple', 'tripleWithPair'] });
-    if (count === 7 || count === 8) add('lead78', { kind: 'free' });
-    if (count === 9 && ready.has('single')) add('lead9single10pair', { kind: 'lead', types: ['single'] });
-    if (count === 10 && ready.has('pair')) add('lead9single10pair', { kind: 'lead', types: ['pair'] });
+    if (count === 1 && [...normalTypes].some((type) => type !== 'single')) avoidScenes.push({ id: 'lastOneTwo', advice: { kind: 'avoid', types: ['single'] }, seats, count });
+    if (count === 2 && [...normalTypes].some((type) => type !== 'pair')) avoidScenes.push({ id: 'lastOneTwo', advice: { kind: 'avoid', types: ['pair'] }, seats, count });
+    if (count === 5 && ready.has('pair')) countLeadScenes.push({ id: 'lead5pair', advice: { kind: 'lead', types: ['pair'] }, seats, count });
+    if (count === 6 && (ready.has('triple') || ready.has('tripleWithPair'))) countLeadScenes.push({ id: 'six', advice: { kind: 'lead', types: ['triple', 'tripleWithPair'] }, seats, count });
+    if (count === 7 || count === 8) freeScenes.push({ id: 'lead78', advice: { kind: 'free' }, seats, count });
+    if (count === 9 && ready.has('single')) countLeadScenes.push({ id: 'lead9single10pair', advice: { kind: 'lead', types: ['single'] }, seats, count });
+    if (count === 10 && ready.has('pair')) countLeadScenes.push({ id: 'lead9single10pair', advice: { kind: 'lead', types: ['pair'] }, seats, count });
   }
+
+  const avoidedTypes = new Set(avoidScenes.flatMap((scene) => (scene.advice.kind === 'avoid' ? scene.advice.types : [])));
   const someoneOnOne = opponents.some((seat) => state.players[seat].cardCount === 1);
-  if (!someoneOnOne && plan.filter((play) => isSmallSingle(play, level)).length >= 2) {
+  const someoneOnTwo = opponents.some((seat) => state.players[seat].cardCount === 2);
+
+  // 报单/报双优先级最高：去掉会建议出被避开牌型的张数口诀；多条张数领出口诀冲突时只留剩牌最少的危急对手。
+  const compatibleCountLeads = countLeadScenes.filter((scene) =>
+    scene.advice.kind !== 'lead' || !scene.advice.types.some((type) => avoidedTypes.has(type)
+      || (type === 'single' && someoneOnOne) || (type === 'pair' && someoneOnTwo)));
+  const chosenCountLead = compatibleCountLeads[0] ? [compatibleCountLeads[0]] : [];
+
+  const scenes: SayingScene[] = [...avoidScenes, ...chosenCountLead];
+  // 已有明确的避让或指定牌型口诀时，不再同时弹“七张八张正常出夯”（免得一边让改牌型一边说不用改）。
+  if (scenes.length === 0 && freeScenes.length > 0) scenes.push(freeScenes[0]);
+
+  const hasNonSingleLead = chosenCountLead.some((scene) => scene.advice.kind === 'lead' && !scene.advice.types.includes('single'));
+  const hasSmallSingles = !someoneOnOne && !hasNonSingleLead && plan.filter((play) => isSmallSingle(play, level)).length >= 2;
+  if (hasSmallSingles) {
     scenes.push({ id: 'smallSingles', advice: { kind: 'lead', types: ['single'], smallOnly: true }, seats: [] });
   }
+
   if (isOpening(state, me, opponents)) {
-    if (ready.has('pair')) scenes.push({ id: 'unclearPair', advice: { kind: 'lead', types: ['pair'] }, seats: [] });
-    if (hand.some((card) => card.rank === 'JK' || card.rank === 'jk')) {
+    const hasJoker = hand.some((card) => card.rank === 'JK' || card.rank === 'jk');
+    // 有两张以上小单张时，按“对子先行”的例外先走小单张，不同回合再同时弹对子或三带二互掐。
+    if (!hasSmallSingles && ready.has('pair')) {
+      scenes.push({ id: 'unclearPair', advice: { kind: 'lead', types: ['pair'] }, seats: [] });
+    }
+    if (hasJoker) {
       if (plan.some((play) => isSmallSingle(play, level))) {
         scenes.push({ id: 'jokerSingle', advice: { kind: 'lead', types: ['single'], smallOnly: true }, seats: [] });
       }
-    } else if (ready.has('tripleWithPair')) {
+    } else if (!hasSmallSingles && ready.has('tripleWithPair')) {
       scenes.push({ id: 'jokerSingle', advice: { kind: 'lead', types: ['tripleWithPair'] }, seats: [] });
     }
   }
   return scenes;
-}
-
-function combinations<T>(items: T[], size: number): T[][] {
-  if (size === 0) return [[]];
-  if (items.length < size) return [];
-  const [first, ...rest] = items;
-  return [...combinations(rest, size - 1).map((combo) => [first, ...combo]), ...combinations(rest, size)];
-}
-
-const FIVE_WINDOWS: StandardRank[][] = [
-  ['A', '2', '3', '4', '5'],
-  ...STANDARD_RANKS.slice(0, STANDARD_RANKS.length - 4).map((_, start) => STANDARD_RANKS.slice(start, start + 5) as StandardRank[]),
-];
-
-/**
- * 手里每一种炸弹类的实体组合（generatePlays 同牌力只给一种，这里不去重）：
- * 用哪几张同点数的牌、逢人配补哪个位置，都会影响剩下的牌能不能一手出完。
- */
-function bombVariants(hand: Card[], level: string): Play[] {
-  const wilds = hand.filter((card) => isWildCard(card, level));
-  const naturals = hand.filter((card) => card.suit !== null && !isWildCard(card, level));
-  const plays: Play[] = [];
-  const attempt = (natural: Card[], needs: { asRank: StandardRank; asSuit: Suit }[]) => {
-    const used = wilds.slice(0, needs.length);
-    const declarations = used.map((card, index) => ({
-      cardId: card.id ?? '',
-      asRank: needs[index].asRank as GameLevel,
-      asSuit: needs[index].asSuit,
-      natural: needs[index].asRank === card.rank && needs[index].asSuit === card.suit,
-    }));
-    const cards = [...natural, ...used];
-    const pattern = classifyHand(cards, level, declarations.length > 0 ? declarations : undefined).patterns.find(isBombLike);
-    if (pattern) plays.push({ cards, pattern });
-  };
-  for (const rank of STANDARD_RANKS) {
-    const same = naturals.filter((card) => card.rank === rank);
-    for (let wild = 0; wild <= wilds.length; wild += 1) {
-      for (let size = Math.max(0, RULESET_CONFIG.minBombSize - wild); size <= Math.min(same.length, RULESET_CONFIG.maxBombSize - wild); size += 1) {
-        for (const natural of combinations(same, size)) attempt(natural, Array.from({ length: wild }, () => ({ asRank: rank, asSuit: 'hearts' as Suit })));
-      }
-    }
-  }
-  for (const ranks of FIVE_WINDOWS) {
-    for (const suit of SUITS) {
-      const present = ranks.map((rank) => naturals.find((card) => card.suit === suit && card.rank === rank));
-      const missing = ranks.filter((_, index) => !present[index]);
-      if (missing.length > wilds.length) continue;
-      const presentRanks = ranks.filter((_, index) => present[index]);
-      for (let extra = 0; extra <= wilds.length - missing.length; extra += 1) {
-        for (const replaced of combinations(presentRanks, extra)) {
-          const natural = present.filter((card): card is Card => !!card && !replaced.includes(card.rank as StandardRank));
-          attempt(natural, [...missing, ...replaced].map((rank) => ({ asRank: rank, asSuit: suit })));
-        }
-      }
-    }
-  }
-  const big = hand.filter((card) => card.rank === 'JK');
-  const small = hand.filter((card) => card.rank === 'jk');
-  if (big.length === 2 && small.length === 2) attempt([...big, ...small], []);
-  return plays;
-}
-
-/** 有没有一种炸法压得住桌上的牌、炸完剩下的牌一手就能出完。 */
-function canBombThenFinish(hand: Card[], level: string, previous: HandPattern): boolean {
-  if (planHand(hand, level).length > 2) return false;
-  return bombVariants(hand, level).some((bomb) => {
-    if (!canBeat(bomb.pattern, previous, level)) return false;
-    const used = new Set(bomb.cards.map((card) => card.id));
-    return planHand(hand.filter((card) => !used.has(card.id)), level).length <= 1;
-  });
 }
 
 function followScenes(state: GameState, me: PlayerPosition, hand: Card[]): SayingScene[] {
@@ -351,7 +303,9 @@ function followScenes(state: GameState, me: PlayerPosition, hand: Card[]): Sayin
   if (count === 6) scenes.push({ id: 'six', advice: { kind: 'stop' }, seats, count, onlyBomb });
   if (count === 7 && bombs.length > 0) scenes.push({ id: 'bomb7not8', advice: { kind: 'stop' }, seats, count, onlyBomb });
   if (count === 8 && bombs.length > 0 && !bombThenFinish()) scenes.push({ id: 'bomb7not8', advice: { kind: 'holdBomb' }, seats, count, onlyBomb });
-  if (previous.type === 'straight' && onlyBomb && !state.players[last.player].isOut && count >= 5) {
+  // 同回合已有“别用炸弹压”（如剩 8 张打七不打八）时，不再同时弹“枪打头一顺”正面打架。
+  const holdsBomb = scenes.some((scene) => scene.advice.kind === 'holdBomb');
+  if (!holdsBomb && previous.type === 'straight' && onlyBomb && !state.players[last.player].isOut && count >= 5) {
     const enemyStraights = state.history.filter((entry) => entry.action === 'play' && isEnemy(me, entry.player) && entry.pattern?.type === 'straight');
     if (enemyStraights.length === 1) scenes.push({ id: 'firstStraight', advice: { kind: 'stop' }, seats, count, onlyBomb });
   }

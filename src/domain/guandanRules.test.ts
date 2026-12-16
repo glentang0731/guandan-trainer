@@ -143,9 +143,34 @@ describe('wildcards and jokers', () => {
       card('9', 'spades', '9s'),
     ];
     const result = classifyHand(cards, '5');
-    const flush = result.patterns.find((pattern) => pattern.type === 'straightFlush');
-    expect(flush).toBeDefined();
-    expect(flush?.wildAssignments[0]).toMatchObject({ asRank: '5', asSuit: 'spades', natural: false });
+    const flushes = result.patterns.filter((pattern) => pattern.type === 'straightFlush');
+    expect(flushes.map((pattern) => pattern.sequenceHigh)).toEqual(['10', '9']);
+    expect(flushes[0].wildAssignments[0]).toMatchObject({ asRank: '10', asSuit: 'spades', natural: false });
+    expect(flushes[1].wildAssignments[0]).toMatchObject({ asRank: '5', asSuit: 'spades', natural: false });
+  });
+
+  it('prefers the stronger pattern of the same type when wildcards allow multiple readings', () => {
+    // 顺子：红桃 5 + 6 7 8 9，默认优先 6–10（较大）而非自然当 5 的 5–9
+    const straight = classifyHand([
+      card('5', 'hearts', 'w'), card('6', 'spades', '6s'), card('7', 'clubs', '7c'),
+      card('8', 'diamonds', '8d'), card('9', 'spades', '9s'),
+    ], '5');
+    expect(getPreferredPattern(straight.patterns)?.sequenceHigh).toBe('10');
+
+    // 三带二：红桃 2 + 8 8 9 9，默认优先三张 9 带一对 8
+    const fullHouse = classifyHand([
+      card('2', 'hearts', 'w'), card('8', 'spades', '8s'), card('8', 'clubs', '8c'),
+      card('9', 'diamonds', '9d'), card('9', 'spades', '9s'),
+    ], '2');
+    expect(getPreferredPattern(fullHouse.patterns)?.mainRank).toBe('9');
+
+    // 三带二含级牌：打 5，红桃 5 + 5 5 9 9，5 是级牌比 9 大，默认优先三张 5 带一对 9
+    const levelFullHouse = classifyHand([
+      card('5', 'hearts', 'w'), card('5', 'spades', '5s'), card('5', 'clubs', '5c'),
+      card('9', 'diamonds', '9d'), card('9', 'spades', '9s'),
+    ], '5');
+    expect(getPreferredPattern(levelFullHouse.patterns)?.mainRank).toBe('5');
+    expect(getPreferredPattern([...levelFullHouse.patterns].reverse(), '5')?.mainRank).toBe('5');
   });
 
   it('does not allow a wildcard to be played as a non-level single or substitute for a joker', () => {

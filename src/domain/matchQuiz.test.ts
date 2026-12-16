@@ -47,6 +47,10 @@ function expected(quiz: MatchQuiz): string | ((option: string) => boolean) {
     }
     case 'anti':
       return planTribute(scenario.previous, scenario.hands, scenario.level).kind === 'anti' ? ANTI_OPTIONS[0] : ANTI_OPTIONS[1];
+    case 'leader': {
+      const plan = planTribute(scenario.previous, scenario.hands, scenario.level);
+      return POSITION_NAMES[plan.leader];
+    }
     case 'card': {
       const labels = new Set(tributeCandidates(scenario.hand, scenario.level).map((card) => tributeLabel(card, scenario.level)));
       return (option) => labels.has(option);
@@ -151,11 +155,33 @@ describe('整局判断题：按条文直接核对（不调用被测的出题代�
 describe('整局判断题：覆盖与可重现', () => {
   it('每档都出到设计里的各种情形', () => {
     const seen = (make: typeof generateTributeQuiz, tier: QuizTier) => new Set(batch(make, tier).map((quiz) => quiz.scenario.type));
-    expect([...seen(generateTributeQuiz, 1)].sort()).toEqual(['card', 'return', 'who']);
-    expect([...seen(generateTributeQuiz, 2)].sort()).toEqual(['anti', 'card', 'double', 'return', 'who']);
-    expect([...seen(generateTributeQuiz, 3)].sort()).toEqual(['anti', 'card', 'double', 'return']);
+    expect([...seen(generateTributeQuiz, 1)].sort()).toEqual(['card', 'leader', 'return', 'who']);
+    expect([...seen(generateTributeQuiz, 2)].sort()).toEqual(['anti', 'card', 'double', 'leader', 'return', 'who']);
+    expect([...seen(generateTributeQuiz, 3)].sort()).toEqual(['anti', 'card', 'double', 'leader', 'return']);
     expect([...seen(generateUpgradeQuiz, 1)].sort()).toEqual(['next', 'steps']);
     expect([...seen(generateUpgradeQuiz, 3)].sort()).toEqual(['next', 'passA', 'steps']);
+  });
+
+  it('进贡/抗贡后谁先出：单贡末游、双贡交给头游者（含同大给上家）、抗贡头游，三档全部覆盖', () => {
+    const all = QUIZ_TIERS.flatMap((tier) => batch(generateTributeQuiz, tier));
+    const leaders = all.filter((quiz) => quiz.scenario.type === 'leader');
+    const kinds = new Set(leaders.map((quiz) => {
+      const sc = quiz.scenario;
+      if (sc.type !== 'leader') return '';
+      return planTribute(sc.previous, sc.hands, sc.level).kind;
+    }));
+    expect(kinds).toEqual(new Set(['single', 'double', 'anti']));
+  });
+
+  it('还贡解析细节：手里无 2–10 且级牌在 2–10 时不说“级牌比 A 还大”；级牌在 2–10 内时准确说明', () => {
+    const returns = QUIZ_TIERS.flatMap((tier) => batch(generateTributeQuiz, tier)).filter((quiz) => quiz.scenario.type === 'return');
+    for (const quiz of returns) {
+      if (quiz.scenario.type !== 'return') continue;
+      const { hand, level } = quiz.scenario;
+      if (!hand.some((card) => SMALL.has(card.rank)) && SMALL.has(level)) {
+        expect(quiz.explanation).not.toContain('比 A 还大');
+      }
+    }
   });
 
   it('挑战档出到：双贡一样大、抗贡两种结果、在对手的级上到 A、升到 A 封顶、上游和下游是搭档', () => {

@@ -1,4 +1,4 @@
-import { canBeat, classifyHand, comparePatterns, isWildCard, RULESET_CONFIG, STANDARD_RANKS, SUITS } from './guandanRules';
+import { canBeat, classifyHand, comparePatterns, isWildCard, rankPower, RULESET_CONFIG, STANDARD_RANKS, SUITS } from './guandanRules';
 import type { HandPattern, PatternType, StandardRank } from './guandanRules';
 import type { Card, GameLevel, Suit, WildAssignment } from '@/types/guandan';
 
@@ -75,6 +75,18 @@ export function generatePlays(hand: Card[], level: string, previous?: HandPatter
     return { natural, needs };
   };
 
+  const pairPriority = (rank: StandardRank): number => {
+    const copies = count(rank);
+    const isLevel = rank === level;
+    if (copies === 2) return isLevel ? 2 : 0;
+    if (copies === 3) return isLevel ? 3 : 1;
+    if (copies >= RULESET_CONFIG.minBombSize) return isLevel ? 5 : 4;
+    if (copies === 1) return isLevel ? 7 : 6;
+    return isLevel ? 9 : 8;
+  };
+  const pairRanks = [...STANDARD_RANKS].sort((a, b) =>
+    pairPriority(a) - pairPriority(b) || rankPower(a, level) - rankPower(b, level));
+
   for (const rank of STANDARD_RANKS) {
     if (count(rank) > 0) emit('single', [byRank.get(rank)![0]], []);
     else if (rank === level && wilds.length > 0) emit('single', [], [{ asRank: rank, asSuit: 'hearts' }]);
@@ -87,7 +99,7 @@ export function generatePlays(hand: Card[], level: string, previous?: HandPatter
       const { natural, needs } = ofRank(rank, k);
       emit('bomb', natural, needs);
     }
-    for (const pairRank of STANDARD_RANKS) {
+    for (const pairRank of pairRanks) {
       if (pairRank === rank) continue;
       const triple = ofRank(rank, 3);
       const pair = ofRank(pairRank, 2);
