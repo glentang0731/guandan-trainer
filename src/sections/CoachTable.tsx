@@ -503,7 +503,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
         ))}
       </div>
 
-      <div ref={roundLogRef} className="min-h-[6rem] max-h-40 overflow-y-auto rounded-xl border border-white/10 bg-[#143521] p-2.5">
+      <div ref={roundLogRef} className="h-36 overflow-y-auto rounded-xl border border-white/10 bg-[#143521] p-2.5">
         {lastPlay && last ? (
           <>
             <p className="mb-1.5 text-[11px] text-gray-400">
@@ -639,7 +639,6 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
               <button type="button" onClick={() => switchQuiz(false)} className="min-h-11 w-full rounded-xl border border-border bg-secondary text-sm font-medium text-muted-foreground">不想被打断：关掉随堂提问</button>
             </div>
           )}
-          {sayingScenes.length > 0 && <SayingTips key={state.history.length} state={state} scenes={sayingScenes} />}
           {state.players.self.isOut ? (
             <div className="space-y-2 rounded-xl border border-green-500/30 bg-green-900/25 p-3">
               <p role="status" className="text-sm font-bold text-green-200">
@@ -655,10 +654,26 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
             </div>
           ) : (
             <>
-              <p className="text-xs text-gray-300">
-                你的手牌（{hand.length} 张）{round.self ? ` · 这一圈你${round.self.play ? `出了 ${describePattern(round.self.play.pattern)}` : '过了'}` : ''}
-                {myTurn && <b className="ml-1 text-yellow-300">轮到你了</b>}
-              </p>
+              <div className="flex min-h-[2.25rem] items-center rounded-lg border border-white/10 bg-[#143521] px-2.5 py-1 text-xs text-gray-200">
+                {selected.length > 0 ? (
+                  <p className="min-w-0 flex-1 truncate">
+                    已选 {selected.length} 张：
+                    {active ? (
+                      <b className="text-yellow-200">{describePattern(active)}{wildNote(active, level)}</b>
+                    ) : selectedPattern ? (
+                      <b className="text-green-200">{describePattern(selectedPattern)}{wildNote(selectedPattern, level)}</b>
+                    ) : (
+                      <span className="text-amber-200">还不成牌型</span>
+                    )}
+                    {illegalPlayReason && <span className="ml-1.5 text-red-300">· {illegalPlayReason}</span>}
+                  </p>
+                ) : (
+                  <p className="min-w-0 flex-1 truncate text-gray-300">
+                    你的手牌（{hand.length} 张）{round.self ? ` · 本圈你${round.self.play ? `出了 ${describePattern(round.self.play.pattern)}` : '过了'}` : ''}
+                    {myTurn && <b className="ml-1 text-yellow-300">· 轮到你了</b>}
+                  </p>
+                )}
+              </div>
               <GroupedHandView
                 cards={hand}
                 level={level as GameLevel}
@@ -673,34 +688,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
                 onUngroupSelected={ungroupSelected}
                 onResetGroups={resetGroups}
                 onClearSelection={clearSelection}
-                selectionPreview={selected.length > 0 ? (
-                  <div className="space-y-1 rounded-lg border border-white/10 bg-[#143521] px-2.5 py-1.5 text-xs text-gray-200">
-                    <p>
-                      已选 {selected.length} 张：
-                      {active ? (
-                        <b className="text-yellow-200">{describePattern(active)}{wildNote(active, level)}</b>
-                      ) : selectedPattern ? (
-                        <b className="text-green-200">{describePattern(selectedPattern)}{wildNote(selectedPattern, level)}</b>
-                      ) : (
-                        <span className="text-amber-200">还不成牌型</span>
-                      )}
-                    </p>
-                    {illegalPlayReason && (
-                      <p role="status" className="text-red-300">{illegalPlayReason}</p>
-                    )}
-                  </div>
-                ) : null}
               />
-
-              {message && (
-                <p
-                  role="status"
-                  className={`animate-in fade-in zoom-in-95 rounded-lg p-2.5 text-sm duration-200 motion-reduce:animate-none ${message.tone === 'error' ? 'border border-red-500/30 bg-red-900/20 text-red-100' : 'border border-yellow-500/30 bg-yellow-900/20 text-yellow-100'}`}
-                >
-                  {message.text}
-                  {tipsOn && message.saying ? ` ${message.saying}` : ''}
-                </p>
-              )}
 
               {myTurn && selected.length > 0 && choices.length > 1 && (
                 <div className="space-y-1">
@@ -740,6 +728,18 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
                   <button type="button" disabled={!canAct} aria-expanded={showOptions} onClick={() => setShowOptions((value) => !value)} className="min-h-11 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">能出什么</button>
                 </div>
               </div>
+
+              {message && (
+                <p
+                  role="status"
+                  className={`animate-in fade-in zoom-in-95 rounded-lg p-2.5 text-sm duration-200 motion-reduce:animate-none ${message.tone === 'error' ? 'border border-red-500/30 bg-red-900/20 text-red-100' : 'border border-yellow-500/30 bg-yellow-900/20 text-yellow-100'}`}
+                >
+                  {message.text}
+                  {tipsOn && message.saying ? ` ${message.saying}` : ''}
+                </p>
+              )}
+
+              {sayingScenes.length > 0 && <SayingTips key={state.history.length} state={state} scenes={sayingScenes} />}
 
               {myTurn && showOptions && (
                 <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">

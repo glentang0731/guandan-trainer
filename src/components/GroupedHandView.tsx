@@ -31,7 +31,7 @@ interface GroupedHandViewProps {
   emptyText?: string;
 }
 
-function ColumnHeader({
+function ColumnBadge({
   column,
   selectableIds,
   selectedSet,
@@ -44,35 +44,31 @@ function ColumnHeader({
 }) {
   const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedSet.has(id));
   const interactive = Boolean(onToggleColumn) && selectableIds.length > 0;
-  const isRedSuit = column.suit === 'hearts' || column.suit === 'diamonds';
-  const topTone = allSelected
-    ? 'border-yellow-400 bg-yellow-400 text-yellow-950'
-    : column.isWildColumn
-      ? 'border-yellow-400/70 bg-yellow-500/20 text-yellow-200'
-      : column.isCustom
-        ? 'border-emerald-300/60 bg-emerald-500/25 text-emerald-100'
-        : column.bombLabel
-          ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
-          : 'border-white/15 bg-white/10 text-gray-100';
+  const tagText = column.bombLabel
+    ?? (column.isCustom ? column.label : column.isWildColumn ? '配' : column.suit ? column.label : column.cards.length >= 2 ? `×${column.cards.length}` : '');
 
-  const content = (
-    <>
-      <span className={`truncate text-[11px] font-bold leading-tight ${!allSelected && isRedSuit ? 'text-red-300' : ''}`}>
-        {column.label}
-      </span>
-      <span className={`truncate text-[10px] leading-tight ${allSelected ? 'text-yellow-950/90 font-semibold' : column.bombLabel ? 'font-bold text-amber-200' : 'text-gray-300'}`}>
-        {column.bombLabel ?? `×${column.cards.length}`}
-      </span>
-    </>
-  );
+  if (!tagText) return <div className="h-5 w-[44px]" aria-hidden="true" />;
+
+  const isRedSuit = column.suit === 'hearts' || column.suit === 'diamonds';
+  const badgeStyle = allSelected
+    ? 'bg-yellow-400 text-yellow-950 font-bold'
+    : column.bombLabel
+      ? 'bg-amber-400/90 text-amber-950 font-bold'
+      : column.isCustom
+        ? 'bg-emerald-400/90 text-emerald-950 font-bold'
+        : column.isWildColumn
+          ? 'bg-yellow-400/90 text-yellow-950 font-bold'
+          : isRedSuit
+            ? 'text-red-300 font-semibold'
+            : 'text-green-200/80 font-medium';
 
   if (!interactive) {
     return (
       <div
         aria-label={columnAccessibleName(column)}
-        className={`flex min-h-11 w-[44px] flex-col items-center justify-center rounded-lg border px-0.5 text-center ${topTone}`}
+        className={`flex h-5 w-[44px] items-center justify-center rounded-full px-1 text-[10px] leading-none ${badgeStyle}`}
       >
-        {content}
+        <span className="truncate">{tagText}</span>
       </div>
     );
   }
@@ -83,9 +79,9 @@ function ColumnHeader({
       aria-pressed={allSelected}
       aria-label={`${allSelected ? '取消整列选中：' : '整列选中：'}${columnAccessibleName(column)}`}
       onClick={() => onToggleColumn?.(selectableIds)}
-      className={`flex min-h-11 w-[44px] flex-col items-center justify-center rounded-lg border px-0.5 text-center transition-colors active:scale-95 ${topTone}`}
+      className={`flex h-5 w-[44px] items-center justify-center rounded-full px-1 text-[10px] leading-none transition-colors active:scale-95 ${badgeStyle}`}
     >
-      {content}
+      <span className="truncate">{tagText}</span>
     </button>
   );
 }
@@ -200,14 +196,14 @@ export function GroupedHandView({
         {columns.length === 0 ? (
           <p className="py-4 text-center text-xs text-gray-300">{emptyText}</p>
         ) : (
-          <div className="flex flex-wrap items-start justify-center gap-x-1 gap-y-2.5">
+          <div className="flex flex-wrap items-start justify-center gap-x-1 gap-y-2">
             {columns.map((column) => {
               const selectableIds = column.cards
                 .map((card) => card.id ?? '')
                 .filter((id) => Boolean(id) && !disabledSet.has(id));
               return (
-                <div key={column.key} className="flex w-[44px] shrink-0 flex-col items-center gap-1">
-                  <ColumnHeader
+                <div key={column.key} className="flex w-[44px] shrink-0 flex-col items-center gap-0.5">
+                  <ColumnBadge
                     column={column}
                     selectableIds={selectableIds}
                     selectedSet={selectedSet}

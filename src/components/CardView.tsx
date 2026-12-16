@@ -80,11 +80,13 @@ export function CardView({ card, level, size = 'md', highlight, onClick, selecte
           {badge && selected && (
             <span data-badge={badge} aria-hidden="true" className="sr-only">{badge === 'wild' ? '配' : '级'}</span>
           )}
-          <div className="flex flex-1 items-center justify-center pb-0.5 leading-none" aria-hidden="true">
+          <div className="flex flex-1 items-end justify-center pb-1 leading-none" aria-hidden="true">
             {card.suit ? (
-              <span style={{ color, fontSize: 18, opacity: 0.85 }}>{suit}</span>
+              <span style={{ color, fontSize: 17, opacity: 0.85 }}>{suit}</span>
             ) : (
-              <span style={{ color, fontSize: 11, fontWeight: 700, opacity: 0.7 }}>{label}</span>
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill={card.rank === 'JK' ? color : 'none'} stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.85 }}>
+                <path d="M3 18h18l-2-10-4 4-3-6-3 6-4-4-2 10z" />
+              </svg>
             )}
           </div>
         </>
