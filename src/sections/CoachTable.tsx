@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { ArrowLeft, CheckCircle2, Lightbulb, ListChecks, Settings2, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, FastForward, Lightbulb, ListChecks, Settings2, XCircle } from 'lucide-react';
 import { CardView } from '@/components/CardView';
 import { GroupedHandView } from '@/components/GroupedHandView';
 import { applyGameAction, createTableGame, FINISH_NAMES, getDealResult } from '@/domain/guandanGame';
@@ -30,8 +30,12 @@ import type { SavedTable } from '@/types/training';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 
-/** 电脑玩家每步之间停一下，方便看清谁出了什么。 */
-const AI_DELAY_MS = 900;
+/** 电脑玩家出牌、过牌、以及自己出完后快进时的延迟。 */
+const AI_PLAY_DELAY_MS = 900;
+const AI_PASS_DELAY_MS = 400;
+const AI_FINISHED_DELAY_MS = 300;
+const PASS_CONFIRM_MS = 3000;
+const FAST_FORWARD_MAX_STEPS = 400;
 
 function saveTable(saveKey: string, seed: number, state: GameState | null): void {
   const data = loadTraining();
@@ -121,33 +125,51 @@ function PlayLine({ label, play, level }: { label: string; play?: Play; level: s
 }
 
 function DecisionCard({ item, level }: { item: DecisionReview; level: string }) {
+  const [expanded, setExpanded] = useState(false);
   const [showHand, setShowHand] = useState(false);
   const cards = item.planBefore.reduce((total, play) => total + play.cards.length, 0);
+  const actualLabel = item.actual ? describePattern(item.actual.pattern) : '过';
+  const suggestedLabel = item.suggested ? describePattern(item.suggested.pattern) : '过';
   return (
-    <div className={`space-y-1.5 rounded-lg border p-2 ${item.agrees ? 'border-green-500/20 bg-green-900/10' : 'border-yellow-500/30 bg-yellow-900/10'}`}>
-      <p className="text-xs text-gray-300">
-        <b className={item.agrees ? 'text-green-300' : 'text-yellow-300'}>第 {item.index + 1} 步 · {item.agrees ? '和建议一样' : '和建议不同'}</b>
-        <span className="block">{item.situation}</span>
-      </p>
-      <PlayLine label="你：" play={item.actual} level={level} />
-      {!item.agrees && <PlayLine label="教练建议：" play={item.suggested} level={level} />}
-      <p className="text-xs text-gray-200">教练的理由：{item.suggestedReason}</p>
-      {item.impact && <p className="text-xs text-gray-300">{item.impact}</p>}
-      <button type="button" aria-expanded={showHand} onClick={() => setShowHand((value) => !value)}
-        className="min-h-11 w-full rounded-lg bg-white/5 text-xs text-gray-200">
-        {showHand ? '收起当时的手牌' : '看当时的手牌'}
+    <div className={`rounded-lg border ${item.agrees ? 'border-green-500/20 bg-green-900/10' : 'border-yellow-500/30 bg-yellow-900/10'}`}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+        className="flex min-h-11 w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-xs text-gray-200"
+      >
+        <span className="min-w-0 flex-1">
+          <b className={item.agrees ? 'text-green-300' : 'text-yellow-300'}>第 {item.index + 1} 步</b>
+          <span className="ml-1.5 text-gray-200">
+            你：{actualLabel}{!item.agrees ? ` · 建议：${suggestedLabel}` : ' · 与建议一致'}
+          </span>
+        </span>
+        {expanded ? <ChevronUp className="h-4 w-4 shrink-0 text-gray-400" /> : <ChevronDown className="h-4 w-4 shrink-0 text-gray-400" />}
       </button>
-      {showHand && (
-        <div className="space-y-1">
-          <p className="text-[11px] text-gray-400">这一步出牌前你手里 {cards} 张，可以分成 {item.planBefore.length} 手（一种最少手数的分法）：</p>
-          <div className="flex flex-wrap gap-x-3 gap-y-1">
-            {item.planBefore.map((play, index) => (
-              <div key={index} className="min-w-0">
-                <p className="text-[11px] text-gray-400">{describePattern(play.pattern)}{wildNote(play.pattern, level)}</p>
-                <MiniPlay play={play} level={level} size="xs" />
+      {expanded && (
+        <div className="space-y-1.5 border-t border-white/10 p-2.5">
+          <p className="text-xs text-gray-300">{item.situation}</p>
+          <PlayLine label="你：" play={item.actual} level={level} />
+          {!item.agrees && <PlayLine label="教练建议：" play={item.suggested} level={level} />}
+          <p className="text-xs text-gray-200">教练的理由：{item.suggestedReason}</p>
+          {item.impact && <p className="text-xs text-gray-300">{item.impact}</p>}
+          <button type="button" aria-expanded={showHand} onClick={() => setShowHand((value) => !value)}
+            className="min-h-11 w-full rounded-lg bg-white/5 text-xs text-gray-200">
+            {showHand ? '收起当时的手牌' : '看当时的手牌'}
+          </button>
+          {showHand && (
+            <div className="space-y-1">
+              <p className="text-[11px] text-gray-400">这一步出牌前你手里 {cards} 张，可以分成 {item.planBefore.length} 手（一种最少手数的分法）：</p>
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                {item.planBefore.map((play, index) => (
+                  <div key={index} className="min-w-0">
+                    <p className="text-[11px] text-gray-400">{describePattern(play.pattern)}{wildNote(play.pattern, level)}</p>
+                    <MiniPlay play={play} level={level} size="xs" />
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -179,6 +201,10 @@ interface CoachTableViewProps {
   finishLabel: string;
   title?: string;
   subtitle?: ReactNode;
+  /** 标题下方附加内容（整局时用于回看进贡/还贡）。 */
+  headerExtra?: ReactNode;
+  /** 设置面板底部附加项（整局时用于中途重开）。 */
+  settingsExtra?: ReactNode;
   /** 打完后放在名次下面的内容（整局时是升级结算）。 */
   resultExtra?: ReactNode;
   /** 嵌入在每日训练里时隐藏重复顶栏返回按钮，改用圆角毡面卡片。 */
@@ -188,13 +214,16 @@ interface CoachTableViewProps {
 }
 
 /** 只管打一副：出牌、提示、电脑走牌、打完复盘。存档和下一副由外壳负责。 */
-export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, title, subtitle, resultExtra, embedded = false, groupSaveKey }: CoachTableViewProps) {
+export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, title, subtitle, headerExtra, settingsExtra, resultExtra, embedded = false, groupSaveKey }: CoachTableViewProps) {
   const [selected, setSelected] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [passConfirmPending, setPassConfirmPending] = useState(false);
   const [sortMode, setSortMode] = useState<HandSortMode>(() => loadUiPrefs().handSortMode);
   const [customGroups, setCustomGroups] = useState<string[][]>(() =>
     (groupSaveKey ? reconcileCustomGroups(loadHandGroups(groupSaveKey, game.seed), game.state.players.self.cards) : []),
   );
+  const roundLogRef = useRef<HTMLDivElement | null>(null);
+  const reviewDiffRef = useRef<HTMLDivElement | null>(null);
   const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string; saying?: string } | null>(null);
   const [showOptions, setShowOptions] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -235,13 +264,25 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
 
   useEffect(() => {
     if (state.table.phase !== 'playing' || state.table.currentPlayer === 'self') return undefined;
+    const position = state.table.currentPlayer;
+    const decision = decideAction(state, position);
+    const delay = state.players.self.isOut
+      ? AI_FINISHED_DELAY_MS
+      : decision.action.type === 'pass'
+        ? AI_PASS_DELAY_MS
+        : AI_PLAY_DELAY_MS;
     const timer = setTimeout(() => {
-      const position = state.table.currentPlayer;
-      const result = applyGameAction(state, position, decideAction(state, position).action);
+      const result = applyGameAction(state, position, decision.action);
       onState(result.valid ? result.state : applyGameAction(state, position, { type: 'pass' }).state);
-    }, AI_DELAY_MS);
+    }, delay);
     return () => clearTimeout(timer);
   }, [state, onState]);
+
+  useEffect(() => {
+    if (!passConfirmPending) return undefined;
+    const timer = setTimeout(() => setPassConfirmPending(false), PASS_CONFIRM_MS);
+    return () => clearTimeout(timer);
+  }, [passConfirmPending]);
 
   const hand = useMemo(() => sortByPower(state.players.self.cards, level), [state.players.self.cards, level]);
   const activeGroups = useMemo(() => reconcileCustomGroups(customGroups, hand), [customGroups, hand]);
@@ -261,6 +302,25 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   const differences = review?.decisions.filter((item) => !item.agrees) ?? [];
   const agreements = review?.decisions.filter((item) => item.agrees) ?? [];
   const last = state.table.lastHand;
+  const playAction: GameAction | null = useMemo(
+    () => (selected.length > 0 ? { type: 'play', cardIds: selected, patternType: active?.type, wildAssignments: active?.wildAssignments } : null),
+    [selected, active],
+  );
+  const illegalPlayReason = useMemo(
+    () => (canAct && playAction ? explainIllegal(state, playAction) : null),
+    [canAct, playAction, state],
+  );
+
+  // 牌局结束时自动回顶，方便直接看名次和复盘。
+  const hasResult = Boolean(result);
+  useEffect(() => {
+    if (hasResult) window.scrollTo({ top: 0 });
+  }, [hasResult]);
+
+  // 桌面记录新加步数时自动滚到底部，方便看清最新一手。
+  useEffect(() => {
+    if (roundLogRef.current) roundLogRef.current.scrollTop = roundLogRef.current.scrollHeight;
+  }, [roundSteps.length]);
 
   const updateCustomGroups = useCallback((next: string[][]) => {
     setCustomGroups(next);
@@ -284,18 +344,44 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
     if (reconciled.length !== activeGroups.length) updateCustomGroups(reconciled);
     setSelected([]);
     setChosen(null);
+    setPassConfirmPending(false);
     setMessage(null);
     setShowOptions(false);
   };
 
+  const handlePass = () => {
+    if (!last) return;
+    if (selected.length > 0 && !passConfirmPending) {
+      setPassConfirmPending(true);
+      setMessage({ tone: 'hint', text: `你选了 ${selected.length} 张牌，再点一次「过」才算过。` });
+      return;
+    }
+    commit({ type: 'pass' });
+  };
+
+  const fastForwardRest = () => {
+    if (!state.players.self.isOut || state.table.phase !== 'playing') return;
+    let current = state;
+    for (let step = 0; step < FAST_FORWARD_MAX_STEPS && current.table.phase === 'playing'; step += 1) {
+      const position = current.table.currentPlayer;
+      if (position === 'self') break;
+      const decision = decideAction(current, position);
+      const outcome = applyGameAction(current, position, decision.action);
+      current = outcome.valid ? outcome.state : applyGameAction(current, position, { type: 'pass' }).state;
+    }
+    onState(current);
+  };
+
   const toggleCard = (id: string) => {
     setChosen(null);
+    setPassConfirmPending(false);
     setMessage(null);
     setSelected((previous) => (previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]));
   };
 
   const toggleColumn = (cardIds: string[]) => {
     setChosen(null);
+    setPassConfirmPending(false);
     setMessage(null);
     setSelected((previous) => {
       const allSelected = cardIds.length > 0 && cardIds.every((id) => previous.includes(id));
@@ -310,6 +396,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
     updateCustomGroups(addCustomGroup(activeGroups, selected, hand));
     setSelected([]);
     setChosen(null);
+    setPassConfirmPending(false);
     setMessage(null);
   };
 
@@ -320,6 +407,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
     if (next.length !== activeGroups.length) updateCustomGroups(next);
     setSelected([]);
     setChosen(null);
+    setPassConfirmPending(false);
   };
 
   const resetGroups = () => {
@@ -329,12 +417,15 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   const clearSelection = () => {
     setSelected([]);
     setChosen(null);
+    setPassConfirmPending(false);
     setMessage(null);
   };
 
   const pick = (play: Play) => {
     setSelected(play.cards.map((card) => card.id ?? ''));
     setChosen(choiceKey(play.pattern));
+    setPassConfirmPending(false);
+    setShowOptions(false);
     setMessage(null);
   };
 
@@ -383,6 +474,8 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
         )}
       </div>
 
+      {headerExtra}
+
       {showSettings && !result && (
         <div className="space-y-2 rounded-xl border border-white/10 bg-[#1a3d26] p-3">
           <p className="text-xs font-bold text-gray-300">牌桌设置</p>
@@ -400,6 +493,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
           <p className="text-[11px] text-gray-400">
             {tipsOn ? `轮到你时，用得上的口诀显示在手牌上方，点开看意思。“对家的牌不压”只在你能用炸弹压队友时提醒，每天最多 ${PARTNER_TIPS_PER_DAY} 次。` : '打开后，轮到你时提醒用得上的口诀。'}
           </p>
+          {settingsExtra}
         </div>
       )}
 
@@ -409,7 +503,7 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
         ))}
       </div>
 
-      <div className="min-h-[5.5rem] rounded-xl border border-white/10 bg-[#143521] p-2.5">
+      <div ref={roundLogRef} className="min-h-[6rem] max-h-40 overflow-y-auto rounded-xl border border-white/10 bg-[#143521] p-2.5">
         {lastPlay && last ? (
           <>
             <p className="mb-1.5 text-[11px] text-gray-400">
@@ -442,6 +536,18 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
             <p className="mt-1 text-sm text-gray-200">名次：{result.order.map((position, index) => `${FINISH_NAMES[index + 1]} ${POSITION_NAMES[position]}`).join(' · ')}</p>
             {resultExtra}
           </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => reviewDiffRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="min-h-11 rounded-xl bg-white/10 text-sm font-semibold text-white"
+            >
+              看差异复盘（{differences.length}）
+            </button>
+            <button type="button" onClick={finish} className="min-h-11 rounded-xl bg-yellow-500 text-sm font-bold text-black">
+              {finishLabel}
+            </button>
+          </div>
           <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
             <h3 className="text-sm font-bold text-gray-200">复盘总结（基础建议，仅供参考）</h3>
             <p className="text-sm text-gray-200">{review.summary}</p>
@@ -468,8 +574,9 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
             </div>
           </div>
 
-          <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
+          <div ref={reviewDiffRef} className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
             <h3 className="text-sm font-bold text-gray-200">② 你的每次决定 vs 教练建议</h3>
+            {differences.length > 0 && <p className="text-xs text-gray-400">点开任意一条看牌面与教练理由</p>}
             {review.decisions.length === 0 && <p className="text-sm text-gray-300">这一副你还没轮到出牌就结束了。</p>}
             {review.decisions.length > 0 && differences.length === 0
               ? <p className="text-sm text-gray-300">每一次都和教练建议一样。</p>
@@ -533,99 +640,128 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
             </div>
           )}
           {sayingScenes.length > 0 && <SayingTips key={state.history.length} state={state} scenes={sayingScenes} />}
-          <p className="text-xs text-gray-300">
-            你的手牌（{hand.length} 张）{round.self ? ` · 这一圈你${round.self.play ? `出了 ${describePattern(round.self.play.pattern)}` : '过了'}` : ''}
-            {myTurn && <b className="ml-1 text-yellow-300">轮到你了</b>}
-          </p>
-          <GroupedHandView
-            cards={hand}
-            level={level as GameLevel}
-            sortMode={sortMode}
-            onSortChange={handleSortChange}
-            customGroups={activeGroups}
-            selectedIds={selected}
-            onToggleCard={toggleCard}
-            onToggleColumn={toggleColumn}
-            canGroup
-            onGroupSelected={groupSelected}
-            onUngroupSelected={ungroupSelected}
-            onResetGroups={resetGroups}
-            onClearSelection={clearSelection}
-            selectionPreview={selected.length > 0 ? (
-              <p className="rounded-lg border border-white/10 bg-[#143521] px-2.5 py-1.5 text-xs text-gray-200">
-                已选 {selected.length} 张：
-                {active ? (
-                  <b className="text-yellow-200">{describePattern(active)}{wildNote(active, level)}</b>
-                ) : selectedPattern ? (
-                  <b className="text-green-200">{describePattern(selectedPattern)}{wildNote(selectedPattern, level)}</b>
-                ) : (
-                  <span className="text-amber-200">还不成牌型</span>
-                )}
+          {state.players.self.isOut ? (
+            <div className="space-y-2 rounded-xl border border-green-500/30 bg-green-900/25 p-3">
+              <p role="status" className="text-sm font-bold text-green-200">
+                你已经出完（{FINISH_NAMES[state.players.self.finishOrder]}），正在看其他三家打完…
               </p>
-            ) : null}
-          />
-
-          {message && (
-            <p
-              role="status"
-              className={`animate-in fade-in zoom-in-95 rounded-lg p-2.5 text-sm duration-200 motion-reduce:animate-none ${message.tone === 'error' ? 'border border-red-500/30 bg-red-900/20 text-red-100' : 'border border-yellow-500/30 bg-yellow-900/20 text-yellow-100'}`}
-            >
-              {message.text}
-              {tipsOn && message.saying ? ` ${message.saying}` : ''}
-            </p>
-          )}
-
-          {myTurn && selected.length > 0 && choices.length > 1 && (
-            <div className="space-y-1">
-              <p className="text-xs text-gray-300">这几张有多种出法，选一种：</p>
-              <div className="flex flex-wrap gap-2">
-                {choices.map((pattern) => (
-                  <button key={choiceKey(pattern)} type="button" aria-pressed={pattern === active} onClick={() => setChosen(choiceKey(pattern))}
-                    className={`min-h-11 rounded-lg px-3 text-sm ${pattern === active ? 'bg-yellow-500 font-bold text-black' : 'bg-white/10 text-gray-100'}`}>
-                    {describePattern(pattern)}{wildNote(pattern, level)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <button
-              type="button"
-              disabled={!canAct || selected.length === 0}
-              onClick={() => commit({ type: 'play', cardIds: selected, patternType: active?.type, wildAssignments: active?.wildAssignments })}
-              className="min-h-12 w-full rounded-xl bg-yellow-500 text-base font-bold text-black disabled:opacity-30"
-            >
-              {selected.length > 0 ? `出这 ${selected.length} 张` : '出牌'}
-            </button>
-            <div className="grid grid-cols-3 gap-2">
-              <button type="button" disabled={!canAct} onClick={() => commit({ type: 'pass' })} className="min-h-11 rounded-xl bg-white/15 text-sm font-semibold text-white disabled:opacity-30">过</button>
-              <button type="button" disabled={!canAct} onClick={hint} className="flex min-h-11 items-center justify-center gap-1 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">
-                <Lightbulb className="h-4 w-4 text-yellow-400" />提示
+              <button
+                type="button"
+                onClick={fastForwardRest}
+                className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-yellow-500 text-sm font-bold text-black"
+              >
+                <FastForward className="h-4 w-4" />直接看结果
               </button>
-              <button type="button" disabled={!canAct} aria-expanded={showOptions} onClick={() => setShowOptions((value) => !value)} className="min-h-11 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">能出什么</button>
             </div>
-          </div>
-
-          {myTurn && showOptions && (
-            <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
-              {options.length === 0
-                ? <p className="text-sm text-gray-200">没有能压过 {last?.pattern ? describePattern(last.pattern) : '上一手'} 的牌，只能过。</p>
-                : options.map((group) => (
-                  <div key={group.type}>
-                    <p className="mb-1 text-xs font-bold text-gray-300">{typeLabel(group.type)}（{group.plays.length} 种）</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {group.plays.map((play) => (
-                        <button key={choiceKey(play.pattern)} type="button" onClick={() => pick(play)}
-                          className="min-h-11 rounded-lg bg-white/10 px-2.5 text-xs text-gray-100">
-                          {describePattern(play.pattern).replace(`${typeLabel(group.type)} `, '')}{wildNote(play.pattern, level)}
-                        </button>
-                      ))}
-                    </div>
+          ) : (
+            <>
+              <p className="text-xs text-gray-300">
+                你的手牌（{hand.length} 张）{round.self ? ` · 这一圈你${round.self.play ? `出了 ${describePattern(round.self.play.pattern)}` : '过了'}` : ''}
+                {myTurn && <b className="ml-1 text-yellow-300">轮到你了</b>}
+              </p>
+              <GroupedHandView
+                cards={hand}
+                level={level as GameLevel}
+                sortMode={sortMode}
+                onSortChange={handleSortChange}
+                customGroups={activeGroups}
+                selectedIds={selected}
+                onToggleCard={toggleCard}
+                onToggleColumn={toggleColumn}
+                canGroup
+                onGroupSelected={groupSelected}
+                onUngroupSelected={ungroupSelected}
+                onResetGroups={resetGroups}
+                onClearSelection={clearSelection}
+                selectionPreview={selected.length > 0 ? (
+                  <div className="space-y-1 rounded-lg border border-white/10 bg-[#143521] px-2.5 py-1.5 text-xs text-gray-200">
+                    <p>
+                      已选 {selected.length} 张：
+                      {active ? (
+                        <b className="text-yellow-200">{describePattern(active)}{wildNote(active, level)}</b>
+                      ) : selectedPattern ? (
+                        <b className="text-green-200">{describePattern(selectedPattern)}{wildNote(selectedPattern, level)}</b>
+                      ) : (
+                        <span className="text-amber-200">还不成牌型</span>
+                      )}
+                    </p>
+                    {illegalPlayReason && (
+                      <p role="status" className="text-red-300">{illegalPlayReason}</p>
+                    )}
                   </div>
-                ))}
-              <p className="text-[11px] text-gray-400">点一种就帮你选好牌，再按“出牌”。同样大小的出法只列一种。</p>
-            </div>
+                ) : null}
+              />
+
+              {message && (
+                <p
+                  role="status"
+                  className={`animate-in fade-in zoom-in-95 rounded-lg p-2.5 text-sm duration-200 motion-reduce:animate-none ${message.tone === 'error' ? 'border border-red-500/30 bg-red-900/20 text-red-100' : 'border border-yellow-500/30 bg-yellow-900/20 text-yellow-100'}`}
+                >
+                  {message.text}
+                  {tipsOn && message.saying ? ` ${message.saying}` : ''}
+                </p>
+              )}
+
+              {myTurn && selected.length > 0 && choices.length > 1 && (
+                <div className="space-y-1">
+                  <p className="text-xs text-gray-300">这几张有多种出法，选一种：</p>
+                  <div className="flex flex-wrap gap-2">
+                    {choices.map((pattern) => (
+                      <button key={choiceKey(pattern)} type="button" aria-pressed={pattern === active} onClick={() => setChosen(choiceKey(pattern))}
+                        className={`min-h-11 rounded-lg px-3 text-sm ${pattern === active ? 'bg-yellow-500 font-bold text-black' : 'bg-white/10 text-gray-100'}`}>
+                        {describePattern(pattern)}{wildNote(pattern, level)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={!canAct || selected.length === 0 || Boolean(illegalPlayReason)}
+                  onClick={() => playAction && commit(playAction)}
+                  className="min-h-12 w-full rounded-xl bg-yellow-500 text-base font-bold text-black disabled:opacity-30"
+                >
+                  {selected.length > 0 ? `出这 ${selected.length} 张` : '出牌'}
+                </button>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    disabled={!canAct || !last}
+                    onClick={handlePass}
+                    className={`min-h-11 rounded-xl text-sm font-semibold disabled:opacity-30 ${passConfirmPending ? 'bg-amber-500 text-black' : 'bg-white/15 text-white'}`}
+                  >
+                    {passConfirmPending ? '确认过' : '过'}
+                  </button>
+                  <button type="button" disabled={!canAct} onClick={hint} className="flex min-h-11 items-center justify-center gap-1 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">
+                    <Lightbulb className="h-4 w-4 text-yellow-400" />提示
+                  </button>
+                  <button type="button" disabled={!canAct} aria-expanded={showOptions} onClick={() => setShowOptions((value) => !value)} className="min-h-11 rounded-xl bg-white/10 text-sm text-white disabled:opacity-30">能出什么</button>
+                </div>
+              </div>
+
+              {myTurn && showOptions && (
+                <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
+                  {options.length === 0
+                    ? <p className="text-sm text-gray-200">没有能压过 {last?.pattern ? describePattern(last.pattern) : '上一手'} 的牌，只能过。</p>
+                    : options.map((group) => (
+                      <div key={group.type}>
+                        <p className="mb-1 text-xs font-bold text-gray-300">{typeLabel(group.type)}（{group.plays.length} 种）</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {group.plays.map((play) => (
+                            <button key={choiceKey(play.pattern)} type="button" onClick={() => pick(play)}
+                              className="min-h-11 rounded-lg bg-white/10 px-2.5 text-xs text-gray-100">
+                              {describePattern(play.pattern).replace(`${typeLabel(group.type)} `, '')}{wildNote(play.pattern, level)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  <p className="text-[11px] text-gray-400">点一种就帮你选好牌并收起列表，再按“出牌”。同样大小的出法只列一种。</p>
+                </div>
+              )}
+            </>
           )}
         </>
       )}

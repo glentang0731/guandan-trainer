@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Lightbulb, Trophy } from 'lucide-react';
-import { CardTable } from '@/components/CardTable';
+import { ArrowLeft, ChevronDown, ChevronUp, Lightbulb, RotateCcw, Trophy } from 'lucide-react';
+import { ConfirmDialog } from '@/components/app';
 import { CardView } from '@/components/CardView';
-import { cardText, TEAM_NAMES } from '@/domain/guandanMatch';
-import type { CardTransfer } from '@/domain/guandanMatch';
+import { GroupedHandView } from '@/components/GroupedHandView';
+import { cardText, returnCandidates, TEAM_NAMES } from '@/domain/guandanMatch';
+import type { CardTransfer, TributePlan } from '@/domain/guandanMatch';
 import {
   chooseReturn,
   chooseTribute,
@@ -17,8 +18,10 @@ import {
 import type { MatchSave, MatchView } from '@/domain/matchTable';
 import { chooseReturnCard, chooseTributeCard } from '@/domain/tableAI';
 import { sortByPower } from '@/lib/cardSort';
+import type { HandSortMode } from '@/lib/handLayout';
 import { recordTableResult } from '@/lib/dailyTraining';
-import { loadTraining, saveTraining } from '@/lib/storage';
+import { loadTraining, saveHandGroups, saveTraining } from '@/lib/storage';
+import { loadUiPrefs, setHandSortMode } from '@/lib/uiPrefs';
 import type { GameLevel } from '@/types/guandan';
 import type { GameState } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
@@ -53,6 +56,34 @@ function TransferRow({ item, kind, level }: { item: CardTransfer; kind: '进贡'
   );
 }
 
+function TributeRecallBanner({ plan, returns, level }: { plan: TributePlan; returns: CardTransfer[]; level: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-xl border border-white/10 bg-[#1a3d26]">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-xs font-medium text-yellow-200"
+      >
+        <span>{open ? '收起这一副的进贡 / 还贡' : '查看这一副的进贡 / 还贡'}</span>
+        {open ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
+      </button>
+      {open && (
+        <div className="space-y-2 border-t border-white/10 px-3 py-2.5">
+          <p className="text-xs text-gray-200">{plan.text}</p>
+          {plan.tributes.length > 0 && (
+            <ul className="space-y-1">
+              {plan.tributes.map((item) => <TransferRow key={`t-${item.from}`} item={item} kind="进贡" level={level} />)}
+              {returns.map((item) => <TransferRow key={`r-${item.from}`} item={item} kind="还贡" level={level} />)}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** 开打前：讲清这一副的进贡，轮到你时由你挑贡牌或还牌。 */
 function BeforeDeal({ view, onSave }: { view: MatchView; onSave: (save: MatchSave) => void }) {
   const { save } = view;
@@ -60,8 +91,18 @@ function BeforeDeal({ view, onSave }: { view: MatchView; onSave: (save: MatchSav
   const { level, plan, pending, returns } = prepared;
   const [picked, setPicked] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string } | null>(null);
+  const [sortMode, setSortMode] = useState<HandSortMode>(() => loadUiPrefs().handSortMode);
+  const handleSortChange = (mode: HandSortMode) => {
+    setSortMode(mode);
+    setHandSortMode(mode);
+  };
   const last = save.log[save.log.length - 1];
   const hand = useMemo(() => (pending?.kind === 'return' ? sortByPower(pending.hand, level) : []), [pending, level]);
+  const returnDisabledIds = useMemo(() => {
+    if (pending?.kind !== 'return') return [];
+    const allowed = new Set(returnCandidates(pending.hand, level).map((card) => card.id ?? ''));
+    return hand.map((card) => card.id ?? '').filter((id) => Boolean(id) && !allowed.has(id));
+  }, [pending, hand, level]);
   const dealtHand = useMemo(() => (pending?.kind === 'tribute' ? sortByPower(prepared.dealt.self, level) : []), [pending, prepared.dealt, level]);
   const openingHand = useMemo(() => (prepared.start ? sortByPower(prepared.start.hands.self, level) : []), [prepared.start, level]);
 
@@ -116,8 +157,13 @@ function BeforeDeal({ view, onSave }: { view: MatchView; onSave: (save: MatchSav
               ))}
             </div>
             <p className="text-xs text-gray-300">你这一副发到的牌（{dealtHand.length} 张），看看哪张在同花顺里：</p>
-            <CardTable cards={dealtHand} level={level as GameLevel} size="sm"
-              selectedIndices={dealtHand.flatMap((card, index) => (card.id === picked ? [index] : []))} />
+            <GroupedHandView
+              cards={dealtHand}
+              level={level as GameLevel}
+              sortMode={sortMode}
+              onSortChange={handleSortChange}
+              selectedIds={picked ? [picked] : []}
+            />
           </>
         )}
 
@@ -128,11 +174,17 @@ function BeforeDeal({ view, onSave }: { view: MatchView; onSave: (save: MatchSav
               <CardView card={pending.received} level={level as GameLevel} size="sm" />
             </div>
             <p className="text-sm text-gray-200">
-              现在你要还一张牌给{POSITION_NAMES[pending.to]}：挑一张牌面 2–10 的牌（2–10 里的级牌、红桃级牌也能还）；手里一张都没有才还最小的一张。
+              现在你要还一张牌给{POSITION_NAMES[pending.to]}：挑一张牌面 2–10 的牌（2–10 里的级牌、红桃级牌也能还）；手里一张都没有才还最小的一张。不能还的牌已变灰。
             </p>
-            <CardTable cards={hand} level={level as GameLevel} size="sm"
-              selectedIndices={hand.flatMap((card, index) => (card.id === picked ? [index] : []))}
-              onCardClick={(index) => { setPicked(hand[index].id ?? null); setMessage(null); }} />
+            <GroupedHandView
+              cards={hand}
+              level={level as GameLevel}
+              sortMode={sortMode}
+              onSortChange={handleSortChange}
+              selectedIds={picked ? [picked] : []}
+              disabledIds={returnDisabledIds}
+              onToggleCard={(id) => { setPicked((prev) => (prev === id ? null : id)); setMessage(null); }}
+            />
           </>
         )}
 
@@ -166,7 +218,7 @@ function BeforeDeal({ view, onSave }: { view: MatchView; onSave: (save: MatchSav
       {openingHand.length > 0 && (
         <div className="space-y-2 rounded-xl bg-[#1a3d26] p-3">
           <h3 className="text-sm font-bold text-gray-200">你开打时的手牌（{plan && plan.tributes.length > 0 ? '进贡、还贡之后，' : ''}{openingHand.length} 张）</h3>
-          <CardTable cards={openingHand} level={level as GameLevel} size="sm" />
+          <GroupedHandView cards={openingHand} level={level as GameLevel} sortMode={sortMode} onSortChange={handleSortChange} />
         </div>
       )}
 
@@ -213,7 +265,8 @@ export function CoachMatch({ onBack }: { onBack: () => void }) {
     const restored = restoreMatch(loadTraining().match, randomSeed());
     return restored.save.match.winner ? resolveMatch(newMatchSave(randomSeed())) : restored;
   });
-  const { save, game } = view;
+  const [confirmRestart, setConfirmRestart] = useState(false);
+  const { save, game, prepared } = view;
 
   useEffect(() => persist(save), [save]);
 
@@ -221,6 +274,12 @@ export function CoachMatch({ onBack }: { onBack: () => void }) {
     setView(resolveMatch(next));
     window.scrollTo({ top: 0 });
   }, []);
+
+  const restartMatch = useCallback(() => {
+    setConfirmRestart(false);
+    saveHandGroups('match', save.seed, null);
+    update(newMatchSave(randomSeed()));
+  }, [save.seed, update]);
 
   const onState = useCallback((state: GameState) => {
     setView((previous) => ({ ...previous, save: { ...previous.save, state }, game: previous.game && { ...previous.game, state } }));
@@ -232,20 +291,50 @@ export function CoachMatch({ onBack }: { onBack: () => void }) {
     return <MatchOver save={save} onBack={onBack} onRestart={() => update(newMatchSave(randomSeed()))} />;
   }
 
+  const restartDialog = (
+    <ConfirmDialog
+      open={confirmRestart}
+      title="重开一整局？"
+      confirmLabel="重开一局"
+      danger
+      onConfirm={restartMatch}
+      onCancel={() => setConfirmRestart(false)}
+    >
+      <p>当前第 {save.match.dealNumber} 副的进度会被清掉，从头从 2 打起。中途重开不会记入战绩。</p>
+    </ConfirmDialog>
+  );
+
   if (game) {
     return (
-      <CoachTableView key={`${save.match.dealNumber}-${save.seed}`} game={game} onState={onState} onPause={onBack} groupSaveKey="match"
-        title="整局 · 基础水平电脑" subtitle={<MatchHeader save={save} />}
-        resultExtra={settlement && (
-          <p className={`mt-2 rounded-lg p-2 text-sm font-bold ${settlement.passedA ? 'bg-green-900/40 text-green-200' : 'bg-black/20 text-yellow-100'}`}>
-            {settlement.text}
-          </p>
-        )}
-        finishLabel={settlement?.passedA ? '看整局结果' : `下一副（第 ${save.match.dealNumber + 1} 副）`}
-        onFinish={(won) => {
-          recordTableResult(won);
-          update(nextDeal(save, randomSeed()));
-        }} />
+      <>
+        <CoachTableView key={`${save.match.dealNumber}-${save.seed}`} game={game} onState={onState} onPause={onBack} groupSaveKey="match"
+          title="整局 · 基础水平电脑" subtitle={<MatchHeader save={save} />}
+          headerExtra={prepared?.plan ? (
+            <TributeRecallBanner plan={prepared.plan} returns={prepared.returns} level={prepared.level} />
+          ) : null}
+          settingsExtra={(
+            <div className="border-t border-white/10 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmRestart(true)}
+                className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-red-400/30 bg-red-900/25 px-3 text-sm font-medium text-red-100"
+              >
+                <RotateCcw className="h-4 w-4" />重开一局（不记战绩）
+              </button>
+            </div>
+          )}
+          resultExtra={settlement && (
+            <p className={`mt-2 rounded-lg p-2 text-sm font-bold ${settlement.passedA ? 'bg-green-900/40 text-green-200' : 'bg-black/20 text-yellow-100'}`}>
+              {settlement.text}
+            </p>
+          )}
+          finishLabel={settlement?.passedA ? '看整局结果' : `下一副（第 ${save.match.dealNumber + 1} 副）`}
+          onFinish={(won) => {
+            recordTableResult(won);
+            update(nextDeal(save, randomSeed()));
+          }} />
+        {restartDialog}
+      </>
     );
   }
 
@@ -259,8 +348,17 @@ export function CoachMatch({ onBack }: { onBack: () => void }) {
           <h2 className="text-base font-bold text-white">整局 · 基础水平电脑</h2>
           <div className="text-xs text-yellow-200"><MatchHeader save={save} /></div>
         </div>
+        <button
+          type="button"
+          onClick={() => setConfirmRestart(true)}
+          aria-label="重开一局"
+          className="min-h-11 shrink-0 rounded-lg bg-white/10 px-2.5 text-xs text-gray-200"
+        >
+          重开
+        </button>
       </div>
       <BeforeDeal key={`${save.match.dealNumber}-${save.seed}-${JSON.stringify(save.choices)}`} view={view} onSave={update} />
+      {restartDialog}
     </div>
   );
 }
