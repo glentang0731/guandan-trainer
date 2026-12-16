@@ -141,6 +141,11 @@ export function clearTrainingData(): void {
   for (const key of LEGACY_KEYS) safeRemoveItem(key);
 }
 
+/** 记录成功导出或复制备份的时间（不改 SCHEMA_VERSION）。 */
+export function recordBackupTime(now = Date.now()): void {
+  saveTraining({ ...loadTraining(), lastBackupAt: now });
+}
+
 export function getDefaultStats(): UserStats {
   return {
     totalAttempts: 0,
@@ -226,12 +231,18 @@ export function applyQuizAnswer(stats: UserStats, correct: boolean): UserStats {
   return next;
 }
 
+/** 仅标记今天活跃（更新连续天数与最后活跃日，不增加总题数，供单打牌桌等使用）。 */
+export function applyActiveToday(stats: UserStats, now = new Date()): UserStats {
+  const next: UserStats = { ...stats };
+  markActiveToday(next, now);
+  return next;
+}
+
 export function recordQuizAnswer(correct: boolean) {
   saveStats(applyQuizAnswer(loadStats(), correct));
 }
 
-function markActiveToday(stats: UserStats): void {
-  const now = new Date();
+function markActiveToday(stats: UserStats, now = new Date()): void {
   const today = getLocalDateKey(now);
   const yesterday = getLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
   if (stats.lastActiveDate === today) {

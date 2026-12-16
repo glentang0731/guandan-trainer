@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Home, Dices, Trophy, BookOpen } from 'lucide-react';
 import { HomePage } from '@/sections/HomePage';
 import { TrainingPage } from '@/sections/TrainingPage';
@@ -13,24 +13,21 @@ import { RandomArrangePractice } from '@/sections/RandomArrange';
 import { CoachTablePractice } from '@/sections/CoachTable';
 import { CoachMatch } from '@/sections/CoachMatch';
 import { MatchQuizPractice } from '@/sections/MatchQuizPractice';
-import type { MatchQuizKind } from '@/sections/MatchQuizPractice';
 import { MemoryReplayPractice } from '@/sections/MemoryReplay';
-import type { QuizTier } from '@/domain/quiz';
+import { LessonReaderPage, LessonsCatalog } from '@/sections/LessonsCatalog';
+import { tierFor } from '@/lib/dailyTraining';
+import {
+  hasPushedSubPage,
+  INITIAL_NAV,
+  parseNavState,
+  pushNavHistory,
+  replaceNavHistory,
+} from '@/lib/navigation';
+import type { NavState, SubPage, Tab } from '@/lib/navigation';
+import { loadTraining } from '@/lib/storage';
 import { loadUiPrefs } from '@/lib/uiPrefs';
+import type { AbilityKey } from '@/types/training';
 import { cn } from '@/lib/utils';
-
-type Tab = 'home' | 'training' | 'progress' | 'cheatsheet';
-type SubPage =
-  | { type: 'daily' }
-  | { type: 'arrange'; levelKey: string }
-  | { type: 'randomArrange'; tier: QuizTier }
-  | { type: 'memory'; levelKey: string }
-  | { type: 'simulation' }
-  | { type: 'match' }
-  | { type: 'matchQuiz'; kind: MatchQuizKind }
-  | { type: 'memoryReplay' }
-  | { type: 'about' }
-  | null;
 
 const TAB_LABELS: Record<Tab, string> = {
   home: '首页',
@@ -40,50 +37,145 @@ const TAB_LABELS: Record<Tab, string> = {
 };
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('home');
-  const [subPage, setSubPage] = useState<SubPage>(null);
+  const [nav, setNav] = useState<NavState>(() => parseNavState(window.history.state) ?? INITIAL_NAV);
   const [showOnboarding, setShowOnboarding] = useState(() => !loadUiPrefs().onboardingDone);
+  const mainRef = useRef<HTMLElement>(null);
+  const navRef = useRef<NavState>(nav);
+
+  const tab = nav.tab;
+  const subPage = nav.stack.length > 0 ? nav.stack[nav.stack.length - 1] : null;
+
+  useEffect(() => {
+    navRef.current = nav;
+  }, [nav]);
+
+  useEffect(() => {
+    if (!parseNavState(window.history.state)) {
+      replaceNavHistory(navRef.current);
+    }
+    const onPopState = (event: PopStateEvent) => {
+      const next = parseNavState(event.state) ?? INITIAL_NAV;
+      navRef.current = next;
+      setNav(next);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [tab, nav.stack]);
+
+  const switchTab = useCallback((nextTab: Tab) => {
+    const next: NavState = { tab: nextTab, stack: [] };
+    navRef.current = next;
+    replaceNavHistory(next);
+    setNav(next);
+  }, []);
+
+  const openSubPage = useCallback((page: SubPage) => {
+    const current = navRef.current;
+    const next: NavState = { tab: current.tab, stack: [...current.stack, page] };
+    navRef.current = next;
+    pushNavHistory(next);
+    setNav(next);
+  }, []);
+
+  const closeSubPage = useCallback(() => {
+    if (hasPushedSubPage()) {
+      window.history.back();
+      return;
+    }
+    const current = navRef.current;
+    if (current.stack.length === 0) return;
+    const next: NavState = { tab: current.tab, stack: current.stack.slice(0, -1) };
+    navRef.current = next;
+    replaceNavHistory(next);
+    setNav(next);
+  }, []);
+
+  const openAbilityPractice = useCallback((ability: AbilityKey, backLabel: string) => {
+    if (ability === 'arrange') {
+      const tier = tierFor(loadTraining().abilities.arrange);
+      openSubPage({ type: 'randomArrange', tier, backLabel });
+      return;
+    }
+    if (ability === 'memory') {
+      openSubPage({ type: 'memoryReplay', backLabel });
+      return;
+    }
+    openSubPage({ type: 'quizPractice', kind: ability, backLabel });
+  }, [openSubPage]);
 
   const renderContent = () => {
     if (subPage) {
       switch (subPage.type) {
         case 'daily':
-          return <DailyTraining onExit={() => { setSubPage(null); setTab('home'); }} />;
+          return <DailyTraining onExit={closeSubPage} />;
+        case 'lessons':
+          return (
+            <LessonsCatalog
+              onOpenLesson={(lessonId) => openSubPage({ type: 'lesson', lessonId })}
+              onBack={closeSubPage}
+            />
+          );
+        case 'lesson':
+          return <LessonReaderPage key={subPage.lessonId} lessonId={subPage.lessonId} onBack={closeSubPage} />;
         case 'arrange':
-          return <ArrangeMode levelKey={subPage.levelKey} onBack={() => setSubPage(null)} />;
+          return <ArrangeMode levelKey={subPage.levelKey} onBack={closeSubPage} />;
         case 'randomArrange':
-          return <RandomArrangePractice tier={subPage.tier} onBack={() => setSubPage(null)} />;
+          return <RandomArrangePractice tier={subPage.tier} onBack={closeSubPage} />;
         case 'memory':
-          return <MemoryMode levelKey={subPage.levelKey} onBack={() => setSubPage(null)} />;
+          return <MemoryMode levelKey={subPage.levelKey} onBack={closeSubPage} />;
         case 'simulation':
-          return <CoachTablePractice onBack={() => setSubPage(null)} />;
+          return <CoachTablePractice onBack={closeSubPage} />;
         case 'match':
-          return <CoachMatch onBack={() => setSubPage(null)} />;
-        case 'matchQuiz':
-          return <MatchQuizPractice key={subPage.kind} kind={subPage.kind} onBack={() => setSubPage(null)} />;
+          return <CoachMatch onBack={closeSubPage} />;
+        case 'quizPractice':
+          return (
+            <MatchQuizPractice
+              key={subPage.kind}
+              kind={subPage.kind}
+              backLabel={subPage.backLabel}
+              onBack={closeSubPage}
+            />
+          );
         case 'memoryReplay':
-          return <MemoryReplayPractice onBack={() => setSubPage(null)} />;
+          return <MemoryReplayPractice backLabel={subPage.backLabel} onBack={closeSubPage} />;
         case 'about':
-          return <AboutPage onBack={() => setSubPage(null)} />;
+          return <AboutPage onBack={closeSubPage} />;
       }
     }
     switch (tab) {
       case 'home':
-        return <HomePage onOpenTraining={() => setSubPage({ type: 'daily' })} />;
+        return (
+          <HomePage
+            onOpenTraining={() => openSubPage({ type: 'daily' })}
+            onPracticeAbility={(ability) => openAbilityPractice(ability, '返回首页')}
+            onOpenBackup={() => switchTab('progress')}
+          />
+        );
       case 'training':
         return (
           <TrainingPage
-            onArrange={(key) => setSubPage({ type: 'arrange', levelKey: key })}
-            onRandomArrange={(tier) => setSubPage({ type: 'randomArrange', tier })}
-            onMemory={(key) => setSubPage({ type: 'memory', levelKey: key })}
-            onSimulation={() => setSubPage({ type: 'simulation' })}
-            onMatch={() => setSubPage({ type: 'match' })}
-            onMatchQuiz={(kind) => setSubPage({ type: 'matchQuiz', kind })}
-            onMemoryReplay={() => setSubPage({ type: 'memoryReplay' })}
+            onLessons={() => openSubPage({ type: 'lessons' })}
+            onArrange={(key) => openSubPage({ type: 'arrange', levelKey: key })}
+            onRandomArrange={(tier) => openSubPage({ type: 'randomArrange', tier })}
+            onMemory={(key) => openSubPage({ type: 'memory', levelKey: key })}
+            onSimulation={() => openSubPage({ type: 'simulation' })}
+            onMatch={() => openSubPage({ type: 'match' })}
+            onQuizPractice={(kind) => openSubPage({ type: 'quizPractice', kind })}
+            onMemoryReplay={() => openSubPage({ type: 'memoryReplay' })}
           />
         );
       case 'progress':
-        return <ProgressPage onOpenAbout={() => setSubPage({ type: 'about' })} />;
+        return (
+          <ProgressPage
+            onOpenAbout={() => openSubPage({ type: 'about' })}
+            onPracticeAbility={(ability) => openAbilityPractice(ability, '返回进度')}
+          />
+        );
       case 'cheatsheet':
         return <CheatsheetPage />;
     }
@@ -111,6 +203,7 @@ export default function App() {
       )}
 
       <main
+        ref={mainRef}
         className="flex-1 overflow-y-auto px-4"
         style={{
           paddingBottom: subPage
@@ -131,10 +224,10 @@ export default function App() {
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         >
           <div className="flex h-16 items-center justify-around">
-            <NavButton icon={<Home className="h-5 w-5" />} label="首页" active={tab === 'home'} onClick={() => setTab('home')} />
-            <NavButton icon={<Dices className="h-5 w-5" />} label="训练" active={tab === 'training'} onClick={() => setTab('training')} />
-            <NavButton icon={<Trophy className="h-5 w-5" />} label="进度" active={tab === 'progress'} onClick={() => setTab('progress')} />
-            <NavButton icon={<BookOpen className="h-5 w-5" />} label="速查" active={tab === 'cheatsheet'} onClick={() => setTab('cheatsheet')} />
+            <NavButton icon={<Home className="h-5 w-5" />} label="首页" active={tab === 'home'} onClick={() => switchTab('home')} />
+            <NavButton icon={<Dices className="h-5 w-5" />} label="训练" active={tab === 'training'} onClick={() => switchTab('training')} />
+            <NavButton icon={<Trophy className="h-5 w-5" />} label="进度" active={tab === 'progress'} onClick={() => switchTab('progress')} />
+            <NavButton icon={<BookOpen className="h-5 w-5" />} label="速查" active={tab === 'cheatsheet'} onClick={() => switchTab('cheatsheet')} />
           </div>
         </nav>
       )}

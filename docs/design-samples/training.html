@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>阶段 C 样稿 · 训练页两版对比</title>
+<style>
+  :root {
+    --bg: #f2f4ef;
+    --card: #ffffff;
+    --secondary: #edf0ea;
+    --accent: #e5f5ec;
+    --accent-fg: #1a6a41;
+    --fg: #17211b;
+    --muted: #5c6b61;
+    --border: #d7dfd9;
+    --primary: #1f7a4d;
+    --primary-fg: #ffffff;
+    --ok: #1f8a55;
+    --ok-bg: #e7f6ee;
+    --warn: #d99b0b;
+    --warn-bg: #fef6df;
+    --warn-fg: #7c5600;
+    --bad: #d1493f;
+    --bad-bg: #fcebe9;
+    --shadow: 0 1px 2px rgba(20, 40, 28, 0.05), 0 4px 14px rgba(20, 40, 28, 0.05);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+    background: #dde2dc;
+    color: var(--fg);
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* 顶部样稿切换条（仅预览用，非应用界面） */
+  .switcher-wrap {
+    position: sticky; top: 0; z-index: 50;
+    width: 100%; max-width: 448px;
+    background: #17211b; color: #fff;
+    padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .switcher-note { font-size: 12px; color: #b9c9bf; line-height: 1.4; }
+  .switcher-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .switcher-btn {
+    min-height: 40px; border: 1px solid rgba(255,255,255,0.2); border-radius: 10px;
+    background: rgba(255,255,255,0.08); color: #dce6df;
+    font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; padding: 6px 8px;
+  }
+  .switcher-btn.active {
+    background: #fff; color: #17211b; border-color: #fff;
+  }
+
+  /* 手机视口壳 */
+  .phone {
+    width: 100%; max-width: 448px;
+    min-height: calc(100vh - 88px);
+    background: var(--bg);
+    display: flex; flex-direction: column;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.12);
+    position: relative;
+  }
+  .app-header {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(242, 244, 239, 0.95);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid rgba(215, 223, 217, 0.7);
+    padding: 16px 16px 12px;
+  }
+  .app-header h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.2px; }
+  .content { padding: 16px 16px 96px; display: flex; flex-direction: column; gap: 20px; }
+
+  /* 区块标题 */
+  .sec { display: flex; flex-direction: column; gap: 10px; }
+  .sec-head h2 { font-size: 16px; font-weight: 700; color: var(--fg); }
+  .sec-head p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  /* 卡片与通用按钮 */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px;
+    box-shadow: var(--shadow);
+  }
+  .card-stack { display: flex; flex-direction: column; gap: 10px; }
+  .card-head { display: flex; align-items: center; gap: 8px; }
+  .card-head h3 { font-size: 15px; font-weight: 700; }
+  .icon-box {
+    width: 36px; height: 36px; border-radius: 11px;
+    background: var(--accent); color: var(--accent-fg);
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    font-size: 18px;
+  }
+  .icon-inline { color: var(--primary); font-size: 18px; line-height: 1; }
+  .desc { font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+  .btn-primary-row, .btn-sec-row {
+    width: 100%; border-radius: 12px; padding: 10px 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    text-align: left; cursor: pointer; font-family: inherit;
+  }
+  .btn-primary-row {
+    min-height: 56px; border: none; background: var(--primary); color: var(--primary-fg);
+  }
+  .btn-sec-row {
+    min-height: 48px; border: 1px solid var(--border); background: var(--secondary); color: var(--fg);
+  }
+  .btn-title { display: block; font-size: 14px; font-weight: 700; }
+  .btn-sub { display: block; font-size: 12px; opacity: 0.88; margin-top: 1px; }
+  .btn-sec-row .btn-sub { color: var(--muted); opacity: 1; }
+  .arrow { font-size: 16px; opacity: 0.75; flex-shrink: 0; }
+
+  /* 行式入口卡片 */
+  .link-card {
+    width: 100%; min-height: 56px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    padding: 14px; box-shadow: var(--shadow);
+    display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; font-family: inherit;
+  }
+  .link-main { flex: 1; min-width: 0; }
+  .link-title { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; color: var(--fg); }
+  .link-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
+  .link-meta { display: block; font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+  /* 胶囊标签 */
+  .badge {
+    display: inline-flex; align-items: center; height: 20px; padding: 0 7px;
+    border-radius: 999px; font-size: 11px; font-weight: 600;
+  }
+  .badge-ok { background: var(--ok-bg); color: var(--ok); }
+  .badge-warn { background: var(--bad-bg); color: var(--bad); }
+  .badge-info { background: var(--warn-bg); color: var(--warn-fg); }
+  .badge-muted { background: var(--secondary); color: var(--muted); }
+
+  /* 网格按钮 */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tile {
+    min-height: 56px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--secondary); color: var(--fg);
+    padding: 8px 10px; text-align: left; cursor: pointer; font-family: inherit;
+    display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  }
+  .tile.center { text-align: center; align-items: center; }
+  .tile.recommended { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .tile.weak { border-color: rgba(209, 73, 63, 0.35); background: #fff7f6; }
+  .tile.span-2 { grid-column: span 2; flex-direction: row; align-items: center; justify-content: space-between; }
+  .tile-name { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 5px; }
+  .tile-meta { font-size: 11px; color: var(--muted); }
+  .tile.recommended .tile-meta { color: rgba(255,255,255,0.85); }
+
+  /* 卡内折叠条（方案 1 用） */
+  .inline-fold {
+    margin-top: 2px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--border);
+  }
+  .fold-trigger {
+    width: 100%; min-height: 44px; border: none; background: transparent;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    cursor: pointer; font-family: inherit; color: var(--fg); text-align: left;
+  }
+  .fold-trigger-label { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .fold-trigger-label b { color: var(--fg); }
+
+  /* 入门关卡列表项 */
+  .level-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .level-row {
+    border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+    background: #fafbf9; display: flex; align-items: center; gap: 10px;
+  }
+  .level-row.locked { opacity: 0.55; }
+  .level-info { flex: 1; min-width: 0; }
+  .level-title { font-size: 13px; font-weight: 700; }
+  .level-desc { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .bar-wrap { margin-top: 6px; }
+  .bar-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+  .bar { height: 5px; border-radius: 99px; background: #e3e8e2; overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 99px; background: var(--primary); }
+  .bar > i.ok { background: var(--ok); }
+  .mini-btn {
+    min-height: 44px; min-width: 60px; padding: 0 12px; border-radius: 10px;
+    border: none; background: var(--primary); color: #fff; font-size: 13px; font-weight: 700;
+    cursor: pointer; font-family: inherit; flex-shrink: 0;
+  }
+
+  /* 方案 2 底部折叠区 */
+  .tab-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .seg-btn {
+    min-height: 44px; border-radius: 12px; border: none;
+    font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit;
+    background: var(--secondary); color: var(--muted);
+  }
+  .seg-btn.active { background: var(--accent); color: var(--accent-fg); }
+
+  /* 底部导航 */
+  .bottom-nav {
+    position: sticky; bottom: 0; z-index: 20;
+    background: rgba(255,255,255,0.95); backdrop-filter: blur(8px);
+    border-top: 1px solid var(--border);
+    height: 64px; display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
+  }
+  .nav-item {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    font-size: 11px; font-weight: 600; color: var(--muted);
+  }
+  .nav-item.active { color: var(--primary); }
+  .nav-dot { font-size: 18px; line-height: 1; }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="switcher-wrap" id="switcher">
+  <div class="switcher-note" id="switcher-desc">对比重点：看下方「理牌 / 记牌」和「入门固定关」的位置，点折叠条可试展开。</div>
+  <div class="switcher-tabs">
+    <button type="button" class="switcher-btn active" id="btn-v1" onclick="setVariant(1)">方案 1：合并进理牌/记牌</button>
+    <button type="button" class="switcher-btn" id="btn-v2" onclick="setVariant(2)">方案 2：保留底部折叠</button>
+  </div>
+</div>
+
+<div class="phone">
+  <header class="app-header">
+    <h1>训练</h1>
+  </header>
+
+  <main class="content">
+    <!-- 1. 上桌打牌（两版相同） -->
+    <section class="sec">
+      <div class="sec-head">
+        <h2>上桌打牌</h2>
+        <p>已打 12 副，头游 7 副</p>
+      </div>
+      <div class="card card-stack">
+        <div class="card-head">
+          <span class="icon-box">🃏</span>
+          <h3>教练牌桌</h3>
+        </div>
+        <button type="button" class="btn-primary-row">
+          <span>
+            <b class="btn-title">接着打整局</b>
+            <span class="btn-sub">第 3 副 · 你们队 5 级，对手 2 级</span>
+          </span>
+          <span class="arrow">→</span>
+        </button>
+        <button type="button" class="btn-sec-row">
+          <span>
+            <b class="btn-title">只打一副</b>
+            <span class="btn-sub">随机级牌，不进贡，适合时间少的时候</span>
+          </span>
+          <span class="arrow">→</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 2. 短课目录（新增，两版相同） -->
+    <section class="sec">
+      <div class="sec-head">
+        <h2>短课回看</h2>
+        <p>随时翻看规则、口诀和配合要点，不影响每日训练进度</p>
+      </div>
+      <button type="button" class="link-card">
+        <span class="icon-box">📖</span>
+        <span class="link-main">
+          <span class="link-title">全部短课目录 <span class="badge badge-info">11/13 已学</span></span>
+          <span class="link-sub">基础规则 6 节 · 整局流程 2 节 · 实战口诀 3 节 · 配合跟牌 2 节</span>
+        </span>
+        <span class="arrow">→</span>
+      </button>
+    </section>
+
+    <!-- 3. 专项练习（基础 5 类 + 整局/口诀/配合） -->
+    <section class="sec">
+      <div class="sec-head">
+        <h2>专项练习</h2>
+        <p>单独练某一项；答错的题也会加入复习队列（当前待复习 3 题）</p>
+      </div>
+
+      <!-- 新增：基础 5 类题 -->
+      <div class="card card-stack">
+        <div class="card-head">
+          <span class="icon-inline">🎯</span>
+          <h3>基础牌型与压牌</h3>
+        </div>
+        <p class="desc">5 类基本功；已毕业的题型每日训练不再出，这里随时能重练。</p>
+        <div class="grid-2">
+          <button type="button" class="tile">
+            <span class="tile-name">认牌型 <span class="badge badge-ok">已毕业</span></span>
+            <span class="tile-meta">挑战 · 随时重练</span>
+          </button>
+          <button type="button" class="tile">
+            <span class="tile-name">比大小 <span class="badge badge-ok">已毕业</span></span>
+            <span class="tile-meta">挑战 · 随时重练</span>
+          </button>
+          <button type="button" class="tile">
+            <span class="tile-name">能不能压</span>
+            <span class="tile-meta">难度：挑战</span>
+          </button>
+          <button type="button" class="tile weak">
+            <span class="tile-name">逢人配 <span class="badge badge-warn">多练</span></span>
+            <span class="tile-meta">难度：入门 · 62%</span>
+          </button>
+          <button type="button" class="tile span-2">
+            <span>
+              <span class="tile-name">找出能压的牌</span>
+              <span class="tile-meta">从一手牌里挑出能压过桌上的组合 · 难度：进阶</span>
+            </span>
+            <span class="arrow">→</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 整局流程题 -->
+      <div class="card card-stack">
+        <div class="card-head">
+          <span class="icon-inline">📋</span>
+          <h3>整局流程题</h3>
+        </div>
+        <p class="desc">谁向谁进贡、还什么牌、抗不抗贡、升几级。没学过的先上短课。</p>
+        <div class="grid-2">
+          <button type="button" class="tile center">
+            <span class="tile-name">进贡与还贡</span>
+            <span class="tile-meta">难度：进阶</span>
+          </button>
+          <button type="button" class="tile center">
+            <span class="tile-name">升级与过 A</span>
+            <span class="tile-meta">难度：入门</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 口诀 & 配合判断 -->
+      <button type="button" class="link-card">
+        <span class="icon-box">💬</span>
+        <span class="link-main">
+          <span class="link-title">口诀题</span>
+          <span class="link-sub">朋友常说的口诀：什么场景用、口诀怎么说。</span>
+          <span class="link-meta">难度：进阶</span>
+        </span>
+        <span class="arrow">→</span>
+      </button>
+
+      <button type="button" class="link-card">
+        <span class="icon-box">🤝</span>
+        <span class="link-main">
+          <span class="link-title">配合判断 <span class="badge badge-warn">多练</span></span>
+          <span class="link-sub">还贡、拆不拆、队友配合、顶牌、接风，按教练思路判对错。</span>
+          <span class="link-meta">难度：入门 · 65%</span>
+        </span>
+        <span class="arrow">→</span>
+      </button>
+
+      <!-- 理牌卡片（方案 1 带卡内入门关折叠，方案 2 纯随机理牌） -->
+      <div class="card card-stack">
+        <div class="card-head">
+          <span class="icon-inline">🗂️</span>
+          <h3 id="arrange-card-title">理牌练习</h3>
+        </div>
+        <p class="desc">随机发一手新的 27 张，交卷后和最少手数比较。</p>
+        <div class="grid-3">
+          <button type="button" class="tile center">
+            <span class="tile-name">入门</span>
+            <span class="tile-meta">没有配</span>
+          </button>
+          <button type="button" class="tile center recommended">
+            <span class="tile-name">进阶</span>
+            <span class="tile-meta">1 张配 · 推荐</span>
+          </button>
+          <button type="button" class="tile center">
+            <span class="tile-name">挑战</span>
+            <span class="tile-meta">2 张配</span>
+          </button>
+        </div>
+
+        <!-- 仅方案 1 显示：卡内折叠的理牌入门固定关 -->
+        <div class="inline-fold only-v1">
+          <button type="button" class="fold-trigger" aria-expanded="false" onclick="toggleFold('arr-levels', this)">
+            <span class="fold-trigger-label"><b>入门固定关</b> · 4 关（已通过 7/12 题）</span>
+            <span class="arrow" data-caret>⌄</span>
+          </button>
+          <div id="arr-levels" class="level-list hidden">
+            <div class="level-row">
+              <div class="level-info">
+                <div class="level-title">第 1 关 · 初识组合 <span class="badge badge-ok">已毕业</span></div>
+                <div class="level-desc">打 3~5，基础牌型与合法分组</div>
+                <div class="bar-wrap">
+                  <div class="bar-meta"><span>3/3 通过 · 3/3 掌握</span></div>
+                  <div class="bar"><i class="ok" style="width:100%"></i></div>
+                </div>
+              </div>
+              <button type="button" class="mini-btn">开始</button>
+            </div>
+            <div class="level-row">
+              <div class="level-info">
+                <div class="level-title">第 2 关 · 连牌与逢人配</div>
+                <div class="level-desc">打 6~8，组合连续牌型并练替代声明</div>
+                <div class="bar-wrap">
+                  <div class="bar-meta"><span>2/3 通过 · 1/3 掌握</span></div>
+                  <div class="bar"><i style="width:66%"></i></div>
+                </div>
+              </div>
+              <button type="button" class="mini-btn">开始</button>
+            </div>
+            <div class="level-row locked">
+              <div class="level-info">
+                <div class="level-title">🔒 第 3 关 · 进阶组合</div>
+                <div class="level-desc">通过第 2 关解锁</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 记牌卡片（方案 1 为带卡内入门关的组合卡，方案 2 为轻量单行入口卡） -->
+      <div class="card card-stack only-v1">
+        <div class="card-head">
+          <span class="icon-inline">🧠</span>
+          <h3>记牌练习</h3>
+        </div>
+        <button type="button" class="btn-sec-row">
+          <span>
+            <b class="btn-title">看回放答题</b>
+            <span class="btn-sub">电脑打一段，看完问大王、级牌还剩多少 · 难度：进阶</span>
+          </span>
+          <span class="arrow">→</span>
+        </button>
+
+        <div class="inline-fold">
+          <button type="button" class="fold-trigger" aria-expanded="false" onclick="toggleFold('mem-levels', this)">
+            <span class="fold-trigger-label"><b>入门固定关</b> · 3 关（已通过 4/10 题）</span>
+            <span class="arrow" data-caret>⌄</span>
+          </button>
+          <div id="mem-levels" class="level-list hidden">
+            <div class="level-row">
+              <div class="level-info">
+                <div class="level-title">第 1 关 · 记牌基础 <span class="badge badge-ok">已毕业</span></div>
+                <div class="level-desc">级牌与数量计数</div>
+                <div class="bar-wrap">
+                  <div class="bar-meta"><span>4/4 通过 · 4/4 掌握</span></div>
+                  <div class="bar"><i class="ok" style="width:100%"></i></div>
+                </div>
+              </div>
+              <button type="button" class="mini-btn">开始</button>
+            </div>
+            <div class="level-row">
+              <div class="level-info">
+                <div class="level-title">第 2 关 · 扣除手牌</div>
+                <div class="level-desc">已出牌与自己持牌的数量核算</div>
+                <div class="bar-wrap">
+                  <div class="bar-meta"><span>0/4 通过 · 0/4 掌握</span></div>
+                  <div class="bar"><i style="width:0%"></i></div>
+                </div>
+              </div>
+              <button type="button" class="mini-btn">开始</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 仅方案 2 显示：轻量的看回放答题单卡 -->
+      <button type="button" class="link-card only-v2 hidden">
+        <span class="icon-box">🧠</span>
+        <span class="link-main">
+          <span class="link-title">看回放答题</span>
+          <span class="link-sub">电脑打一段，看完问大王、级牌还剩多少。难度：进阶</span>
+        </span>
+        <span class="arrow">→</span>
+      </button>
+    </section>
+
+    <!-- 4. 仅方案 2 显示：底部折叠的入门关卡 -->
+    <section class="sec only-v2 hidden">
+      <button type="button" class="fold-trigger" aria-expanded="false" onclick="toggleFold('bottom-levels', this)">
+        <div class="sec-head">
+          <h2>入门关卡 <span class="badge badge-muted" style="vertical-align:middle;margin-left:4px;">理牌 7/12 · 记牌 4/10</span></h2>
+          <p>固定题，通过后解锁下一关；同一题连续答对三次算掌握</p>
+        </div>
+        <span class="arrow" data-caret>⌄</span>
+      </button>
+      <div id="bottom-levels" class="card-stack hidden">
+        <div class="tab-bar">
+          <button type="button" class="seg-btn active" id="seg-arr" onclick="setLevelTab('arr')">理牌（4 关）</button>
+          <button type="button" class="seg-btn" id="seg-mem" onclick="setLevelTab('mem')">记牌（3 关）</button>
+        </div>
+        <div id="tab-arr" class="level-list" style="margin-top:0">
+          <div class="level-row">
+            <div class="level-info">
+              <div class="level-title">第 1 关 · 初识组合 <span class="badge badge-ok">已毕业</span></div>
+              <div class="level-desc">打 3~5，基础牌型与合法分组</div>
+              <div class="bar-wrap">
+                <div class="bar-meta"><span>3/3 通过 · 3/3 掌握</span></div>
+                <div class="bar"><i class="ok" style="width:100%"></i></div>
+              </div>
+            </div>
+            <button type="button" class="mini-btn">开始</button>
+          </div>
+          <div class="level-row">
+            <div class="level-info">
+              <div class="level-title">第 2 关 · 连牌与逢人配</div>
+              <div class="level-desc">打 6~8，组合连续牌型并练替代声明</div>
+              <div class="bar-wrap">
+                <div class="bar-meta"><span>2/3 通过 · 1/3 掌握</span></div>
+                <div class="bar"><i style="width:66%"></i></div>
+              </div>
+            </div>
+            <button type="button" class="mini-btn">开始</button>
+          </div>
+        </div>
+        <div id="tab-mem" class="level-list hidden" style="margin-top:0">
+          <div class="level-row">
+            <div class="level-info">
+              <div class="level-title">第 1 关 · 记牌基础 <span class="badge badge-ok">已毕业</span></div>
+              <div class="level-desc">级牌与数量计数</div>
+              <div class="bar-wrap">
+                <div class="bar-meta"><span>4/4 通过 · 4/4 掌握</span></div>
+                <div class="bar"><i class="ok" style="width:100%"></i></div>
+              </div>
+            </div>
+            <button type="button" class="mini-btn">开始</button>
+          </div>
+        </div>
+      </div>
+      <p class="desc" id="bottom-hint">点上面展开。固定关卡是入门题；日常更推荐上面专项里的随机理牌和回放题。</p>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <div class="nav-item"><span class="nav-dot">🏠</span><span>首页</span></div>
+    <div class="nav-item active"><span class="nav-dot">🎲</span><span>训练</span></div>
+    <div class="nav-item"><span class="nav-dot">🏆</span><span>进度</span></div>
+    <div class="nav-item"><span class="nav-dot">📘</span><span>速查</span></div>
+  </nav>
+</div>
+
+<script>
+  function setVariant(v) {
+    document.getElementById('btn-v1').classList.toggle('active', v === 1);
+    document.getElementById('btn-v2').classList.toggle('active', v === 2);
+    document.querySelectorAll('.only-v1').forEach((el) => el.classList.toggle('hidden', v !== 1));
+    document.querySelectorAll('.only-v2').forEach((el) => el.classList.toggle('hidden', v !== 2));
+    document.getElementById('arrange-card-title').textContent = v === 1 ? '理牌练习' : '随机理牌';
+    document.getElementById('switcher-desc').textContent = v === 1
+      ? '方案 1：入门固定关收在「理牌练习」「记牌练习」卡片底部，底部不再单设“入门关卡”。'
+      : '方案 2：「随机理牌」「看回放答题」保持清爽，入门固定关统一收在最底部折叠区。';
+  }
+
+  function toggleFold(id, btn) {
+    const panel = document.getElementById(id);
+    const open = panel.classList.toggle('hidden') === false;
+    btn.setAttribute('aria-expanded', String(open));
+    const caret = btn.querySelector('[data-caret]');
+    if (caret) caret.textContent = open ? '⌃' : '⌄';
+    if (id === 'bottom-levels') {
+      document.getElementById('bottom-hint').classList.toggle('hidden', open);
+    }
+  }
+
+  function setLevelTab(tab) {
+    document.getElementById('seg-arr').classList.toggle('active', tab === 'arr');
+    document.getElementById('seg-mem').classList.toggle('active', tab === 'mem');
+    document.getElementById('tab-arr').classList.toggle('hidden', tab !== 'arr');
+    document.getElementById('tab-mem').classList.toggle('hidden', tab !== 'mem');
+  }
+
+  const params = new URLSearchParams(location.search);
+  const initialV = params.get('v') === '2' ? 2 : 1;
+  setVariant(initialV);
+  if (params.get('clean') === '1') {
+    document.getElementById('switcher').classList.add('hidden');
+  }
+  if (params.get('open') === '1') {
+    if (initialV === 1) {
+      toggleFold('arr-levels', document.querySelector('#arr-levels').previousElementSibling);
+      toggleFold('mem-levels', document.querySelector('#mem-levels').previousElementSibling);
+    } else {
+      toggleFold('bottom-levels', document.querySelector('#bottom-levels').previousElementSibling);
+    }
+  }
+</script>
+</body>
+</html>

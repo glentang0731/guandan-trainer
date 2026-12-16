@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addPartnerTip,
+  applyActiveToday,
   clearTrainingData,
   DATA_KEY,
   defaultTrainingData,
@@ -12,6 +13,7 @@ import {
   loadTraining,
   partnerTipAllowed,
   recordAttempt,
+  recordBackupTime,
   replaceStoredData,
   saveHandGroups,
   saveTraining,
@@ -298,5 +300,34 @@ describe('confirmed unlock and mastery policy', () => {
 
     saveHandGroups('free', 42, []);
     expect(loadTraining().handGroups.free).toBeUndefined();
+  });
+
+  it('stays compatible with full legacy saves lacking lastBackupAt and recentMs, and records backup time + table streak', () => {
+    const legacyTraining = {
+      ...defaultTrainingData(),
+      abilities: {
+        wild: { attempts: 10, correct: 7, totalMs: 60000, recent: [1, 1, 0, 1, 1, 0, 1, 1, 0, 1] },
+      },
+    };
+    values.set(DATA_KEY, JSON.stringify({
+      schemaVersion: SCHEMA_VERSION,
+      savedAt: 1,
+      stats: { ...loadStats(), lastActiveDate: '2026-12-15', streakDays: 3 },
+      progress: loadProgress(),
+      drafts: {},
+      training: legacyTraining,
+    }));
+
+    const loaded = loadTraining();
+    expect(loaded.lastBackupAt).toBeUndefined();
+    expect(loaded.abilities.wild?.recentMs).toBeUndefined();
+
+    recordBackupTime(1700000000000);
+    expect(loadTraining().lastBackupAt).toBe(1700000000000);
+
+    const updatedStats = applyActiveToday(loadStats(), new Date(2026, 11, 16, 14, 0));
+    expect(updatedStats.streakDays).toBe(4);
+    expect(updatedStats.lastActiveDate).toBe('2026-12-16');
+    expect(updatedStats.totalAttempts).toBe(0);
   });
 });

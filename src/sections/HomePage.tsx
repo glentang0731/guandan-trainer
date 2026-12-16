@@ -1,17 +1,28 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, Clock, Zap } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Clock, ShieldAlert, Zap } from 'lucide-react';
 import { AppButton, AppCard, Chip, ConfirmDialog, HeroCard } from '@/components/app';
 import { LESSON_ORDER } from '@/data/lessons';
-import { QUIZ_KINDS, TIER_NAMES } from '@/domain/quiz';
-import type { QuizKind } from '@/domain/quiz';
-import { abilityAccuracy, ABILITY_NAMES, isGraduated, isSessionActive, startNewSession, tierFor } from '@/lib/dailyTraining';
+import { TIER_NAMES } from '@/domain/quiz';
+import {
+  abilityAccuracy,
+  ABILITY_NAMES,
+  isGraduated,
+  isSessionActive,
+  isWeak,
+  recentAverageMs,
+  reviewQueueCounts,
+  shouldRemindBackup,
+  startNewSession,
+  tierFor,
+} from '@/lib/dailyTraining';
 import { getLocalDateKey, loadStats, loadTraining } from '@/lib/storage';
+import { dismissBackupReminder, loadUiPrefs } from '@/lib/uiPrefs';
 import type { AbilityKey } from '@/types/training';
-
-const isQuizKind = (key: AbilityKey): key is QuizKind => (QUIZ_KINDS as string[]).includes(key);
 
 interface HomePageProps {
   onOpenTraining: () => void;
+  onPracticeAbility: (ability: AbilityKey) => void;
+  onOpenBackup: () => void;
 }
 
 function greeting(now = new Date()): string {
@@ -27,10 +38,11 @@ function formatDate(now = new Date()): string {
   return `${now.getMonth() + 1} 月 ${now.getDate()} 日 · 星期${week}`;
 }
 
-export function HomePage({ onOpenTraining }: HomePageProps) {
+export function HomePage({ onOpenTraining, onPracticeAbility, onOpenBackup }: HomePageProps) {
   const [now, setNow] = useState(() => new Date());
   const [stats, setStats] = useState(loadStats);
   const [training, setTraining] = useState(loadTraining);
+  const [dismissedAt, setDismissedAt] = useState(() => loadUiPrefs().backupReminderDismissedAt);
   const [abandonOpen, setAbandonOpen] = useState(false);
 
   useEffect(() => {
@@ -39,6 +51,7 @@ export function HomePage({ onOpenTraining }: HomePageProps) {
       setNow(new Date());
       setStats(loadStats());
       setTraining(loadTraining());
+      setDismissedAt(loadUiPrefs().backupReminderDismissedAt);
     };
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
@@ -48,9 +61,18 @@ export function HomePage({ onOpenTraining }: HomePageProps) {
     };
   }, []);
 
+  const today = getLocalDateKey(now);
   const session = training.session;
   const active = isSessionActive(session);
-  const doneToday = !!session && !active && session.date === getLocalDateKey(now);
+  const doneToday = !!session && !active && session.date === today;
+  const reviewCounts = reviewQueueCounts(training.reviewQueue, today);
+  const showBackupReminder = shouldRemindBackup({
+    totalAttempts: stats.totalAttempts,
+    sessionCount: training.sessionCount,
+    lastBackupAt: training.lastBackupAt,
+    dismissedAt,
+    now: now.getTime(),
+  });
 
   const start = (short: boolean) => {
     startNewSession(short);
@@ -83,6 +105,15 @@ export function HomePage({ onOpenTraining }: HomePageProps) {
             ? `已完成 ${session.index}/${session.items.length} 项，从断开的地方继续`
             : '短课、热身、理牌或记牌、打一副'}
         </h3>
+        {reviewCounts.total > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-medium text-white">
+              {reviewCounts.dueToday > 0
+                ? `今日待复习 ${reviewCounts.dueToday} 道错题${reviewCounts.total > reviewCounts.dueToday ? `（队列共 ${reviewCounts.total} 题）` : ''}`
+                : `错题队列共 ${reviewCounts.total} 题，明天起陆续复习`}
+            </span>
+          </div>
+        )}
         <AppButton
           className="mt-5 bg-white text-primary hover:bg-white"
           block
@@ -102,6 +133,35 @@ export function HomePage({ onOpenTraining }: HomePageProps) {
           {active ? (session?.short ? '放弃这节，重新开 10 分钟' : '放弃这节，改练 10 分钟') : '只练 10 分钟'}
         </AppButton>
       </HeroCard>
+
+      {showBackupReminder && (
+        <AppCard className="border-warning/35 bg-warning/10">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-warning-foreground" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="text-sm leading-relaxed text-foreground">
+                {training.lastBackupAt
+                  ? '已经超过 7 天没备份了。进度只存在这台手机的浏览器里，建议顺手导出存一份。'
+                  : '你已经练了不少题，还没做过备份。进度只存在这台手机的浏览器里，建议顺手存一份。'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <AppButton className="px-3 text-xs" onClick={onOpenBackup}>去备份</AppButton>
+                <AppButton
+                  variant="ghost"
+                  className="px-2 text-xs text-muted-foreground"
+                  onClick={() => {
+                    const ts = Date.now();
+                    dismissBackupReminder(ts);
+                    setDismissedAt(ts);
+                  }}
+                >
+                  7 天后再提醒
+                </AppButton>
+              </div>
+            </div>
+          </div>
+        </AppCard>
+      )}
 
       <ConfirmDialog
         open={abandonOpen}
@@ -127,25 +187,33 @@ export function HomePage({ onOpenTraining }: HomePageProps) {
         <AppCard>
           <div className="mb-1 flex items-center justify-between">
             <h3 className="text-title">各项能力</h3>
-            <span className="text-xs text-muted-foreground">最近 20 题</span>
+            <span className="text-xs text-muted-foreground">最近 20 题 · 点任意一项去练</span>
           </div>
           <div className="divide-y divide-border/70">
             {abilities.map(({ key, stats: ability }) => {
               const accuracy = Math.round((abilityAccuracy(ability) ?? 0) * 100);
-              const seconds = Math.round(ability!.totalMs / ability!.attempts / 1000);
-              const weak = accuracy < 70;
+              const avgMs = recentAverageMs(ability) ?? 0;
+              const seconds = Math.round(avgMs / 1000);
+              const weak = isWeak(ability);
+              const graduated = isGraduated(key, ability);
               return (
-                <div key={key} className="py-3">
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => onPracticeAbility(key)}
+                  className="block min-h-14 w-full py-3 text-left transition-colors active:bg-secondary/50"
+                >
                   <div className="mb-2 flex items-center justify-between gap-2 text-sm">
                     <span className="font-semibold text-foreground">
                       {ABILITY_NAMES[key]}
-                      {isQuizKind(key) && (
-                        <Chip tone={weak ? 'warn' : 'default'} className="ml-1.5 align-middle">
-                          {weak ? '多练' : isGraduated(key, ability) ? '已毕业' : TIER_NAMES[tierFor(ability)]}
-                        </Chip>
-                      )}
+                      <Chip tone={weak ? 'warn' : graduated ? 'primary' : 'default'} className="ml-1.5 align-middle">
+                        {weak ? '多练' : graduated ? '已毕业' : TIER_NAMES[tierFor(ability)]}
+                      </Chip>
                     </span>
-                    <span className="shrink-0 text-muted-foreground">{accuracy}% · {seconds} 秒</span>
+                    <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+                      <span>{accuracy}% · {seconds} 秒</span>
+                      <ArrowRight className="h-3.5 w-3.5 opacity-60" />
+                    </span>
                   </div>
                   <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
                     <div
@@ -153,7 +221,7 @@ export function HomePage({ onOpenTraining }: HomePageProps) {
                       style={{ width: `${accuracy}%` }}
                     />
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>

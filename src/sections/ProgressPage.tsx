@@ -1,41 +1,90 @@
 import { useRef, useState } from 'react';
-import { Trophy, TrendingUp, Calendar, Target, Download, Upload, Trash2, Info } from 'lucide-react';
-import { AppButton, AppCard, ConfirmDialog } from '@/components/app';
+import {
+  ArrowRight,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  Gamepad2,
+  Info,
+  ShieldAlert,
+  Target,
+  Trash2,
+  TrendingUp,
+  Trophy,
+  Upload,
+} from 'lucide-react';
+import { AppButton, AppCard, Chip, ConfirmDialog } from '@/components/app';
 import { TIER_NAMES } from '@/domain/quiz';
-import { clearTrainingData, getAccuracy, getLocalDateKey, loadStats, loadTraining } from '@/lib/storage';
-import { abilityAccuracy, ABILITY_NAMES, isGraduated, tierFor } from '@/lib/dailyTraining';
+import { clearTrainingData, getAccuracy, getLocalDateKey, loadStats, loadTraining, recordBackupTime } from '@/lib/storage';
+import {
+  abilityAccuracy,
+  ABILITY_NAMES,
+  isGraduated,
+  isWeak,
+  recentAverageMs,
+  shouldRemindBackup,
+  tierFor,
+} from '@/lib/dailyTraining';
 import { averageTime, compareWeeks, percent, trendDays } from '@/lib/progressTrend';
 import type { TrendDay } from '@/lib/progressTrend';
 import { exportBackup, importBackup, parseBackup } from '@/lib/backup';
 import type { BackupSummary } from '@/lib/backup';
 import type { StoredData } from '@/lib/storage';
+import { dismissBackupReminder, loadUiPrefs } from '@/lib/uiPrefs';
 import type { AbilityKey, TrainingData } from '@/types/training';
 import { cn } from '@/lib/utils';
 
 type Notice = { tone: 'ok' | 'error'; text: string } | null;
 type DataChanged = (notice: Notice) => void;
 
-export function ProgressPage({ onOpenAbout }: { onOpenAbout?: () => void }) {
+export function ProgressPage({
+  onOpenAbout,
+  onPracticeAbility,
+}: {
+  onOpenAbout?: () => void;
+  onPracticeAbility?: (ability: AbilityKey) => void;
+}) {
   const [reload, setReload] = useState<{ version: number; notice: Notice }>({ version: 0, notice: null });
   const onDataChanged: DataChanged = (notice) => setReload((value) => ({ version: value.version + 1, notice }));
-  return <ProgressContent key={reload.version} notice={reload.notice} onDataChanged={onDataChanged} onOpenAbout={onOpenAbout} />;
+  return (
+    <ProgressContent
+      key={reload.version}
+      notice={reload.notice}
+      onDataChanged={onDataChanged}
+      onOpenAbout={onOpenAbout}
+      onPracticeAbility={onPracticeAbility}
+    />
+  );
 }
 
 function ProgressContent({
   notice,
   onDataChanged,
   onOpenAbout,
+  onPracticeAbility,
 }: {
   notice: Notice;
   onDataChanged: DataChanged;
   onOpenAbout?: () => void;
+  onPracticeAbility?: (ability: AbilityKey) => void;
 }) {
   const [stats] = useState(() => loadStats());
   const [training] = useState(() => loadTraining());
+  const [dismissedAt, setDismissedAt] = useState(() => loadUiPrefs().backupReminderDismissedAt);
   const today = getLocalDateKey(new Date());
   const practised = (Object.keys(ABILITY_NAMES) as AbilityKey[]).filter((key) => (training.abilities[key]?.attempts ?? 0) > 0);
+  const hasDailyRecords = Object.keys(training.daily).length > 0;
+  const hasTableGames = training.tableStats.games > 0;
+  const showBackupReminder = shouldRemindBackup({
+    totalAttempts: stats.totalAttempts,
+    sessionCount: training.sessionCount,
+    lastBackupAt: training.lastBackupAt,
+    dismissedAt,
+  });
 
-  if (stats.totalAttempts === 0 && practised.length === 0) {
+  if (stats.totalAttempts === 0 && practised.length === 0 && !hasTableGames && !hasDailyRecords) {
     return (
       <div className="space-y-5">
         <AppCard className="flex flex-col items-center py-10 text-center text-muted-foreground">
@@ -43,14 +92,42 @@ function ProgressContent({
           <p className="text-sm">还没有训练记录</p>
           <p className="mt-2 text-xs">去首页开始今天的训练；换了手机可以在下面导入备份</p>
         </AppCard>
-        <BackupCard initialNotice={notice} onDataChanged={onDataChanged} />
+        <BackupCard training={training} initialNotice={notice} onDataChanged={onDataChanged} />
         {onOpenAbout && <AboutLink onOpen={onOpenAbout} />}
       </div>
     );
   }
 
+  const winRate = hasTableGames ? Math.round((training.tableStats.wins / training.tableStats.games) * 100) : 0;
+
   return (
     <div className="space-y-5">
+      {showBackupReminder && (
+        <AppCard className="border-warning/35 bg-warning/10">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-warning-foreground" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="text-sm leading-relaxed text-foreground">
+                {training.lastBackupAt
+                  ? '已经超过 7 天没备份了，滑到下面可以顺手导出或复制存一份。'
+                  : '还没做过备份，滑到下面可以导出文件或复制文字保存进度。'}
+              </p>
+              <AppButton
+                variant="ghost"
+                className="px-2 text-xs text-muted-foreground"
+                onClick={() => {
+                  const ts = Date.now();
+                  dismissBackupReminder(ts);
+                  setDismissedAt(ts);
+                }}
+              >
+                7 天后再提醒
+              </AppButton>
+            </div>
+          </div>
+        </AppCard>
+      )}
+
       <div className="grid grid-cols-2 gap-3">
         <StatCard icon={<Target className="h-5 w-5 text-primary" />} label="总题数" value={stats.totalAttempts} />
         <StatCard icon={<TrendingUp className="h-5 w-5 text-ok" />} label="正确率" value={`${getAccuracy(stats)}%`} />
@@ -58,19 +135,43 @@ function ProgressContent({
         <StatCard icon={<Trophy className="h-5 w-5 text-warning" />} label="正确题数" value={stats.correctAttempts} />
       </div>
 
+      {hasTableGames && (
+        <AppCard className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="rounded-lg bg-accent p-2 text-accent-foreground">
+              <Gamepad2 className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-bold text-foreground">教练牌桌战绩</div>
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                已打 {training.tableStats.games} 副 · 你们队头游 {training.tableStats.wins} 副（{winRate}%）
+              </div>
+            </div>
+          </div>
+        </AppCard>
+      )}
+
       <OverallChart training={training} today={today} />
 
       {practised.length > 0 && (
         <AppCard>
           <h3 className="text-sm font-bold text-foreground">各项能力的变化</h3>
-          <p className="mt-1 mb-3 text-xs text-muted-foreground">柱子是每天的正确率，没练的日子是一个点。</p>
+          <p className="mt-1 mb-3 text-xs text-muted-foreground">柱子是每天的正确率，没练的日子是一个点；可点右侧「去练」直达专项。</p>
           <div className="space-y-5">
-            {practised.map((key) => <AbilityTrend key={key} ability={key} training={training} today={today} />)}
+            {practised.map((key) => (
+              <AbilityTrend
+                key={key}
+                ability={key}
+                training={training}
+                today={today}
+                onPractice={onPracticeAbility ? () => onPracticeAbility(key) : undefined}
+              />
+            ))}
           </div>
         </AppCard>
       )}
 
-      <BackupCard initialNotice={notice} onDataChanged={onDataChanged} />
+      <BackupCard training={training} initialNotice={notice} onDataChanged={onDataChanged} />
       {onOpenAbout && <AboutLink onOpen={onOpenAbout} />}
     </div>
   );
@@ -119,22 +220,53 @@ function OverallChart({ training, today }: { training: TrainingData; today: stri
   );
 }
 
-function AbilityTrend({ ability, training, today }: { ability: AbilityKey; training: TrainingData; today: string }) {
+function AbilityTrend({
+  ability,
+  training,
+  today,
+  onPractice,
+}: {
+  ability: AbilityKey;
+  training: TrainingData;
+  today: string;
+  onPractice?: () => void;
+}) {
   const stats = training.abilities[ability]!;
   const days = trendDays(training.daily, today, ability);
   const week = compareWeeks(days);
   const accuracy = abilityAccuracy(stats);
+  const avgMs = recentAverageMs(stats);
+  const weak = isWeak(stats);
+  const graduated = isGraduated(ability, stats);
+
   return (
     <div>
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm font-bold text-foreground">{ABILITY_NAMES[ability]}</span>
-        <span className="text-xs text-muted-foreground">
-          近 {stats.recent.length} 题 {accuracy === null ? '—' : `${Math.round(accuracy * 100)}%`} · {TIER_NAMES[tierFor(stats)]}
-        </span>
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-sm font-bold text-foreground">{ABILITY_NAMES[ability]}</span>
+            {weak && <Chip tone="warn">多练</Chip>}
+            {!weak && graduated && <Chip tone="primary">已毕业</Chip>}
+          </div>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            近 {stats.recent.length} 题 {accuracy === null ? '—' : `${Math.round(accuracy * 100)}%`}
+            {avgMs !== null ? ` · ${Math.round(avgMs / 1000)} 秒` : ''} · {TIER_NAMES[tierFor(stats)]}
+          </p>
+        </div>
+        {onPractice && (
+          <button
+            type="button"
+            onClick={onPractice}
+            className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-border bg-secondary px-3 text-xs font-bold text-foreground active:bg-secondary/70"
+          >
+            去练
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
       <MiniBars days={days} today={today} />
       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{weekSentence(week)}</p>
-      {isGraduated(ability, stats) && (
+      {graduated && (
         <p className="mt-1 text-xs leading-relaxed text-primary">已毕业：挑战档最近 20 题答对九成以上，每日训练不再出这类题。</p>
       )}
     </div>
@@ -216,20 +348,65 @@ function formatTime(ms: number): string {
   return `${formatDate(getLocalDateKey(date))} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
-function BackupCard({ initialNotice, onDataChanged }: { initialNotice: Notice; onDataChanged: DataChanged }) {
+function BackupCard({
+  training,
+  initialNotice,
+  onDataChanged,
+}: {
+  training: TrainingData;
+  initialNotice: Notice;
+  onDataChanged: DataChanged;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<Notice>(initialNotice);
   const [pending, setPending] = useState<{ data: StoredData; summary: BackupSummary } | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
+  const [lastBackupAt, setLastBackupAt] = useState<number | undefined>(training.lastBackupAt);
+  const [textFallbackOpen, setTextFallbackOpen] = useState(false);
+  const [manualCopyText, setManualCopyText] = useState<string | null>(null);
+  const [pasteText, setPasteText] = useState('');
 
   const doExport = async () => {
-    const { fileName, text } = exportBackup(Date.now());
+    const now = Date.now();
+    const { fileName, text } = exportBackup(now);
     if (await saveFile(fileName, text) === 'saved') {
+      recordBackupTime(now);
+      setLastBackupAt(now);
       setNotice({ tone: 'ok', text: `已导出「${fileName}」。存到“文件”App 或发给自己的微信；换手机或浏览器数据被清掉时，用“导入备份”恢复。` });
     }
   };
 
+  const doCopyJson = async () => {
+    const now = Date.now();
+    const { text } = exportBackup(now);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        recordBackupTime(now);
+        setLastBackupAt(now);
+        setManualCopyText(null);
+        setNotice({ tone: 'ok', text: '已复制备份文字到剪贴板，可以粘贴到微信收藏或备忘录保存。' });
+        return;
+      }
+    } catch {
+      // 某些手机 WebView 禁用了剪贴板写入，降级到手动选中复制
+    }
+    setManualCopyText(text);
+    setNotice({ tone: 'ok', text: '当前浏览器不支持自动复制，请长按下方文本框全选并复制。' });
+  };
+
   const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
+
+  const parseAndStage = (text: string) => {
+    if (text.length > MAX_BACKUP_BYTES) {
+      setPending(null);
+      setNotice({ tone: 'error', text: '没有导入：内容太长，不是训练器的备份。本机的进度没有变。' });
+      return;
+    }
+    const parsed = parseBackup(text);
+    setPending(parsed.ok ? { data: parsed.data, summary: parsed.summary } : null);
+    setNotice(parsed.ok ? null : { tone: 'error', text: `没有导入：${parsed.reason}本机的进度没有变。` });
+  };
 
   const chooseFile = async (file: File | undefined) => {
     if (input.current) input.current.value = '';
@@ -247,9 +424,7 @@ function BackupCard({ initialNotice, onDataChanged }: { initialNotice: Notice; o
       setNotice({ tone: 'error', text: '没有导入：无法读取这个文件（如果存在云端，请先下载到本机再选）。本机的进度没有变。' });
       return;
     }
-    const parsed = parseBackup(text);
-    setPending(parsed.ok ? { data: parsed.data, summary: parsed.summary } : null);
-    setNotice(parsed.ok ? null : { tone: 'error', text: `没有导入：${parsed.reason}本机的进度没有变。` });
+    parseAndStage(text);
   };
 
   const confirmImport = () => {
@@ -272,7 +447,12 @@ function BackupCard({ initialNotice, onDataChanged }: { initialNotice: Notice; o
   return (
     <AppCard className="space-y-3">
       <div>
-        <h3 className="text-sm font-bold text-foreground">备份</h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-foreground">备份</h3>
+          <span className="text-xs text-muted-foreground">
+            {lastBackupAt ? `上次备份：${formatTime(lastBackupAt)}` : '尚未备份过'}
+          </span>
+        </div>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">进度只存在这台手机的浏览器里。建议每周导出一次，换手机或浏览器数据被清掉时可以导入恢复。</p>
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -280,6 +460,72 @@ function BackupCard({ initialNotice, onDataChanged }: { initialNotice: Notice; o
         <AppButton variant="secondary" onClick={() => input.current?.click()}><Upload className="h-4 w-4" />导入备份</AppButton>
       </div>
       <input ref={input} type="file" accept="application/json,.json" className="hidden" onChange={(event) => chooseFile(event.target.files?.[0])} />
+
+      <div className="border-t border-border/70 pt-2">
+        <button
+          type="button"
+          aria-expanded={textFallbackOpen}
+          onClick={() => setTextFallbackOpen((value) => !value)}
+          className="flex min-h-11 w-full items-center justify-between text-xs font-semibold text-muted-foreground"
+        >
+          <span>文件导出或导入遇到问题？改用文字备份</span>
+          {textFallbackOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        </button>
+        {textFallbackOpen && (
+          <div className="mt-2 space-y-3 rounded-xl bg-secondary/50 p-3">
+            <AppButton variant="secondary" block onClick={doCopyJson}>
+              <Copy className="h-4 w-4" />复制备份文字（JSON）
+            </AppButton>
+            {manualCopyText && (
+              <div className="space-y-2">
+                <textarea
+                  readOnly
+                  rows={3}
+                  value={manualCopyText}
+                  onFocus={(event) => event.currentTarget.select()}
+                  aria-label="备份文字"
+                  className="w-full rounded-lg border border-border bg-card p-2 font-mono text-xs text-foreground"
+                />
+                <AppButton
+                  variant="ghost"
+                  block
+                  className="text-xs"
+                  onClick={() => {
+                    const now = Date.now();
+                    recordBackupTime(now);
+                    setLastBackupAt(now);
+                    setManualCopyText(null);
+                    setNotice({ tone: 'ok', text: '已记下本次备份时间。' });
+                  }}
+                >
+                  我已复制好了
+                </AppButton>
+              </div>
+            )}
+            <div className="space-y-2 border-t border-border/70 pt-3">
+              <label htmlFor="paste-backup-json" className="block text-xs font-semibold text-foreground">
+                从文字恢复（粘贴之前复制的备份文字）
+              </label>
+              <textarea
+                id="paste-backup-json"
+                rows={3}
+                value={pasteText}
+                onChange={(event) => setPasteText(event.target.value)}
+                placeholder="把整段备份文字粘贴在这里…"
+                className="w-full rounded-lg border border-border bg-card p-2 font-mono text-xs text-foreground"
+              />
+              <AppButton
+                variant="secondary"
+                block
+                disabled={pasteText.trim().length === 0}
+                onClick={() => parseAndStage(pasteText.trim())}
+              >
+                校验并准备导入
+              </AppButton>
+            </div>
+          </div>
+        )}
+      </div>
 
       {pending && (
         <div className="space-y-3 rounded-xl border border-warning/30 bg-warning/10 p-3">

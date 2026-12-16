@@ -5,6 +5,7 @@ import { CardView } from '@/components/CardView';
 import { GroupedHandView } from '@/components/GroupedHandView';
 import { arrangeProblems, getAvailableProblemIds, getProblemById } from '@/lib/pokerData';
 import { recordAttempt, updateProblemProgress, loadProgress, getLevelConfig, getLevelCounts } from '@/lib/storage';
+import { recordIntroDailyResult } from '@/lib/dailyTraining';
 import { orderForPattern, sortByPower } from '@/lib/cardSort';
 import type { HandSortMode } from '@/lib/handLayout';
 import { pickNextProblemId } from '@/lib/problemRotation';
@@ -215,14 +216,16 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
     if (!firstOutcome) {
       setFirstOutcome({ correct });
       setIsRevisedSubmission(false);
+      const elapsedMs = Math.max(0, Date.now() - startTime);
       recordAttempt({
         id: `${problem.id}-${Date.now()}`,
         type: 'arrange',
         problemId: problem.id,
         correct,
         timestamp: Date.now(),
-        timeSpent: Math.max(0, Math.round((Date.now() - startTime) / 1000)),
+        timeSpent: Math.round(elapsedMs / 1000),
       });
+      if (!embedded) recordIntroDailyResult('arrange', correct, elapsedMs);
       updateProblemProgress(problem.id, 'arrange', correct, levelKey);
       setProgress(loadProgress());
     } else {

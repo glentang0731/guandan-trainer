@@ -141,7 +141,16 @@
 - [x] 关于页加上「开发者 Glen Tang」（不放邮箱、不放仓库链接）。375×812 目测一行排得下，返回回到进度页。2026-12-14 上线。
 - [x] 2026-12-16 为换到 Antigravity 做交接：`docs/交接-给下一个代理.md` 写明现状、先读什么、先不要做的清单；`AGENTS.md` 指向它；`.agents/rules/` 放入 Antigravity 能加载的领域、题库、界面约束（它不读 `.cursor/rules/`）。没有改产品代码。
 
-## 优化阶段 B · 牌桌竖列理牌与手感升级（分支 `opt-b-hand-ux`，版本 0.2.0，待 Glen 手机验收）
+## 优化阶段 C · 「训练」页重组与学习闭环打通（分支 `opt-c-training-ia`，版本 0.3.0，待 Glen 手机验收）
+
+- 按 `docs/产品优化方案与分阶段计划.md` 阶段 C、Glen 2026-12-16 拍板的 4 项细节与第 0 步选定的**方案 1** 实现；**未改 `src/domain/`**，按规则不需要跨模型交叉审查。
+- [x] 第 0 步样稿：`docs/design-samples/training.html` 制作「方案 1（入门固定关并入理牌/记牌卡片内）vs 方案 2（保留页底独立折叠区）」交互式 375px 样稿并实渲染对比，Glen 选定 **方案 1**。
+- [x] 导航历史与训练页重组：新增 `src/lib/navigation.ts` 接入浏览器返回历史（Tab 切换 `replaceState`，子页与多层嵌套 `pushState`，单步返回逐层退回不退出应用，切页与进出子页统一回顶）；新增 `src/sections/LessonsCatalog.tsx` 提供 13 节全部短课分组目录与随时回看；`MatchQuizPractice.tsx` 扩展支持全部 9 类 `QuizKind`（补齐基础 5 类题独立专项，前置短课 > 2 节时折叠收口，已毕业项仍可随时重练）；`TrainingPage.tsx` 按方案 1 重排（理牌练习与记牌练习各自卡内折叠入门固定关）；`HomePage.tsx` 与 `ProgressPage.tsx` 各项能力直达对应专项，返回回到原页。
+- [x] 学习闭环与统计口径统一：专项练习答错未毕业判断题并入 `reviewQueue`（配合判断指定类别自动匹配自然类别种子 `pickTeamplaySeedForCategory`，防止复习串类），首页与训练页展示待复习错题数；`AbilityStats` 新增可选 `recentMs`（不升 `SCHEMA_VERSION`，旧存档降级历史平均）修正首页“最近 20 题”用时口径；导出并统一 `isWeak`（≥ 5 题且 < 70%）作为首页/进度页/训练页「多练」门槛；单独练固定理牌/记牌通过 `recordIntroDailyResult` 计入 `training.daily` 14 天趋势（不混入随机理牌/回放自动升档难度，避免与每日训练双计）；`recordTableResult` 与每日训练牌桌同步调用 `applyActiveToday` 更新连续天数，进度页新增教练牌桌战绩卡并修正空状态判断。
+- [x] 备份兜底、回放、选牌提示与速查页：`TrainingData` 新增可选 `lastBackupAt`（不升 `SCHEMA_VERSION`），`shouldRemindBackup` 在 ≥ 30 题或 ≥ 2 节且超 7 天未备份时于首页/进度页显示温和提示条（支持「去备份」与 `uiPrefs` 延后 7 天），进度页备份卡展示上次备份时间并新增折叠「文字备份」复制/粘贴 JSON 兜底；`MemoryReplay.tsx` 增加 `0.75×/1×/1.5×` 倍速（存 `uiPrefs`）、暂停后「下一手」单步前进、答完后展开「回看出牌记录」；`FindQuizView` 通过 `classifyHand` 实时提示已选牌型（不剧透能否压过）并加「清空」按钮；`SayingCard` 支持 `showWhy="toggle"` 速查页按需展开原因，`CheatsheetPage.tsx` 补齐「配合与跟牌要点」（直接引用 `TEAMPLAY_INTRO` 与 `TEAMPLAY_TAKEAWAYS`）；关于页版本号更新为 `0.3.0（阶段 C · 2026-12-16）`。
+- [x] 证据（2026-12-16）：新增 `navigation.test.ts`（2 条），补齐 `storage.test.ts`（旧存档无 `lastBackupAt`/`recentMs` 兼容、`recordBackupTime`、`applyActiveToday`）、`backup.test.ts`（新可选字段校验与往返）、`dailyTraining.test.ts`（专项错题入队、`recentMs` 窗口、`isWeak` 门槛、`pickTeamplaySeedForCategory`、`reviewQueueCounts`、`shouldRemindBackup`）；全量 Vitest **35 文件 / 444 项测试全部通过**（含 2000 副整局自动对打零错误），`tsc -b`、`vite build`、`eslint .`、`git diff --check` 全 0 错误；真机宽度浏览器实测训练页方案 1 与卡内两处入门固定关展开、13 节短课目录→阅读→单步 `goBack()` 逐层返回、`FindQuizView` 实时牌型与清空、`MemoryReplay` 1.5× 倍速/暂停/下一手/答后回看出牌记录、速查页展开口诀原因与 6 条配合要点、进度页文字备份展开与关于页 0.3.0，控制台 0 报错、0 横向溢出（实测期间发现并即刻修复了 React StrictMode 下 `pushState` 双压栈问题，复测确认单次返回即回退一层）。
+
+## 优化阶段 B · 牌桌竖列理牌与手感升级（分支 `opt-b-hand-ux`，已合入 main 上线 0.2.2）
 
 - 按 `docs/产品优化方案与分阶段计划.md` 阶段 B 与 Glen 2026-12-16 拍板的 9 项细节分三批实现；**未改 `src/domain/`**，按规则不需要跨模型交叉审查。
 - [x] 第一批（`4e19941`）：新增 `src/lib/handLayout.ts` 与通用组件 `src/components/GroupedHandView.tsx`（`CardView` 增加 `layout="stack"` 顶部 26px 露出点数、花色与级/配徽标），实现同点数竖列叠放（375px 下每行 6 列、列宽 44px 不跨行、逢人配独立最左、大小王合并一列、≥4 张同点数与天王炸带角标）、统一手势（点单张选单张、点 44px 列顶角标整列选）、牌桌内手动「理成一摞」「拆散」「恢复默认」与「按牌力 / 按花色 / 按点数」切换；自定义分组按实体牌 `card.id` 存在 `training.handGroups`（不升 `SCHEMA_VERSION`，开新课自动清孤立记录，单打/每日训练/整局全覆盖，`backup.ts` 同步校验），出掉一摞中部分牌自动解散回默认列。

@@ -1,10 +1,20 @@
 import { useState } from 'react';
-import { BookOpen, ChevronDown, ChevronUp, Crown, Heart, Eye, Layers3, MessageCircleQuestion, Quote } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronUp, Crown, Eye, Handshake, Heart, Layers3, MessageCircleQuestion, Quote } from 'lucide-react';
 import { SayingCard } from '@/components/SayingCard';
 import { PATTERN_GUIDE, RULESET_CONFIG, RULES_OVERVIEW } from '@/domain/guandanRules';
 import { SAYING_GROUP_NAMES, SAYINGS, SAYINGS_INTRO } from '@/domain/sayings';
 import type { SayingGroup } from '@/domain/sayings';
+import { TEAMPLAY_INTRO, TEAMPLAY_TAKEAWAYS } from '@/domain/teamplay';
 import { HOUSE_RULES } from '@/data/houseRules';
+
+const teamplayGuide = [
+  { title: '还贡怎么选', text: TEAMPLAY_TAKEAWAYS.return },
+  { title: '拆不拆牌去压', text: TEAMPLAY_TAKEAWAYS.split },
+  { title: '队友的牌不压', text: TEAMPLAY_TAKEAWAYS.teammateHold },
+  { title: '队友报单怎么送', text: TEAMPLAY_TAKEAWAYS.teammateGift },
+  { title: '下家快出完怎么顶', text: TEAMPLAY_TAKEAWAYS.block },
+  { title: '接风后先出什么', text: TEAMPLAY_TAKEAWAYS.jiefeng },
+] as const;
 
 const decisionPrompts = [
   { title: '先看局面', description: '确认谁领出、牌型、谁快出完，以及队友和对手的剩牌。' },
@@ -47,13 +57,30 @@ export function CheatsheetPage() {
         onToggle={() => toggle('sayings')}
       >
         <div className="space-y-3">
-          <p className="text-xs leading-relaxed text-muted-foreground">口诀各地说法不一样，朋友说的和这里不同很正常。{SAYINGS_INTRO}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">口诀各地说法不一样，朋友说的和这里不同很正常。{SAYINGS_INTRO}点每条下方的「为什么这样说？」可以展开原因。</p>
           {(Object.keys(SAYING_GROUP_NAMES) as SayingGroup[]).map((group) => (
             <div key={group} className="space-y-2">
               <h4 className="text-sm font-bold text-foreground">{SAYING_GROUP_NAMES[group]}</h4>
               {SAYINGS.filter((saying) => saying.group === group).map((saying) => (
-                <SayingCard key={saying.id} saying={saying} showWhy={false} />
+                <SayingCard key={saying.id} saying={saying} showWhy="toggle" />
               ))}
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      <Section
+        title="配合与跟牌要点（经验，不是规则）"
+        icon={<Handshake className="h-5 w-5 text-primary" />}
+        isOpen={openSection === 'teamplay'}
+        onToggle={() => toggle('teamplay')}
+      >
+        <div className="space-y-2 text-sm">
+          <p className="text-xs leading-relaxed text-muted-foreground">{TEAMPLAY_INTRO}</p>
+          {teamplayGuide.map((item) => (
+            <div key={item.title} className="rounded-xl bg-secondary p-3">
+              <div className="mb-1 font-bold text-primary">{item.title}</div>
+              <div className="text-foreground/90">{item.text}</div>
             </div>
           ))}
         </div>

@@ -5,12 +5,23 @@ import type { HandSortMode } from '@/lib/handLayout';
 const KEY = 'guandan_trainer_ui';
 const VALID_SORT_MODES: readonly HandSortMode[] = ['power', 'suit', 'natural'];
 
+export type ReplaySpeed = 0.75 | 1 | 1.5;
+export const REPLAY_SPEEDS: readonly ReplaySpeed[] = [0.75, 1, 1.5];
+
 export interface UiPrefs {
   onboardingDone: boolean;
   handSortMode: HandSortMode;
+  replaySpeed: ReplaySpeed;
+  /** 点击“7 天后再提醒”备份提示的时间戳（毫秒）。 */
+  backupReminderDismissedAt: number;
 }
 
-const DEFAULTS: UiPrefs = { onboardingDone: false, handSortMode: 'power' };
+const DEFAULTS: UiPrefs = {
+  onboardingDone: false,
+  handSortMode: 'power',
+  replaySpeed: 1,
+  backupReminderDismissedAt: 0,
+};
 
 function read(): UiPrefs {
   try {
@@ -20,7 +31,20 @@ function read(): UiPrefs {
     const handSortMode = VALID_SORT_MODES.includes(parsed.handSortMode as HandSortMode)
       ? (parsed.handSortMode as HandSortMode)
       : 'power';
-    return { onboardingDone: !!parsed.onboardingDone, handSortMode };
+    const replaySpeed = REPLAY_SPEEDS.includes(parsed.replaySpeed as ReplaySpeed)
+      ? (parsed.replaySpeed as ReplaySpeed)
+      : 1;
+    const backupReminderDismissedAt = typeof parsed.backupReminderDismissedAt === 'number'
+      && Number.isFinite(parsed.backupReminderDismissedAt)
+      && parsed.backupReminderDismissedAt >= 0
+      ? parsed.backupReminderDismissedAt
+      : 0;
+    return {
+      onboardingDone: !!parsed.onboardingDone,
+      handSortMode,
+      replaySpeed,
+      backupReminderDismissedAt,
+    };
   } catch {
     return { ...DEFAULTS };
   }
@@ -44,4 +68,12 @@ export function markOnboardingDone(): void {
 
 export function setHandSortMode(handSortMode: HandSortMode): void {
   write({ ...read(), handSortMode });
+}
+
+export function setReplaySpeed(replaySpeed: ReplaySpeed): void {
+  write({ ...read(), replaySpeed });
+}
+
+export function dismissBackupReminder(now = Date.now()): void {
+  write({ ...read(), backupReminderDismissedAt: now });
 }

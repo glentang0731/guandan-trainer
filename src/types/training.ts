@@ -11,6 +11,8 @@ export interface AbilityStats {
   totalMs: number;
   /** 最近 20 次，1 为答对。 */
   recent: number[];
+  /** 最近 20 次的单题用时（毫秒，与 recent 对齐）；旧存档没有此字段。 */
+  recentMs?: number[];
 }
 
 export interface QuizRef {
@@ -94,6 +96,8 @@ export interface TrainingData {
   daily: Record<string, DayStats>;
   /** 牌桌内自定义理牌分组（按入口 key 存，随牌局 seed 对账，只存实体牌 card.id）。 */
   handGroups: Record<string, HandGroupRecord>;
+  /** 上次导出或复制备份的时间戳（毫秒）；旧存档没有此字段。 */
+  lastBackupAt?: number;
 }
 
 export interface HandGroupRecord {

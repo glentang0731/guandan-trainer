@@ -2,10 +2,11 @@ import { generateQuiz, QUIZ_KIND_NAMES, quizSignature } from '@/domain/quiz';
 import type { QuizKind, QuizTier } from '@/domain/quiz';
 import { createRng, shuffle } from '@/domain/random';
 import { TEAMPLAY_CATEGORY_LESSON, TEAMPLAY_CATEGORY_SINCE } from '@/domain/teamplay';
+import type { TeamplayCategory } from '@/domain/teamplay';
 import { teamplayCategoryOf } from '@/domain/teamplayQuiz';
 import { getLesson, LESSON_ORDER, lessonRevision } from '@/data/lessons';
 import type { LessonId } from '@/data/lessons';
-import { applyQuizAnswer, getLocalDateKey, LEVEL_CONFIGS, loadProgress, loadStats, loadTraining, saveTraining, updateStoredData } from '@/lib/storage';
+import { applyActiveToday, applyQuizAnswer, getLocalDateKey, LEVEL_CONFIGS, loadProgress, loadStats, loadTraining, saveTraining, updateStoredData } from '@/lib/storage';
 import { TABLE_STATUS } from '@/data/questionBankStatus';
 import type { ProblemType, UserProgress } from '@/types/guandan';
 import type {
@@ -118,9 +119,55 @@ export function abilityAccuracy(stats: AbilityStats | undefined): number | null 
   return stats.recent.reduce((sum, value) => sum + value, 0) / stats.recent.length;
 }
 
-function isWeak(stats: AbilityStats | undefined): boolean {
+export function isWeak(stats: AbilityStats | undefined): boolean {
   const accuracy = abilityAccuracy(stats);
   return accuracy !== null && (stats?.recent.length ?? 0) >= 5 && accuracy < 0.7;
+}
+
+/** 最近 20 题平均用时（毫秒）；旧存档尚无 recentMs 时降级为历史平均。 */
+export function recentAverageMs(stats: AbilityStats | undefined): number | null {
+  if (!stats || stats.attempts === 0) return null;
+  if (stats.recentMs && stats.recentMs.length > 0) {
+    return stats.recentMs.reduce((sum, value) => sum + value, 0) / stats.recentMs.length;
+  }
+  return stats.totalMs / stats.attempts;
+}
+
+/** 为配合判断的指定类别挑选一个本身就对应该类别的种子，保证进复习队列后重现同一道题。 */
+export function pickTeamplaySeedForCategory(tier: QuizTier, category: TeamplayCategory, startSeed?: number): number {
+  let seed = (startSeed ?? Math.floor(Math.random() * 2 ** 32)) >>> 0;
+  for (let i = 0; i < 200; i += 1) {
+    if (teamplayCategoryOf(seed, tier) === category) return seed;
+    seed = (seed + 0x9e3779b1) >>> 0;
+  }
+  return seed;
+}
+
+export const BACKUP_REMINDER_MIN_ATTEMPTS = 30;
+export const BACKUP_REMINDER_MIN_SESSIONS = 2;
+export const BACKUP_REMINDER_DAYS = 7;
+
+export function shouldRemindBackup(params: {
+  totalAttempts: number;
+  sessionCount: number;
+  lastBackupAt?: number;
+  dismissedAt?: number;
+  now?: number;
+}): boolean {
+  if (params.totalAttempts < BACKUP_REMINDER_MIN_ATTEMPTS && params.sessionCount < BACKUP_REMINDER_MIN_SESSIONS) {
+    return false;
+  }
+  const now = params.now ?? Date.now();
+  const gapMs = BACKUP_REMINDER_DAYS * 24 * 60 * 60 * 1000;
+  if (params.dismissedAt && now - params.dismissedAt < gapMs) return false;
+  if (params.lastBackupAt && now - params.lastBackupAt < gapMs) return false;
+  return true;
+}
+
+/** 当前复习队列中总题数和今天到期的题数。 */
+export function reviewQueueCounts(queue: readonly ReviewRef[], date: string): { total: number; dueToday: number } {
+  const dueToday = queue.filter((ref) => isDue(ref, date)).length;
+  return { total: queue.length, dueToday };
 }
 
 /** 按最近的正确率定难度：答得稳就升档，掉下来就降档。 */
@@ -279,11 +326,13 @@ export function isSessionActive(session: SessionState | null): boolean {
 function updateAbility(stats: AbilityStats | undefined, correct: boolean, ms: number): AbilityStats {
   const base = stats ?? { attempts: 0, correct: 0, totalMs: 0, recent: [] };
   const safe = Number.isFinite(ms) ? Math.max(0, ms) : 0;
+  const clamped = Math.min(safe, MAX_COUNTED_MS);
   return {
     attempts: base.attempts + 1,
     correct: base.correct + (correct ? 1 : 0),
-    totalMs: base.totalMs + Math.min(safe, MAX_COUNTED_MS),
+    totalMs: base.totalMs + clamped,
     recent: [...base.recent, correct ? 1 : 0].slice(-20),
+    recentMs: [...(base.recentMs ?? []), clamped].slice(-20),
   };
 }
 
@@ -340,11 +389,34 @@ function addResult(data: TrainingData, ability: AbilityKey, correct: boolean, ms
   };
 }
 
-/** 不在每日训练里、单独练的一题：同样计入能力统计和连续天数。 */
+/** 不在每日训练里、单独练的一题（如理牌/记牌回放）：同样计入能力统计和连续天数。 */
 export function recordPracticeResult(ability: AbilityKey, correct: boolean, ms: number): void {
   const training = addResult(loadTraining(), ability, correct, ms, Date.now());
   const stats = applyQuizAnswer(loadStats(), correct);
   updateStoredData({ training, stats });
+}
+
+/** 专项判断题答完一题：记能力、每日趋势，并将答错的未毕业题并入复习队列。 */
+export function applyQuizPracticeResult(data: TrainingData, ref: QuizRef, correct: boolean, ms: number, now: number): TrainingData {
+  const updated = addResult(data, ref.kind, correct, ms, now);
+  const today = getLocalDateKey(new Date(now));
+  const reviewQueue = isGraduated(ref.kind, updated.abilities[ref.kind])
+    ? updated.reviewQueue.filter((entry) => entry.kind !== ref.kind)
+    : updateReviewQueue(updated.reviewQueue, ref, correct, today);
+  return { ...updated, reviewQueue };
+}
+
+export function recordQuizPracticeResult(ref: QuizRef, correct: boolean, ms: number, now = Date.now()): void {
+  const training = applyQuizPracticeResult(loadTraining(), ref, correct, ms, now);
+  const stats = applyQuizAnswer(loadStats(), correct);
+  updateStoredData({ training, stats });
+}
+
+/** 单独做入门固定关（理牌/记牌）：仅记入每日趋势图，不混入随机理牌/回放题的自动升档难度。 */
+export function recordIntroDailyResult(ability: 'arrange' | 'memory', correct: boolean, ms: number, now = Date.now()): void {
+  const training = loadTraining();
+  const daily = addDailyResult(training.daily, getLocalDateKey(new Date(now)), ability, correct, ms);
+  saveTraining({ ...training, daily });
 }
 
 /** 本地日期往后推几天。 */
@@ -371,10 +443,14 @@ function addTableResult(stats: TrainingData['tableStats'], won: boolean): Traini
   return { games: stats.games + 1, wins: stats.wins + (won ? 1 : 0) };
 }
 
-/** 单独打完一副教练牌（won = 你们队拿到头游）。 */
+/** 单独打完一副教练牌（won = 你们队拿到头游）；同时计入今天活跃与连续天数。 */
 export function recordTableResult(won: boolean): void {
-  const data = loadTraining();
-  saveTraining({ ...data, tableStats: addTableResult(data.tableStats, won) });
+  const training = loadTraining();
+  const stats = applyActiveToday(loadStats());
+  updateStoredData({
+    training: { ...training, tableStats: addTableResult(training.tableStats, won) },
+    stats,
+  });
 }
 
 function sameRef(a: QuizRef, b: QuizRef): boolean {

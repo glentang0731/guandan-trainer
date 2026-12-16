@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, CheckCircle2, XCircle, RotateCcw } from 'lucide-react';
 import { memoryProblems, getAvailableProblemIds, getProblemById } from '@/lib/pokerData';
 import { recordAttempt, updateProblemProgress, loadProgress, getLevelConfig } from '@/lib/storage';
+import { recordIntroDailyResult } from '@/lib/dailyTraining';
 import { pickNextProblemId } from '@/lib/problemRotation';
 
 interface MemoryModeProps {
@@ -39,14 +40,16 @@ export function MemoryMode({ levelKey, onBack, problemId, onFinish, embedded = f
   const submit = () => {
     if (selected === null || phase !== 'answering') return;
     const correct = selected === problem.correctIndex;
+    const elapsedMs = Math.max(0, Date.now() - startTime);
     recordAttempt({
       id: `${problem.id}-${Date.now()}`,
       type: 'memory',
       problemId: problem.id,
       correct,
       timestamp: Date.now(),
-      timeSpent: Math.round((Date.now() - startTime) / 1000),
+      timeSpent: Math.round(elapsedMs / 1000),
     });
+    if (!embedded) recordIntroDailyResult('memory', correct, elapsedMs);
     updateProblemProgress(problem.id, 'memory', correct, levelKey);
     setProgress(loadProgress());
     setPhase('submitted');

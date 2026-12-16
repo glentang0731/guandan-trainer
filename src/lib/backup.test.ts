@@ -150,6 +150,8 @@ describe('备份：导出、导入、清空', () => {
       ['口诀提醒回合不是字符串', edit((file) => { file.data.training.partnerTips = { date: '2026-12-08', turns: [14] }; }), '口诀提醒次数'],
       ['每天记录日期不对', edit((file) => { file.data.training.daily['12/08'] = {}; }), '每天的记录'],
       ['自定义理牌分组坏了', edit((file) => { file.data.training.handGroups = { free: { seed: 1, groups: [123] } }; }), '牌桌自定义理牌'],
+      ['上次备份时间不对', edit((file) => { file.data.training.lastBackupAt = -5; }), '上次备份时间'],
+      ['近 20 题用时坏了', edit((file) => { file.data.training.abilities.identify.recentMs = ['bad']; }), '各项能力'],
     ];
     for (const [name, text, reason] of cases) {
       const parsed = parseBackup(text);
@@ -187,5 +189,27 @@ describe('备份：导出、导入、清空', () => {
     if (parsed1.ok) importBackup(parsed1.data);
     expect(loadStats().totalAttempts).toBe(7);
     expect(loadTraining()).toEqual(defaultTrainingData());
+
+    // 带 recentMs 和 lastBackupAt 的新字段导出导入往返
+    const withNewFields = {
+      app: 'guandan-trainer',
+      exportedAt: 1700000000000,
+      data: {
+        schemaVersion: 2,
+        savedAt: 1700000000000,
+        stats: { totalAttempts: 5, streakDays: 2 },
+        progress: { levels: {}, problemMap: {} },
+        training: {
+          ...defaultTrainingData(),
+          lastBackupAt: 1700000000000,
+          abilities: { wild: { attempts: 2, correct: 1, totalMs: 9000, recent: [1, 0], recentMs: [4000, 5000] } },
+        },
+      },
+    };
+    const parsedNew = parseBackup(JSON.stringify(withNewFields));
+    expect(parsedNew.ok).toBe(true);
+    if (parsedNew.ok) importBackup(parsedNew.data);
+    expect(loadTraining().lastBackupAt).toBe(1700000000000);
+    expect(loadTraining().abilities.wild?.recentMs).toEqual([4000, 5000]);
   });
 });

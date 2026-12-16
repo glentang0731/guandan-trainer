@@ -10,16 +10,22 @@ import {
   abilityOf,
   addDailyResult,
   addDays,
+  applyQuizPracticeResult,
   countedMs,
   isGraduated,
+  isWeak,
   learnedAt,
   lessonUpdates,
+  pickTeamplaySeedForCategory,
   withLessonDone,
   planSession,
   quizLessonsDone,
+  recentAverageMs,
   recordItemResult,
   recordPracticeResult,
+  reviewQueueCounts,
   segmentProgress,
+  shouldRemindBackup,
   summarizeSession,
   supplementFrom,
   tierFor,
@@ -520,5 +526,46 @@ describe('每日训练排课', () => {
     expect(next.reviewQueue.map((ref) => ref.kind)).toEqual(['saying']);
     expect(countedMs({ type: 'quiz', kind: 'beat', seed: 1 }, -500)).toBe(0);
     expect(countedMs({ type: 'quiz', kind: 'beat', seed: 1 }, Number.NaN)).toBe(0);
+  });
+
+  it('专项答错并入复习队列、记录近 20 题用时、统一 isWeak 门槛、对齐配合判断类别种子与备份提醒', () => {
+    const now = new Date(2026, 11, 16, 10, 0).getTime();
+    let data = defaultTrainingData();
+    data = applyQuizPracticeResult(data, { kind: 'wild', seed: 101, tier: 1 }, false, 12_000, now);
+    expect(data.reviewQueue).toEqual([{ kind: 'wild', seed: 101, tier: 1, due: '2026-12-17', step: 1 }]);
+    expect(data.abilities.wild?.recentMs).toEqual([12_000]);
+    expect(recentAverageMs(data.abilities.wild)).toBe(12_000);
+    expect(isWeak(data.abilities.wild)).toBe(false);
+
+    for (let i = 0; i < 4; i += 1) {
+      data = applyQuizPracticeResult(data, { kind: 'wild', seed: 200 + i, tier: 1 }, i < 2, 4_000, now);
+    }
+    expect(isWeak(data.abilities.wild)).toBe(true);
+    expect(recentAverageMs(data.abilities.wild)).toBe((12_000 + 4 * 4_000) / 5);
+
+    // 老存档无 recentMs 时降级为 totalMs / attempts
+    expect(recentAverageMs({ attempts: 4, correct: 3, totalMs: 20_000, recent: [1, 1, 1, 0] })).toBe(5_000);
+
+    // reviewQueueCounts 区分总数与今日到期
+    const counts = reviewQueueCounts([
+      { kind: 'wild', seed: 1, tier: 1, due: '2026-12-16', step: 1 },
+      { kind: 'wild', seed: 2, tier: 1, due: '2026-12-17', step: 1 },
+    ], '2026-12-16');
+    expect(counts).toEqual({ total: 2, dueToday: 1 });
+
+    // 配合判断固定类别选出的种子，自然类别一定一致
+    const blockSeed = pickTeamplaySeedForCategory(1, 'block', 42);
+    expect(teamplayCategoryOf(blockSeed, 1)).toBe('block');
+    const jiefengSeed = pickTeamplaySeedForCategory(2, 'jiefeng', 99);
+    expect(teamplayCategoryOf(jiefengSeed, 2)).toBe('jiefeng');
+
+    // 温和备份提醒逻辑
+    const day = 24 * 60 * 60 * 1000;
+    expect(shouldRemindBackup({ totalAttempts: 10, sessionCount: 1, now })).toBe(false);
+    expect(shouldRemindBackup({ totalAttempts: 30, sessionCount: 0, now })).toBe(true);
+    expect(shouldRemindBackup({ totalAttempts: 5, sessionCount: 2, now })).toBe(true);
+    expect(shouldRemindBackup({ totalAttempts: 40, sessionCount: 3, lastBackupAt: now - 3 * day, now })).toBe(false);
+    expect(shouldRemindBackup({ totalAttempts: 40, sessionCount: 3, lastBackupAt: now - 8 * day, now })).toBe(true);
+    expect(shouldRemindBackup({ totalAttempts: 40, sessionCount: 3, dismissedAt: now - 2 * day, now })).toBe(false);
   });
 });

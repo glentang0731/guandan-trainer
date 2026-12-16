@@ -102,7 +102,8 @@ function checkTraining(training: Obj): void {
     for (const [key, line] of Object.entries(value)) {
       needKnown(oneOf(abilityKeys, key), key, '各项能力');
       if (!isObj(line) || !isCount(line.attempts) || !isCount(line.correct) || !isNum(line.totalMs)
-        || !Array.isArray(line.recent) || !line.recent.every((bit: unknown) => bit === 0 || bit === 1)) return false;
+        || !Array.isArray(line.recent) || !line.recent.every((bit: unknown) => bit === 0 || bit === 1)
+        || (line.recentMs !== undefined && (!Array.isArray(line.recentMs) || !line.recentMs.every((ms: unknown) => isNum(ms) && ms >= 0)))) return false;
     }
     return true;
   }, '各项能力');
@@ -146,6 +147,7 @@ function checkTraining(training: Obj): void {
         && record.groups.every((group: unknown) => Array.isArray(group) && group.every((id: unknown) => typeof id === 'string')),
     );
   }, '牌桌自定义理牌');
+  optional(training, 'lastBackupAt', (value) => value === undefined || isCount(value), '上次备份时间');
 }
 
 function checkData(data: unknown): StoredData {

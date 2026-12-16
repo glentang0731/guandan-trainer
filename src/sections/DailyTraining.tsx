@@ -11,7 +11,7 @@ import {
   summarizeSession,
   supplementFrom,
 } from '@/lib/dailyTraining';
-import { applyQuizAnswer, loadStats, loadTraining, updateStoredData } from '@/lib/storage';
+import { applyActiveToday, applyQuizAnswer, loadStats, loadTraining, updateStoredData } from '@/lib/storage';
 import type { PlannedItem, SessionState, TrainingData } from '@/types/training';
 import { ArrangeMode } from './ArrangeMode';
 import { LessonView } from './LessonView';
@@ -141,7 +141,12 @@ export function DailyTraining({ onExit }: { onExit: () => void }) {
   const onResult = (correct: boolean | null, ms: number) => {
     const next = recordItemResult(loadTraining(), { correct, ms }, Date.now());
     const countQuiz = ['quiz', 'randomArrange', 'replay'].includes(planned.item.type) && correct !== null;
-    updateStoredData(countQuiz ? { training: next, stats: applyQuizAnswer(loadStats(), correct) } : { training: next });
+    const statsPatch = countQuiz
+      ? { stats: applyQuizAnswer(loadStats(), correct) }
+      : planned.item.type === 'table'
+        ? { stats: applyActiveToday(loadStats()) }
+        : {};
+    updateStoredData({ training: next, ...statsPatch });
     setData(next);
     setItemStartedAt(Date.now());
     window.scrollTo({ top: 0 });
