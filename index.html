@@ -14,7 +14,51 @@
     <title>掼蛋训练器</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f3f5f0;color:#4b554e;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;padding:24px;text-align:center;">
+        正在加载掼蛋训练器…
+      </div>
+    </div>
+    <script>
+      (function () {
+        var shown = false;
+        function reloadOnce() {
+          try {
+            var key = 'gd_boot_retry';
+            var last = Number(sessionStorage.getItem(key) || '0');
+            if (Date.now() - last > 30000) {
+              sessionStorage.setItem(key, String(Date.now()));
+              var url = new URL(location.href);
+              url.searchParams.set('_r', String(Date.now()));
+              location.replace(url.toString());
+              return true;
+            }
+          } catch (e) {}
+          return false;
+        }
+        function showFallback() {
+          if (shown || window.__APP_MOUNTED__) return;
+          shown = true;
+          var root = document.getElementById('root');
+          if (!root) return;
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#f3f5f0;color:#1b241e;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:24px;text-align:center;">' +
+            '<p style="margin:0;font-size:16px;font-weight:700;">页面未能加载完成</p>' +
+            '<p style="margin:0;font-size:13px;color:#556159;line-height:1.6;">可能是刚发布新版本导致缓存过期，或网络暂时波动。</p>' +
+            '<button type="button" onclick="location.replace(location.pathname + \'?_r=\' + Date.now())" style="min-height:44px;padding:0 22px;border:0;border-radius:12px;background:#1f6f43;color:#fff;font-size:15px;font-weight:700;">点此刷新</button>' +
+            '</div>';
+        }
+        window.addEventListener('error', function (event) {
+          var target = event && event.target;
+          if (target && target.tagName === 'SCRIPT' && !window.__APP_MOUNTED__) {
+            if (!reloadOnce()) showFallback();
+          }
+        }, true);
+        setTimeout(function () {
+          if (!window.__APP_MOUNTED__) showFallback();
+        }, 8000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

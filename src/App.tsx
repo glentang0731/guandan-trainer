@@ -96,10 +96,15 @@ export default function App() {
       'mx-auto flex min-h-screen max-w-md flex-col shadow-soft',
       isFeltSubPage ? 'bg-[#0f2818] text-white' : 'bg-background text-foreground',
     )}>
+      <div
+        aria-hidden="true"
+        className={cn('pointer-events-none fixed left-0 right-0 top-0 z-30 mx-auto max-w-md', isFeltSubPage ? 'bg-[#0f2818]' : 'bg-background')}
+        style={{ height: 'env(safe-area-inset-top)' }}
+      />
       {!subPage && tab !== 'home' && (
         <header
           className="sticky top-0 z-20 border-b border-border/70 bg-background/95 px-4 pb-3 backdrop-blur"
-          style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+          style={{ paddingTop: 'calc(env(safe-area-inset-top) + 1rem)' }}
         >
           <h1 className="text-display text-foreground">{TAB_LABELS[tab]}</h1>
         </header>
@@ -112,7 +117,7 @@ export default function App() {
             ? 'calc(1.5rem + env(safe-area-inset-bottom))'
             : 'calc(6rem + env(safe-area-inset-bottom))',
           paddingTop: subPage || tab === 'home'
-            ? 'max(1rem, env(safe-area-inset-top))'
+            ? 'calc(env(safe-area-inset-top) + 1.25rem)'
             : '1rem',
         }}
       >
