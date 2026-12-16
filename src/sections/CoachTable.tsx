@@ -317,10 +317,13 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
     if (hasResult) window.scrollTo({ top: 0 });
   }, [hasResult]);
 
-  // 桌面记录新加步数时自动滚到底部，方便看清最新一手。
+  // 本轮有新出牌或过牌时，列表平滑向上滚动，让最新一手留在视野底部。
   useEffect(() => {
-    if (roundLogRef.current) roundLogRef.current.scrollTop = roundLogRef.current.scrollHeight;
-  }, [roundSteps.length]);
+    const el = roundLogRef.current;
+    if (!el) return;
+    if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    else el.scrollTop = el.scrollHeight;
+  }, [state.history.length]);
 
   const updateCustomGroups = useCallback((next: string[][]) => {
     setCustomGroups(next);
@@ -503,26 +506,25 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
         ))}
       </div>
 
-      <div ref={roundLogRef} className="h-36 overflow-y-auto rounded-xl border border-white/10 bg-[#143521] p-2.5">
+      <div className="flex h-44 flex-col rounded-xl border border-white/10 bg-[#143521] p-2.5">
         {lastPlay && last ? (
           <>
-            <p className="mb-1.5 text-[11px] text-gray-400">
-              {result ? '这一副打完了，最后一圈：' : `这一圈：要压的是 ${POSITION_NAMES[last.player]} 的 ${describePattern(lastPlay.pattern)}`}
+            <p className="mb-1.5 shrink-0 text-[11px] text-gray-300">
+              {result ? '这一副打完了，最后一轮：' : `本轮：要压 ${POSITION_NAMES[last.player]} 的 ${describePattern(lastPlay.pattern)}`}
             </p>
-            <RoundLog steps={roundSteps} level={level} />
+            <div ref={roundLogRef} className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+              <RoundLog steps={roundSteps} level={level} />
+            </div>
           </>
         ) : (
-          <>
-            <p className={`text-center text-sm ${myTurn ? 'font-bold text-yellow-300' : 'text-gray-300'} ${roundSteps.length > 0 ? 'mb-2' : 'py-6'}`}>
-              {myTurn ? '轮到你领出：出任何一手合法的牌' : `等${POSITION_NAMES[state.table.currentPlayer]}领出…`}
+          <div className="flex flex-1 flex-col items-center justify-center text-center">
+            <p className={`text-sm ${myTurn ? 'font-bold text-yellow-300' : 'text-gray-200'}`}>
+              {myTurn ? '新一轮 · 轮到你领出：出任何一手合法的牌' : `新一轮 · 等${POSITION_NAMES[state.table.currentPlayer]}领出…`}
             </p>
             {roundSteps.length > 0 && (
-              <div className="opacity-70">
-                <p className="mb-1 text-[11px] text-gray-400">上一圈（已结束，没人再压）：</p>
-                <RoundLog steps={roundSteps} level={level} />
-              </div>
+              <p className="mt-1 text-[11px] text-gray-400">上一轮已结束，桌面已清空</p>
             )}
-          </>
+          </div>
         )}
       </div>
 
