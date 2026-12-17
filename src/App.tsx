@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Home, Dices, Trophy, BookOpen } from 'lucide-react';
 import { HomePage } from '@/sections/HomePage';
 import { tierFor } from '@/lib/dailyTraining';
@@ -217,9 +218,11 @@ export default function App() {
             : '1rem',
         }}
       >
-        <Suspense fallback={<PageLoading felt={isFeltSubPage} />}>
-          {renderContent()}
-        </Suspense>
+        <LazyErrorBoundary key={`${tab}:${subPage?.type ?? 'root'}`} felt={isFeltSubPage}>
+          <Suspense fallback={<PageLoading felt={isFeltSubPage} />}>
+            {renderContent()}
+          </Suspense>
+        </LazyErrorBoundary>
       </main>
 
       {!subPage && (
@@ -252,6 +255,42 @@ function PageLoading({ felt }: { felt: boolean }) {
       正在打开…
     </div>
   );
+}
+
+class LazyErrorBoundary extends Component<{ felt: boolean; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  private handleReload = () => {
+    const hardRefresh = (window as unknown as { __GD_HARD_REFRESH__?: () => void }).__GD_HARD_REFRESH__;
+    if (hardRefresh) {
+      hardRefresh();
+    } else {
+      window.location.replace(`${window.location.pathname}?_r=${Date.now()}`);
+    }
+  };
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className={cn('flex min-h-[45vh] flex-col items-center justify-center gap-3 px-4 text-center', this.props.felt ? 'text-white' : 'text-foreground')}>
+        <p className="text-base font-bold">页面加载失败</p>
+        <p className={cn('text-sm leading-relaxed', this.props.felt ? 'text-white/75' : 'text-muted-foreground')}>
+          可能是刚发布新版本导致缓存过期，或网络暂时波动。刷新不会丢失你的训练进度。
+        </p>
+        <button
+          type="button"
+          onClick={this.handleReload}
+          className="mt-1 min-h-11 rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground"
+        >
+          点此刷新
+        </button>
+      </div>
+    );
+  }
 }
 
 function NavButton({
