@@ -90,7 +90,7 @@ describe('记牌回放题', () => {
       expect(ofTier.filter((replay) => replay.question.answer > 0).length).toBeGreaterThan(ofTier.length / 2);
       zeroCount += ofTier.filter((replay) => replay.question.answer === 0).length;
     }
-    expect(zeroCount, '答案是 0 的题也会以合理比例出现').toBeGreaterThan(0);
+    expect(zeroCount, '答案是 0 的题也会以合理比例出现').toBeGreaterThanOrEqual(3);
   });
 
   it('同一个种子出同一道题', () => {

@@ -1,12 +1,12 @@
-import type { Card, CardRank, Suit } from '@/types/guandan';
+import type { Card, CardRank } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
 import { PARTNER, TURN_ORDER } from './guandanGame';
 import { returnCandidates } from './guandanMatch';
-import { canBeat, classifyHand, createDeck, isWildCard, rankPower, SUITS } from './guandanRules';
-import { generatePlays, playSignature } from './moveGenerator';
+import { canBeat, classifyHand, createDeck, isWildCard, rankPower } from './guandanRules';
+import { generatePlays } from './moveGenerator';
 import type { Play } from './moveGenerator';
-import { blockPlay, isBombLike, planHand, smallestGift, threatOf, threatText } from './tableAI';
+import { blockPlay, evaluateSignaturePlays, isBombLike, isFirstEnemyStraight, isFormalLastFallback, isValidBlockPlay, planHand, smallestGift, threatOf, threatText } from './tableAI';
 
 /**
  * 配合判断题的判断条件（阶段 8，Glen 2026-12-14 确认）：只认“明显不行”的出法，不给打法排名次。
@@ -53,54 +53,13 @@ export function extraHands(hand: Card[], play: Play, level: string): number {
   return after + 1 - planHand(hand, level).length;
 }
 
-/** 这张牌在出法里当作哪个点数（逢人配按声明，没声明的当它本身）。 */
-function roleRank(play: Play, card: Card): string {
-  return play.pattern.wildAssignments.find((item) => item.cardId === card.id)?.asRank ?? card.rank;
-}
-
 /**
- * 同一手牌力（同一个签名）的所有组法里最少多出几手，并给出达到最少额外手数的那手牌。
- * generatePlays 会把同签名的出法合并成一种（三带二带哪一对、逢人配顶哪张都不分），
- * 判“这手要多出手数”和展示“多出几手”必须用同一口径，不能只看合并后碰巧留下的次优实体组合。
+ * 同一手牌力（同一个签名）的所有组法里优先不减少规划炸弹数、且最少多出几手的那手牌（若全都要减少炸弹数则取最少多出几手的）。
+ * 与 tableAI.follow 共享 evaluateSignaturePlays，确保教练理由与选项解析的手数口径完全一致。
  */
 export function bestPlayForSignature(hand: Card[], play: Play, level: string): { play: Play; extra: number } {
-  const signature = playSignature(play.pattern);
-  const wilds = hand.filter((card) => isWildCard(card, level));
-  const suits: (Suit | undefined)[] = play.pattern.type === 'straightFlush' ? SUITS : [undefined];
-  const roles = play.cards.map((card) => roleRank(play, card));
-  const layouts: string[][] = [roles];
-  if (play.pattern.type === 'tripleWithPair') {
-    const main = play.pattern.mainRank as string;
-    const ranks = new Set(hand.map((card) => (isWildCard(card, level) ? level : card.rank)));
-    for (const rank of ranks) if (rank !== main) layouts.push([main, main, main, rank, rank]);
-  }
-  let best: { play: Play; extra: number } = { play, extra: extraHands(hand, play, level) };
-  for (const [layout, suit] of layouts.flatMap((layout) => suits.map((suit) => [layout, suit] as const))) {
-    const naturals = (rank: string) => hand.filter((card) => card.rank === rank && !isWildCard(card, level) && (!suit || card.suit === suit));
-    const counts = new Map<string, number>();
-    for (const rank of layout) counts.set(rank, (counts.get(rank) ?? 0) + 1);
-    const entries = [...counts.entries()];
-    const visit = (index: number, wildsLeft: number, picked: Card[]) => {
-      if (index === entries.length) {
-        const result = classifyHand(picked, level);
-        const matched = result.patterns.find((pattern) => playSignature(pattern) === signature);
-        if (!matched) return;
-        const candidate: Play = { cards: picked, pattern: matched };
-        const cost = extraHands(hand, candidate, level);
-        if (cost < best.extra) best = { play: candidate, extra: cost };
-        return;
-      }
-      const [rank, count] = entries[index];
-      const own = naturals(rank);
-      for (let useWild = 0; useWild <= Math.min(count, wildsLeft); useWild += 1) {
-        if (count - useWild > own.length) continue;
-        const usedWilds = wilds.length - wildsLeft;
-        visit(index + 1, wildsLeft - useWild, [...picked, ...own.slice(0, count - useWild), ...wilds.slice(usedWilds, usedWilds + useWild)]);
-      }
-    };
-    visit(0, wilds.length, []);
-  }
-  return best;
+  const { bestSafe, bestAny } = evaluateSignaturePlays(hand, play, level);
+  return isBombLike(play.pattern) ? bestAny : (bestSafe ?? bestAny);
 }
 
 /** 同一手牌力（同一个签名）的所有组法里最少多出几手。 */
@@ -151,14 +110,15 @@ export function flawsOf(state: GameState, me: PlayerPosition, play: Play | undef
     const type = play.pattern.type;
     const urgent = activeEnemies(state, me).some((seat) => state.players[seat].cardCount <= 2);
     const partner = state.players[PARTNER[me]];
-    const partnerLast = !partner.isOut && partner.cardCount === 1;
+    const partnerLast = !partner.isOut && partner.cardCount === 1 && enemiesWith(state, me, 1).length === 0 && !!smallestGift(hand, level, 'single', plan);
     const partnerPair = !partner.isOut && partner.cardCount === 2 && enemiesWith(state, me, 2).length === 0 && !!smallestGift(hand, level, 'pair', plan);
     if (!urgent && !(partnerLast && type === 'single') && !(partnerPair && type === 'pair') && leastExtraHands(hand, play, level) >= 1) flaws.push('extraHands');
     if (isBombLike(play.pattern) && plan.length >= WASTE_BOMB_MIN_HANDS && !urgent && generatePlays(hand, level).some((item) => !isBombLike(item.pattern))) {
       flaws.push('wasteBomb');
     }
+    const formalFallback = isFormalLastFallback(state, me, play);
     if (((type === 'single' && enemiesWith(state, me, 1).length > 0) || (type === 'pair' && enemiesWith(state, me, 2).length > 0))
-      && outsideCanBeat(hand, play, level)) flaws.push('feedLast');
+      && outsideCanBeat(hand, play, level) && !formalFallback) flaws.push('feedLast');
     if (partnerLast) {
       if (type !== 'single') flaws.push('giftUnusable');
       else if (rankPower(play.pattern.mainRank as CardRank, level) >= A_POWER(level)) flaws.push('giftTooBig');
@@ -173,19 +133,28 @@ export function flawsOf(state: GameState, me: PlayerPosition, play: Play | undef
   const threat = threatOf(state, last.player);
   const block = blockPlay(state, me);
   if (play) {
+    const validBlock = isValidBlockPlay(state, me, play);
     if (fromPartner) {
-      const sameAsBlock = !!block && !isBombLike(play.pattern) && play.pattern.type === block.pattern.type;
-      const big = sameAsBlock && rankPower(play.pattern.mainRank as CardRank, level) >= A_POWER(level);
-      const least = leastExtraHands(hand, play, level);
-      if (big && least <= 1) return [];
+      if (validBlock) return [];
       return ['pressPartner'];
     }
     const count = threat?.count ?? Infinity;
     const sameAsBlock = !!block && !isBombLike(play.pattern) && play.pattern.type === block.pattern.type;
     const big = sameAsBlock && rankPower(play.pattern.mainRank as CardRank, level) >= A_POWER(level);
     const least = leastExtraHands(hand, play, level);
-    if (count > 2 && least >= 1 && !(big && least <= 1)) flaws.push('extraHands');
-    if (isBombLike(play.pattern) && plan.length >= WASTE_BOMB_MIN_HANDS && count >= 10) flaws.push('wasteBomb');
+    const planBombs = plan.filter((item) => isBombLike(item.pattern)).length;
+    const usedIds = new Set(play.cards.map((card) => card.id));
+    const restBombs = planHand(hand.filter((card) => !usedIds.has(card.id)), level).filter((item) => isBombLike(item.pattern)).length;
+    const hasPlanBombBeat = plan.some((item) => isBombLike(item.pattern) && last.pattern && canBeat(item.pattern, last.pattern, level));
+    const validFirstStraightBomb = isBombLike(play.pattern)
+      && !(count === 8 && plan.length > 3)
+      && isFirstEnemyStraight(state, me)
+      && restBombs >= planBombs - 1
+      && (!hasPlanBombBeat || least === 0);
+    if (count > 2 && least >= 1 && !validBlock && !validFirstStraightBomb) flaws.push('extraHands');
+    if (isBombLike(play.pattern) && plan.length >= WASTE_BOMB_MIN_HANDS && count >= 10 && !validFirstStraightBomb) {
+      flaws.push('wasteBomb');
+    }
     if (sameAsBlock && !big) flaws.push('tooSmallBlock');
     return flaws;
   }
@@ -325,6 +294,6 @@ export const TEAMPLAY_TAKEAWAYS = {
   teammateHold: '队友出的牌不压，出牌权已经在自己这边。（口诀：对家的牌不压）',
   teammateGift: '队友报单，送最小的单张；送对子他接不了，送大牌他压不过。',
   teammateGiftPair: '队友报双，手里有小对子就送最小的对子；出三张以上他接不了，送大对子他压不过。',
-  block: '上家出小牌、下家快出完，用 A 以上的牌顶住，别让下家顺手走牌。',
-  jiefeng: '接了风一个人对两家，先走规划里的小牌，炸弹留着拦人。',
+  block: '上家或队友出小牌、下家快出完，用 A 以上的牌顶住，别让下家顺手走牌。',
+  jiefeng: '接了风一个人对两家，上家或下家报单别出单、报双别出对（两家同时报单报双且只有单对时出最大对子或大王），其余先走规划里的小牌，炸弹留着拦人。',
 } as const;

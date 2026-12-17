@@ -48,8 +48,27 @@ function expected(quiz: MatchQuiz): string | ((option: string) => boolean) {
     case 'anti':
       return planTribute(scenario.previous, scenario.hands, scenario.level).kind === 'anti' ? ANTI_OPTIONS[0] : ANTI_OPTIONS[1];
     case 'leader': {
-      const plan = planTribute(scenario.previous, scenario.hands, scenario.level);
-      return POSITION_NAMES[plan.leader];
+      // 独立按规则推算领出人（不直接读取 planTribute(...).leader）：
+      const { previous, hands, level } = scenario;
+      const [first] = previous.order;
+      const doubleDown = previous.partnerFinish === 2;
+      const losers = doubleDown
+        ? TURN_ORDER.filter((seat) => TEAM_OF[seat] !== TEAM_OF[first])
+        : [TURN_ORDER.find((seat) => !previous.order.includes(seat)) ?? previous.order[previous.order.length - 1]];
+      const totalBigJokers = losers.reduce((sum, seat) => sum + hands[seat].filter((card) => card.rank === 'JK').length, 0);
+      if (totalBigJokers >= 2) return POSITION_NAMES[first];
+      if (!doubleDown) return POSITION_NAMES[losers[0]];
+      const topPower = (seat: PlayerPosition) => Math.max(
+        ...hands[seat].filter((card) => !isWildCard(card, level)).map((card) => rankPower(card.rank as CardRank, level)),
+      );
+      const [a, b] = losers;
+      const pa = topPower(a);
+      const pb = topPower(b);
+      if (pa > pb) return POSITION_NAMES[a];
+      if (pb > pa) return POSITION_NAMES[b];
+      // 同大时各自交给自己的上家：谁的上家是头游就由谁先出
+      const upperOf = (seat: PlayerPosition) => TURN_ORDER[(TURN_ORDER.indexOf(seat) + TURN_ORDER.length - 1) % TURN_ORDER.length];
+      return POSITION_NAMES[upperOf(a) === first ? a : b];
     }
     case 'card': {
       const labels = new Set(tributeCandidates(scenario.hand, scenario.level).map((card) => tributeLabel(card, scenario.level)));
@@ -162,26 +181,121 @@ describe('整局判断题：覆盖与可重现', () => {
     expect([...seen(generateUpgradeQuiz, 3)].sort()).toEqual(['next', 'passA', 'steps']);
   });
 
-  it('进贡/抗贡后谁先出：单贡末游、双贡交给头游者（含同大给上家）、抗贡头游，三档全部覆盖', () => {
+  it('进贡/抗贡后谁先出与抗贡发牌完整性：四家各 27 张共 108 个唯一实体 ID，单贡/双贡(含同大)/抗贡全覆盖', () => {
     const all = QUIZ_TIERS.flatMap((tier) => batch(generateTributeQuiz, tier));
     const leaders = all.filter((quiz) => quiz.scenario.type === 'leader');
-    const kinds = new Set(leaders.map((quiz) => {
-      const sc = quiz.scenario;
-      if (sc.type !== 'leader') return '';
-      return planTribute(sc.previous, sc.hands, sc.level).kind;
-    }));
+    const kinds = new Set<string>();
+    let doubleTieCount = 0;
+    let singleAntiCount = 0;
+    let doubleAntiCount = 0;
+
+    const assertFullDeck = (hands: Record<PlayerPosition, { id?: string; rank: string; suit: string | null }[]>, label: string) => {
+      const allCards = TURN_ORDER.flatMap((seat) => {
+        expect(hands[seat], `${label} ${seat} 张数`).toHaveLength(27);
+        return hands[seat];
+      });
+      expect(allCards, `${label} 总张数`).toHaveLength(108);
+      expect(new Set(allCards.map((card) => card.id)).size, `${label} ID 唯一`).toBe(108);
+      expect(allCards.filter((card) => card.rank === 'JK')).toHaveLength(2);
+      expect(allCards.filter((card) => card.rank === 'jk')).toHaveLength(2);
+      for (const rank of ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']) {
+        expect(allCards.filter((card) => card.rank === rank), `${label} 点数 ${rank}`).toHaveLength(8);
+      }
+    };
+
+    for (const quiz of all) {
+      if (quiz.scenario.type === 'anti' || quiz.scenario.type === 'leader') {
+        assertFullDeck(quiz.scenario.hands, `${quiz.scenario.type} t${quiz.tier} s${quiz.seed}`);
+      }
+    }
+
+    for (const quiz of leaders) {
+      if (quiz.scenario.type !== 'leader') continue;
+      const { previous, hands, level } = quiz.scenario;
+      const plan = planTribute(previous, hands, level);
+      kinds.add(plan.kind);
+      if (plan.kind === 'anti') {
+        if (previous.partnerFinish === 2) doubleAntiCount += 1;
+        else singleAntiCount += 1;
+      }
+      if (plan.kind === 'double' && rankPower(plan.tributes[0].card.rank as CardRank, level) === rankPower(plan.tributes[1].card.rank as CardRank, level)) {
+        doubleTieCount += 1;
+      }
+    }
     expect(kinds).toEqual(new Set(['single', 'double', 'anti']));
+    expect(doubleTieCount).toBeGreaterThan(0);
+    expect(singleAntiCount).toBeGreaterThan(0);
+    expect(doubleAntiCount).toBeGreaterThan(0);
   });
 
-  it('还贡解析细节：手里无 2–10 且级牌在 2–10 时不说“级牌比 A 还大”；级牌在 2–10 内时准确说明', () => {
-    const returns = QUIZ_TIERS.flatMap((tier) => batch(generateTributeQuiz, tier)).filter((quiz) => quiz.scenario.type === 'return');
+  it('还贡解析细节：不出现“级牌 A 比 A 还大”，7 个解析分支各自独立覆盖验证', () => {
+    // 固定反例：208 / 242 挑战档打 A 时不再出现“级牌 A 比 A 还大”
+    for (const seed of [208, 242]) {
+      const q = generateTributeQuiz(seed, 3);
+      checkOne(q);
+      expect(q.explanation).not.toContain('级牌 A 比 A 还大');
+    }
+
+    const returns = QUIZ_TIERS.flatMap((tier) => Array.from({ length: 500 }, (_, seed) => generateTributeQuiz(seed, tier)))
+      .filter((quiz) => quiz.scenario.type === 'return');
+    const counts = {
+      noneJqkWithLevel: 0,
+      noneJqkWithoutLevel: 0,
+      noneAWithA: 0,
+      noneAWithoutA: 0,
+      smallLevel: 0,
+      smallWild: 0,
+      smallPlain: 0,
+    };
     for (const quiz of returns) {
       if (quiz.scenario.type !== 'return') continue;
       const { hand, level } = quiz.scenario;
-      if (!hand.some((card) => SMALL.has(card.rank)) && SMALL.has(level)) {
-        expect(quiz.explanation).not.toContain('比 A 还大');
+      expect(quiz.explanation).not.toContain('级牌 A 比 A 还大');
+      const hasSmall = hand.some((card) => SMALL.has(card.rank));
+      if (!hasSmall) {
+        const hasLevel = hand.some((card) => card.rank === level);
+        if (level === 'A') {
+          if (hasLevel) {
+            counts.noneAWithA += 1;
+            expect(quiz.explanation).toContain('A 是级牌，比 K 还大');
+          } else {
+            counts.noneAWithoutA += 1;
+            expect(quiz.explanation).not.toContain('A 是级牌');
+            expect(quiz.explanation).not.toContain('比 A 还大');
+          }
+        } else if (!SMALL.has(level)) {
+          if (hasLevel) {
+            counts.noneJqkWithLevel += 1;
+            expect(quiz.explanation).toContain(`级牌 ${level} 比 A 还大`);
+          } else {
+            counts.noneJqkWithoutLevel += 1;
+            expect(quiz.explanation).not.toContain('比 A 还大');
+          }
+        } else {
+          expect(quiz.explanation).not.toContain('比 A 还大');
+        }
+      } else {
+        const correctOption = quiz.options[quiz.correctIndex];
+        const chosenCard = hand.find((card) => cardText(card) === correctOption);
+        if (chosenCard && isWildCard(chosenCard, level)) {
+          counts.smallWild += 1;
+          expect(quiz.explanation).toContain('逢人配');
+        } else if (chosenCard && chosenCard.rank === level) {
+          counts.smallLevel += 1;
+          expect(quiz.explanation).toContain('它是级牌');
+        } else {
+          counts.smallPlain += 1;
+          expect(quiz.explanation).not.toContain('逢人配');
+        }
       }
     }
+    expect(counts.noneJqkWithLevel, '无 2–10 打 J/Q/K 含级牌').toBeGreaterThan(0);
+    expect(counts.noneJqkWithoutLevel, '无 2–10 打 J/Q/K 不含级牌').toBeGreaterThan(0);
+    expect(counts.noneAWithA, '无 2–10 打 A 含 A').toBeGreaterThan(0);
+    expect(counts.noneAWithoutA, '无 2–10 打 A 不含 A').toBeGreaterThan(0);
+    expect(counts.smallLevel, '有 2–10 普通级牌').toBeGreaterThan(0);
+    expect(counts.smallWild, '有 2–10 红桃级牌').toBeGreaterThan(0);
+    expect(counts.smallPlain, '有 2–10 普通非级牌').toBeGreaterThan(0);
   });
 
   it('挑战档出到：双贡一样大、抗贡两种结果、在对手的级上到 A、升到 A 封顶、上游和下游是搭档', () => {

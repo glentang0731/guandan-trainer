@@ -42,7 +42,7 @@ function table(options: {
       phase: 'playing',
       rulesetId: RULESET_ID,
       currentPlayer: options.current,
-      lastHand: last ? { player: last.player, cards: last.cards, type: '', pattern: getPreferredPattern(classifyHand(last.cards, level).patterns) } : null,
+      lastHand: last ? { player: last.player, cards: last.cards, type: '', pattern: getPreferredPattern(classifyHand(last.cards, level).patterns, level) } : null,
       lastValidPlayer: last?.player ?? null,
       roundStarter: last?.player ?? options.current,
       passCount: 0,
@@ -167,13 +167,87 @@ describe('电脑玩家的几条规则', () => {
     const keepBomb = decideAction(table({ current: 'self', hands: { self: singleAndBomb, enemy1: hand('A:clubs') } }), 'self');
     expect(keepBomb.play?.pattern.type).toBe('single');
     expect(keepBomb.play?.pattern.mainRank).toBe('K');
+
+    // 一家报单、一家报双，且手里只有单张和对子时，出最大的对子（有大王时出大王），不喂最小对子
+    const onlySinglesPairs = hand('3:clubs', '3:diamonds', '5:clubs', '9:spades', '9:hearts', 'J:clubs');
+    const bothFallback = decideAction(table({ current: 'self', hands: { self: onlySinglesPairs, enemy1: many('e1', 1), enemy2: many('e2', 2) } }), 'self');
+    expect(bothFallback.play?.pattern.type).toBe('pair');
+    expect(bothFallback.play?.pattern.mainRank).toBe('9');
+    expect(bothFallback.reason).toContain('只能出单张或对子');
+    expect(bothFallback.reason).toContain('最大的');
+    const withBigJoker = hand('3:clubs', '3:diamonds', '9:spades', '9:hearts', 'JK:joker');
+    const jokerFallback = decideAction(table({ current: 'self', hands: { self: withBigJoker, enemy1: many('e1', 1), enemy2: many('e2', 2) } }), 'self');
+    expect(jokerFallback.play?.pattern.type).toBe('single');
+    expect(jokerFallback.play?.pattern.mainRank).toBe('JK');
   });
 
-  it('跟普通牌拆牌时不拆规划里的炸弹；炸弹对齐炸五不炸四、打七不打八', () => {
-    // 非紧急：四张 K 炸弹 + 对 7 + 对 5 + 对 3（规划 4 手含 1 炸弹）。拆一张 K 跟单张 10 后剩三带二+两对（总手数仍 4 手、extra=0），但不能拆炸弹！
+  it('普通跟牌保持余牌规划炸弹数不减少（截断前过滤拆炸弹候选且不误报只有炸弹能压）；炸弹对齐炸五不炸四、打七不打八', () => {
+    // 非紧急：四张 K 炸弹 + 对 7 + 对 5 + 对 3（规划 4 手含 1 炸弹）。拆一张 K 跟单张 10 后剩三带二+两对（总手数仍 4 手、extra=0），但炸弹数减少，必须跳过！
     const bombAndPairs = hand('K:clubs', 'K:diamonds', 'K:spades', 'K:hearts', '7:clubs', '7:diamonds', '5:spades', '5:hearts', '3:clubs', '3:diamonds');
     const calmFollow = decideAction(table({ current: 'self', hands: { self: bombAndPairs, enemy2: many('e2', 15) }, last: { player: 'enemy2', cards: hand('10:clubs') } }), 'self');
     expect(calmFollow.action.type).toBe('pass');
+    expect(calmFollow.reason).not.toContain('只有炸弹能压');
+    expect(calmFollow.reason).toContain('拆炸弹');
+
+    // 固定反例（应修 1）：黑桃同花顺 4–8 + 对 9 + 对 3 + 对 J，上家出 ♥3。前 5 个候选是 4–8，不能截断漏掉第 6 个单张 9！
+    const flushAndPairs = hand('4:spades', '5:spades', '6:spades', '7:spades', '8:spades', '9:clubs', '9:diamonds', '3:clubs', '3:diamonds', 'J:clubs', 'J:diamonds');
+    const flushCalm = decideAction(table({ current: 'self', hands: { self: flushAndPairs, enemy2: many('e2', 12) }, last: { player: 'enemy2', cards: hand('3:hearts') } }), 'self');
+    expect(flushCalm.action.type).toBe('pass');
+    expect(flushCalm.reason).not.toContain('只有炸弹能压');
+    expect(flushCalm.reason).toContain('单张 9');
+    const flushUrgent = decideAction(table({ current: 'self', hands: { self: flushAndPairs, enemy2: many('e2', 1) }, last: { player: 'enemy2', cards: hand('3:hearts') } }), 'self');
+    expect(flushUrgent.play?.pattern.type).toBe('single');
+    expect(flushUrgent.play?.pattern.mainRank).toBe('9');
+
+    // R1 固定反例（同签名不同带牌/逢人配替法）：黑桃同花顺 4–8 + ♣6 + 三张 K + 三张 A + 大王，打 2，上家出 333+99 剩 12 张，能用 KKK+AA 保留同花顺
+    const fullHouseFlush = hand('4:spades', '5:spades', '6:spades', '7:spades', '8:spades', '6:clubs', 'K:clubs', 'K:diamonds', 'K:hearts', 'A:clubs', 'A:diamonds', 'A:spades', 'JK:joker');
+    const fhFollow = decideAction(table({ current: 'self', level: '2', hands: { self: fullHouseFlush, enemy2: many('e2', 12) }, last: { player: 'enemy2', cards: hand('3:clubs', '3:diamonds', '3:hearts', '9:clubs', '9:diamonds') } }), 'self');
+    expect(fhFollow.reason).not.toContain('拆炸弹');
+    expect(fhFollow.reason).toContain('三带二（三张 K）');
+
+    // R5 & S7 固定反例（真拆牌路径：原规划 4 手为钢板 J–Q + 三张 A + 顺子 3–7 + 单 6，不含三带二；
+    // generatePlays 按小闲对子优先先给三张 Q 带对 6（拆顺子多出 3 手），必须经 evaluateSignaturePlays 找到三张 Q 带对 A（多出 1 手）拦截）
+    const r5Hand = hand('J:clubs', 'J:diamonds', 'J:spades', 'Q:clubs', 'Q:diamonds', 'Q:spades', 'A:spades', 'A:diamonds', 'A:clubs', '3:clubs', '4:diamonds', '5:spades', '6:clubs', '7:diamonds', '6:hearts');
+    const r5Plan = planHand(r5Hand, '10');
+    expect(r5Plan.some((item) => item.pattern.type === 'tripleWithPair')).toBe(false);
+    const r5Follow = decideAction(table({ current: 'self', level: '10', hands: { self: r5Hand, enemy2: many('e2', 6) }, last: { player: 'enemy2', cards: hand('5:clubs', '5:diamonds', '5:hearts', '10:clubs', '10:diamonds') } }), 'self');
+    expect(r5Follow.action.type).toBe('play');
+    expect(r5Follow.play?.pattern.type).toBe('tripleWithPair');
+    expect(r5Follow.play?.cards.every((card) => card.rank !== '6')).toBe(true);
+    const r5Used = new Set(r5Follow.play!.cards.map((card) => card.id));
+    expect(planHand(r5Hand.filter((card) => !r5Used.has(card.id)), '10').length + 1 - r5Plan.length).toBe(1);
+
+    // R7 固定反例（双同花顺重叠点数，与手牌排列顺序无关）：
+    // 打 2，♣4–♣8 + ♠4–♠8 + ♠3，上家出 ♦7 剩 4 张；无论 ♣8 在前还是 ♠8 在前，都必须出 ♠8 以保留 ♠3–♠7 与 ♣4–♣8 两个同花顺
+    const flushOrder1 = hand('4:clubs', '5:clubs', '6:clubs', '7:clubs', '8:clubs', '4:spades', '5:spades', '6:spades', '7:spades', '8:spades', '3:spades');
+    const flushOrder2 = [...flushOrder1].reverse();
+    for (const ordered of [flushOrder1, flushOrder2]) {
+      const dec = decideAction(table({ current: 'self', level: '2', hands: { self: ordered, enemy2: many('e2', 4) }, last: { player: 'enemy2', cards: hand('7:diamonds') } }), 'self');
+      expect(dec.action.type).toBe('play');
+      expect(dec.play?.cards.map((card) => `${card.suit}:${card.rank}`)).toEqual(['spades:8']);
+      const used = new Set(dec.play!.cards.map((card) => card.id));
+      const leftBombs = planHand(ordered.filter((card) => !used.has(card.id)), '2').filter((item) => isBombLike(item.pattern)).length;
+      expect(leftBombs).toBe(2);
+    }
+
+    // S4 固定反例（真正验证普通牌跟牌动用原规划炸弹实体牌后，余牌重新规划仍保住同等炸弹数）：
+    // 打 2，五张 K 炸弹 + ♣3 + ♦7，上家出单张 Q 后剩 1 张：拆出一张 K 拦，余牌仍留四张 K 炸弹（1 -> 1）
+    const fiveKHand: Card[] = [
+      ...hand('K:clubs', 'K:diamonds', 'K:spades', 'K:hearts', '3:clubs', '7:diamonds'),
+      { id: 'deck-1:clubs:K', rank: 'K', suit: 'clubs' },
+    ];
+    const fiveKPlan = planHand(fiveKHand, '2');
+    const fiveKBeforeBombs = fiveKPlan.filter((item) => isBombLike(item.pattern)).length;
+    const fiveKOrigBombIds = new Set(fiveKPlan.filter((item) => isBombLike(item.pattern)).flatMap((item) => item.cards.map((card) => card.id)));
+    expect(fiveKBeforeBombs).toBe(1);
+    const fiveKFollow = decideAction(table({ current: 'self', level: '2', hands: { self: fiveKHand, enemy2: many('e2', 1) }, last: { player: 'enemy2', cards: hand('Q:clubs') } }), 'self');
+    expect(fiveKFollow.action.type).toBe('play');
+    expect(fiveKFollow.play?.pattern.type).toBe('single');
+    expect(isBombLike(fiveKFollow.play!.pattern)).toBe(false);
+    expect(fiveKFollow.play!.cards.some((card) => fiveKOrigBombIds.has(card.id))).toBe(true);
+    const fiveKUsed = new Set(fiveKFollow.play!.cards.map((card) => card.id));
+    const fiveKAfterBombs = planHand(fiveKHand.filter((card) => !fiveKUsed.has(card.id)), '2').filter((item) => isBombLike(item.pattern)).length;
+    expect(fiveKAfterBombs).toBe(1);
 
     // 炸五不炸四：对手剩 4 张、自己还有 4 手（炸完不能一手出完），按口诀先不炸
     const bombHand = () => hand('7:clubs', '7:diamonds', '7:spades', '7:hearts', '3:clubs', '5:diamonds', '9:spades');
@@ -181,16 +255,29 @@ describe('电脑玩家的几条规则', () => {
     expect(fourLeft.action.type).toBe('pass');
     expect(fourLeft.reason).toContain('炸五不炸四');
 
-    // 对手剩 4 张但自己炸完一手出完：照炸
+    // 对手剩 4 张但自己炸完一手出完：照炸，且理由写明炸完一手出完
     const bombAndOne = hand('7:clubs', '7:diamonds', '7:spades', '7:hearts', 'K:clubs', 'K:diamonds');
     const fourFinish = decideAction(table({ current: 'self', hands: { self: bombAndOne, enemy2: many('e2', 4) }, last: { player: 'enemy2', cards: hand('A:spades') } }), 'self');
     expect(fourFinish.play?.pattern.type).toBe('bomb');
+    expect(fourFinish.reason).toContain('炸完一手就能出完');
 
-    // 打七不打八：对手剩 7 张用炸弹拦，剩 8 张先留炸弹
+    // 打七不打八：对手剩 7 张用炸弹拦，剩 8 张（自己 > 3 手）先留炸弹
     const sevenLeft = decideAction(table({ current: 'self', hands: { self: bombHand(), enemy2: many('e2', 7) }, last: { player: 'enemy2', cards: hand('A:spades') } }), 'self');
     expect(sevenLeft.play?.pattern.type).toBe('bomb');
     const eightLeft = decideAction(table({ current: 'self', hands: { self: bombHand(), enemy2: many('e2', 8) }, last: { player: 'enemy2', cards: hand('A:spades') } }), 'self');
     expect(eightLeft.action.type).toBe('pass');
+
+    // 枪打头一顺：对手本副第一手顺子、只有炸弹压得住、剩 ≥ 5 张（且不是剩 8 张留炸弹）时照炸
+    const straightCards = hand('3:clubs', '4:diamonds', '5:spades', '6:clubs', '7:diamonds');
+    const firstStraightState = table({ current: 'self', hands: { self: bombHand(), enemy2: many('e2', 12) }, last: { player: 'enemy2', cards: straightCards } });
+    firstStraightState.history.push({ player: 'enemy2', action: 'play', cards: straightCards, pattern: firstStraightState.table.lastHand!.pattern });
+    const bombFirstStraight = decideAction(firstStraightState, 'self');
+    expect(bombFirstStraight.play?.pattern.type).toBe('bomb');
+    expect(bombFirstStraight.reason).toContain('枪打头一顺');
+    // 第二手顺子且对手还多：不再按头一顺炸
+    const secondStraightState = structuredClone(firstStraightState);
+    secondStraightState.history.unshift({ player: 'enemy1', action: 'play', cards: straightCards, pattern: firstStraightState.table.lastHand!.pattern });
+    expect(decideAction(secondStraightState, 'self').action.type).toBe('pass');
   });
 
   it('对手快出完时用炸弹拦；对手还多时留着炸弹', () => {
@@ -265,7 +352,7 @@ describe('电脑玩家的几条规则', () => {
     const cards = hand('6:spades', '7:spades', '8:spades', '9:spades', '10:spades', '6:clubs');
     const plan = planHand(cards, '2');
     const single6 = generatePlays(cards, '2').find((play) => play.pattern.type === 'single' && play.pattern.mainRank === '6')!;
-    const chosen = preferLooseCards({ ...single6, cards: [cards[0]], pattern: getPreferredPattern(classifyHand([cards[0]], '2').patterns)! }, cards, plan, '2');
+    const chosen = preferLooseCards({ ...single6, cards: [cards[0]], pattern: getPreferredPattern(classifyHand([cards[0]], '2').patterns, '2')! }, cards, plan, '2');
     expect(chosen.cards[0].suit).toBe('clubs');
     const state = table({ current: 'self', hands: { self: cards, enemy2: many('e2', 20) }, last: { player: 'enemy2', cards: hand('5:hearts') } });
     const decision = decideAction(state, 'self');

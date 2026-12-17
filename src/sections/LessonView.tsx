@@ -12,7 +12,7 @@ import type { LessonExample, LessonId } from '@/data/lessons';
 function verdict(example: LessonExample, prefix: string): string {
   if (example.expect === null) return '';
   const result = classifyHand(exampleCards(example, prefix), example.level);
-  const pattern = getPreferredPattern(result.patterns);
+  const pattern = getPreferredPattern(result.patterns, example.level);
   return pattern ? describePattern(pattern) : '不成牌型';
 }
 

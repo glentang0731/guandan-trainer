@@ -24,7 +24,7 @@ describe('短课示例由规则引擎核对', () => {
           }
           if (example.expect === null) return;
           const result = classifyHand(exampleCards(example, `${lesson.id}-${pageIndex}-${exampleIndex}`), example.level);
-          const actual = result.valid ? getPreferredPattern(result.patterns)!.type : 'invalid';
+          const actual = result.valid ? getPreferredPattern(result.patterns, example.level)!.type : 'invalid';
           expect(actual, example.caption).toBe(example.expect);
           const readings = new Set(result.patterns.filter((pattern) => pattern.type === actual).map(playSignature));
           expect(readings.size, `${example.caption} 只能有一种读法`).toBeLessThanOrEqual(1);
@@ -126,7 +126,7 @@ describe('配合短课', () => {
         phase: 'playing',
         rulesetId: RULESET_ID,
         currentPlayer: 'self',
-        lastHand: { player: 'enemy2', cards: lead, type: '', pattern: getPreferredPattern(classifyHand(lead, example.level).patterns) },
+        lastHand: { player: 'enemy2', cards: lead, type: '', pattern: getPreferredPattern(classifyHand(lead, example.level).patterns, example.level) },
         lastValidPlayer: 'enemy2',
         roundStarter: 'enemy2',
         passCount: 0,

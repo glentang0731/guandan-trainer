@@ -5,14 +5,14 @@ import type { GameAction } from './guandanGame';
 import { canBeat, classifyHand, createDeck, getPreferredPattern, isWildCard, rankPower } from './guandanRules';
 import { solveHand } from './handSolver';
 import { yieldToEventLoop } from './selfPlay.checks/runPart';
-import { playSignature } from './moveGenerator';
+import { generatePlays, playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { generateQuiz, quizSignature, QUIZ_TIERS } from './quiz';
 import type { QuizTier } from './quiz';
-import { chooseReturnCard, decideAction, isBombLike } from './tableAI';
+import { chooseReturnCard, decideAction, evaluateSignaturePlays, isBombLike } from './tableAI';
 import { flawsOf, returnFlaws, TEAMPLAY_CATEGORIES } from './teamplay';
 import type { FlawId, TeamplayCategory } from './teamplay';
-import { generateTeamplayQuiz, PASS_OPTION, RETURN_HAND_SIZE, teamplayCategoryOf } from './teamplayQuiz';
+import { allowedFallbackBands, generateTeamplayQuiz, PASS_OPTION, RETURN_HAND_SIZE, TEAMPLAY_BAND_SINCE, TEAMPLAY_BANDS, teamplayCategoryOf } from './teamplayQuiz';
 import type { TeamplayQuiz } from './teamplayQuiz';
 import type { Card, CardRank } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
@@ -37,7 +37,7 @@ const bombs = (cards: Card[], level: string) => solveHand(cards, level).plays.fi
 
 /** 穷举手里所有张数对得上的组合：能用普通牌压上一手的组合里，最少多出几手（没有能压的返回 Infinity）。 */
 function exhaustiveLeastExtra(cards: Card[], last: Card[], level: string): number {
-  const lastPattern = getPreferredPattern(classifyHand(last, level).patterns)!;
+  const lastPattern = getPreferredPattern(classifyHand(last, level).patterns, level)!;
   const base = hands(cards, level);
   let best = Infinity;
   const pick = (start: number, chosen: Card[]) => {
@@ -173,6 +173,18 @@ function checkPlayQuiz(quiz: TeamplayQuiz, seen: Set<FlawId>, exhaustive: { wait
       const power = (play: Play) => rankPower(play.pattern.mainRank as CardRank, level);
       expect(power(correct!)).toBeLessThan(rankPower('A', level));
       expect(bombs(without(self, correct!.cards), level), '送对子不拆炸弹').toBeGreaterThanOrEqual(bombs(self, level));
+      // 断言送的是不拆规划炸弹、不用逢人配硬凑的最小小对子
+      const plan = solveHand(self, level).plays;
+      const baseBombs = plan.filter((item) => isBombLike(item.pattern)).length;
+      const bombCardIds = new Set(plan.filter((item) => isBombLike(item.pattern)).flatMap((item) => item.cards.map((card) => card.id)));
+      const smallerNaturalPairs = self.filter((card) => !bombCardIds.has(card.id) && !isWildCard(card, level) && card.suit !== null)
+        .reduce((map, card) => map.set(card.rank, [...(map.get(card.rank) ?? []), card]), new Map<string, Card[]>());
+      for (const [rank, cardsOfRank] of smallerNaturalPairs) {
+        if (cardsOfRank.length < 2) continue;
+        if (rankPower(rank as CardRank, level) >= power(correct!)) continue;
+        const pairCards = cardsOfRank.slice(0, 2);
+        expect(bombs(without(self, pairCards), level), `有更小且不拆炸弹的对 ${rank} 没送`).toBeLessThan(baseBombs);
+      }
       for (const play of wrong) expect(play!.cards.length >= 3 || (play!.pattern.type === 'pair' && power(play!) >= rankPower('A', level))).toBe(true);
       break;
     }
@@ -335,6 +347,88 @@ describe('配合判断题', () => {
   it('每条“不行的理由”、每个分段都出现过', () => {
     expect([...seen].sort()).toEqual(['breakForReturn', 'extraHands', 'feedLast', 'giftTooBig', 'giftUnusable', 'giveWild', 'letThrough', 'pressPartner', 'tooSmallBlock', 'wasteBomb']);
     expect([...bands].sort()).toEqual(['block', 'jiefeng', 'return', 'split-free', 'split-stop', 'split-wait', 'teammate-gift', 'teammate-gift-pair', 'teammate-hold']);
+  });
+
+  it('拆牌题解析不自相矛盾：三档各 600 道及固定种子 32/19/26/57/115/401/521 不误写“只有炸弹能压”且教练理由与选项多出手数一致', async () => {
+    let checkedAny = 0;
+    let easyBreakBombHits = 0;
+    let coachExtraChecked = 0;
+    const checkSplit = (quiz: TeamplayQuiz) => {
+      checkedAny += 1;
+      const state = quiz.state!;
+      const hand = state.players.self.cards;
+      const level = state.table.level;
+      const prev = state.table.lastHand!.pattern!;
+      expect(quiz.explanation).not.toContain('都要拆炸弹');
+      if (quiz.explanation.includes('只有炸弹能压')) {
+        const normalBeats = generatePlays(hand, level, prev).filter((item) => !isBombLike(item.pattern));
+        expect(normalBeats, `t${quiz.tier} s${quiz.seed} 存在普通合法压法却写只有炸弹能压`).toEqual([]);
+      }
+      if (quiz.explanation.includes('容易拆炸弹')) {
+        easyBreakBombHits += 1;
+        const plan = solveHand(hand, level).plays;
+        const bombIds = new Set(plan.filter((item) => isBombLike(item.pattern)).flatMap((item) => item.cards.map((card) => card.id)));
+        const nonBomb = hand.filter((card) => !bombIds.has(card.id));
+        const nonBombBeats = generatePlays(nonBomb, level, prev).filter((item) => !isBombLike(item.pattern));
+        expect(nonBombBeats, `t${quiz.tier} s${quiz.seed} 存在不动规划炸弹的普通压法却说拆炸弹`).toEqual([]);
+      }
+      // R6：核对教练理由里的“能用 X 压，但要拆开手里组好的牌，会多出 N 手”与选项解析里同一牌型的“要多出 M 手”严格一致
+      const coachMatch = quiz.explanation.match(/能用 (.+?) 压，但要拆开手里组好的牌，会多出 (\d+) 手/);
+      if (coachMatch) {
+        const [, coachDesc, coachExtra] = coachMatch;
+        const lines = quiz.explanation.split('\n').slice(1);
+        for (const line of lines) {
+          const optMatch = line.match(/「用 (.+?) 压」不行：.+?要多出 (\d+) 手/);
+          if (!optMatch) continue;
+          const [, optLabel, optExtra] = optMatch;
+          const cleanOpt = optLabel.replace(/（级牌）/g, '').replace(/（逢人配[^）]*）/g, '');
+          const sameLead = cleanOpt === coachDesc || (coachDesc.startsWith('三带二（') && cleanOpt.startsWith(coachDesc.slice(0, -1)));
+          if (sameLead) {
+            coachExtraChecked += 1;
+            expect(optExtra, `t${quiz.tier} s${quiz.seed} 教练写多出 ${coachExtra} 手，选项写多出 ${optExtra} 手：${line}`).toBe(coachExtra);
+          }
+        }
+      }
+    };
+    for (const [seed, tier] of [[32, 1], [19, 2], [26, 3], [57, 3], [115, 3], [401, 3], [480, 3], [521, 3]] as const) {
+      checkSplit(generateTeamplayQuiz(seed, tier, 'split'));
+    }
+    // R7 固定回归：split 480/3 三张 J 带对 6（♥6♣6）应找到保炸弹且多出 2 手的组法，且与手牌顺序无关
+    const q480 = generateTeamplayQuiz(480, 3, 'split');
+    const s480 = q480.state!;
+    const jFullHouse = generatePlays(s480.players.self.cards, s480.table.level, s480.table.lastHand!.pattern!)
+      .find((item) => item.pattern.type === 'tripleWithPair' && item.pattern.mainRank === 'J');
+    if (jFullHouse) {
+      const fwd = evaluateSignaturePlays(s480.players.self.cards, jFullHouse, s480.table.level);
+      const rev = evaluateSignaturePlays([...s480.players.self.cards].reverse(), jFullHouse, s480.table.level);
+      expect(fwd.bestSafe?.extra).toBe(2);
+      expect(rev.bestSafe?.extra).toBe(2);
+    }
+    for (const tier of QUIZ_TIERS) {
+      for (let seed = 0; seed < 600; seed += 1) {
+        if (seed % 50 === 0) await yieldToEventLoop();
+        checkSplit(generateTeamplayQuiz(seed, tier, 'split'));
+      }
+    }
+    expect(checkedAny).toBe(1808);
+    expect(easyBreakBombHits, '拆炸弹文案分支实际命中').toBeGreaterThan(0);
+    expect(coachExtraChecked, '同牌型手数一致性实际命中').toBeGreaterThan(50);
+  }, 180_000);
+
+  it('R3 强制回退不越级：首选分段的版本门槛封顶，低版本分段回退列表绝不包含更高版本分段', () => {
+    for (const tier of QUIZ_TIERS) {
+      for (const bands of Object.values(TEAMPLAY_BANDS).map((byTier) => byTier[tier])) {
+        for (const first of bands) {
+          const order = allowedFallbackBands(bands, first);
+          expect(order[0]).toBe(first);
+          for (const candidate of order) {
+            expect(TEAMPLAY_BAND_SINCE[candidate]).toBeLessThanOrEqual(TEAMPLAY_BAND_SINCE[first]);
+          }
+        }
+      }
+    }
+    expect(allowedFallbackBands(TEAMPLAY_BANDS.teammate[1], 'teammate-hold')).not.toContain('teammate-gift-pair');
+    expect(allowedFallbackBands(TEAMPLAY_BANDS.teammate[1], 'teammate-gift')).not.toContain('teammate-gift-pair');
   });
 });
 

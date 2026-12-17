@@ -23,7 +23,7 @@ function sameRank(rank: string, count: number, prefix = rank): Card[] {
 function best(cards: Card[], level: string, type?: PatternType): HandPattern {
   const result = classifyHand(cards, level);
   expect(result.valid, result.reason).toBe(true);
-  const found = type ? result.patterns.find((pattern) => pattern.type === type) : getPreferredPattern(result.patterns);
+  const found = type ? result.patterns.find((pattern) => pattern.type === type) : getPreferredPattern(result.patterns, level);
   expect(found, `Expected pattern ${type ?? 'of any type'}`).toBeDefined();
   return found as HandPattern;
 }
@@ -120,7 +120,7 @@ describe('ordinary patterns and sequence boundaries', () => {
     const result = classifyHand(flush, '9');
     expect(result.patterns.some((pattern) => pattern.type === 'straight')).toBe(true);
     expect(result.patterns.some((pattern) => pattern.type === 'straightFlush')).toBe(true);
-    expect(getPreferredPattern(result.patterns)?.type).toBe('straightFlush');
+    expect(getPreferredPattern(result.patterns, '5')?.type).toBe('straightFlush');
   });
 });
 
@@ -155,21 +155,21 @@ describe('wildcards and jokers', () => {
       card('5', 'hearts', 'w'), card('6', 'spades', '6s'), card('7', 'clubs', '7c'),
       card('8', 'diamonds', '8d'), card('9', 'spades', '9s'),
     ], '5');
-    expect(getPreferredPattern(straight.patterns)?.sequenceHigh).toBe('10');
+    expect(getPreferredPattern(straight.patterns, '5')?.sequenceHigh).toBe('10');
 
     // 三带二：红桃 2 + 8 8 9 9，默认优先三张 9 带一对 8
     const fullHouse = classifyHand([
       card('2', 'hearts', 'w'), card('8', 'spades', '8s'), card('8', 'clubs', '8c'),
       card('9', 'diamonds', '9d'), card('9', 'spades', '9s'),
     ], '2');
-    expect(getPreferredPattern(fullHouse.patterns)?.mainRank).toBe('9');
+    expect(getPreferredPattern(fullHouse.patterns, '2')?.mainRank).toBe('9');
 
     // 三带二含级牌：打 5，红桃 5 + 5 5 9 9，5 是级牌比 9 大，默认优先三张 5 带一对 9
     const levelFullHouse = classifyHand([
       card('5', 'hearts', 'w'), card('5', 'spades', '5s'), card('5', 'clubs', '5c'),
       card('9', 'diamonds', '9d'), card('9', 'spades', '9s'),
     ], '5');
-    expect(getPreferredPattern(levelFullHouse.patterns)?.mainRank).toBe('5');
+    expect(getPreferredPattern(levelFullHouse.patterns, '5')?.mainRank).toBe('5');
     expect(getPreferredPattern([...levelFullHouse.patterns].reverse(), '5')?.mainRank).toBe('5');
   });
 

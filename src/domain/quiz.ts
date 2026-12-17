@@ -239,7 +239,7 @@ function generateIdentify(seed: number, tier: QuizTier): ChoiceQuiz {
     }
     const result = classifyHand(cards, level);
     const valid = new Set(result.patterns.map((pattern) => TYPE_LABEL[pattern.type]));
-    const preferred = getPreferredPattern(result.patterns);
+    const preferred = getPreferredPattern(result.patterns, level);
     const correct = preferred ? TYPE_LABEL[preferred.type] : NOT_A_PATTERN;
     const pool = [...(LABELS_BY_COUNT[cards.length] ?? ['炸弹']), ...shuffle(rng, Object.values(TYPE_LABEL))];
     const distractors = [...new Set(pool)].filter((label) => label !== correct && !valid.has(label)).slice(0, 2);
@@ -315,24 +315,105 @@ function pickMode(rng: Rng, sameWeight: number): PairMode {
 
 const COMPARE_OPTIONS = ['左边大', '右边大', '一样大', '不能比（牌型不同）'];
 
+function hasDistinctReadings(patterns: HandPattern[]): boolean {
+  return new Set(patterns.map((pattern) => `${pattern.type}:${pattern.mainRank ?? ''}:${pattern.sequenceHigh ?? ''}`)).size > 1;
+}
+
+/**
+ * 一组实体牌的“非支配最强合法读法”集合：
+ * - 若能组成炸弹类（炸弹/同花顺/四大天王），最强的炸弹类读法严格压过其余一切读法，只保留这一种；
+ * - 否则普通牌型之间不可互比，每种可组成的普通牌型各保留牌力最强的一种读法。
+ */
+export function maximalReadings(cards: Card[], level: string): HandPattern[] {
+  const patterns = classifyHand(cards, level).patterns;
+  if (patterns.length === 0) return [];
+  const preferred = getPreferredPattern(patterns, level)!;
+  if (isBombTier(preferred)) return [preferred];
+  const byType = new Map<PatternType, HandPattern>();
+  for (const pattern of patterns) {
+    if (!byType.has(pattern.type)) byType.set(pattern.type, pattern);
+  }
+  return [...byType.values()];
+}
+
+/** 比大小统一口径：仅当双方全部非支配合法读法两两比较均得到同一结果时才算答案唯一。 */
+export function evaluateCompareHands(leftCards: Card[], rightCards: Card[], level: string): {
+  left: HandPattern;
+  right: HandPattern;
+  result: -1 | 0 | 1 | null;
+  correctIndex: number;
+  ambiguous: boolean;
+  uniqueOutcome: boolean;
+} {
+  const leftPatterns = classifyHand(leftCards, level).patterns;
+  const rightPatterns = classifyHand(rightCards, level).patterns;
+  const left = getPreferredPattern(leftPatterns, level)!;
+  const right = getPreferredPattern(rightPatterns, level)!;
+  const result = comparePatterns(left, right, level);
+  const correctIndex = result === 1 ? 0 : result === -1 ? 1 : result === 0 ? 2 : 3;
+  const leftMax = maximalReadings(leftCards, level);
+  const rightMax = maximalReadings(rightCards, level);
+  const outcomes = new Set(leftMax.flatMap((l) => rightMax.map((r) => comparePatterns(l, r, level))));
+  return {
+    left,
+    right,
+    result,
+    correctIndex,
+    ambiguous: hasDistinctReadings(leftPatterns) || hasDistinctReadings(rightPatterns),
+    uniqueOutcome: outcomes.size === 1,
+  };
+}
+
+/** 能不能压统一口径：桌上按声明读法（默认最强读法），自己遍历全部合法读法，只要存在能压住的即判“能压”。 */
+export function evaluateBeatHands(tableCards: Card[], myCards: Card[], level: string): {
+  table: HandPattern;
+  mine: HandPattern;
+  beats: boolean;
+  tableAmbiguous: boolean;
+} {
+  const tablePatterns = classifyHand(tableCards, level).patterns;
+  const table = getPreferredPattern(tablePatterns, level)!;
+  const myPatterns = classifyHand(myCards, level).patterns;
+  const beating = myPatterns.find((pattern) => canBeat(pattern, table, level));
+  const mine = beating ?? getPreferredPattern(myPatterns, level)!;
+  return {
+    table,
+    mine,
+    beats: !!beating,
+    tableAmbiguous: hasDistinctReadings(tablePatterns),
+  };
+}
+
 function generateCompare(seed: number, tier: QuizTier): ChoiceQuiz {
   const rng = kindRng('compare', seed, tier);
   const level = randomLevel(rng);
   const mode = pickMode(rng, 0.55);
-  const [left, right] = attempt(() => pickPair(rng, level, mode, tier));
-  const result = comparePatterns(left.pattern, right.pattern, level);
-  const correctIndex = result === 1 ? 0 : result === -1 ? 1 : result === 0 ? 2 : 3;
+  const [leftPlay, rightPlay] = attempt(() => {
+    const pair = pickPair(rng, level, mode, tier);
+    if (!pair) return null;
+    // 排除存在不可互比多重读法导致答案不唯一的题目（如既能成钢板又能成三连对）。
+    return evaluateCompareHands(pair[0].cards, pair[1].cards, level).uniqueOutcome ? pair : null;
+  });
+  const { left, right, correctIndex, ambiguous } = evaluateCompareHands(leftPlay.cards, rightPlay.cards, level);
+  const leftWild = describeWild(left);
+  const rightWild = describeWild(right);
+  const wildNote = leftWild || rightWild
+    ? `（按最大读法：左边${describePattern(left)}${leftWild}，右边${describePattern(right)}${rightWild}）`
+    : '';
   return {
     kind: 'compare',
     mode: 'choice',
     seed,
     tier,
     level,
-    prompt: '这两手牌谁大？',
-    groups: [group('左边', left), group('右边', right)],
+    prompt: ambiguous ? '这两手牌谁大？（有多种组法时按最大的算）' : '这两手牌谁大？',
+    groups: [
+      group('左边', { cards: leftPlay.cards, pattern: left }),
+      group('右边', { cards: rightPlay.cards, pattern: right }),
+    ],
     options: COMPARE_OPTIONS,
     correctIndex,
-    explanation: `${COMPARE_OPTIONS[correctIndex].replace('（牌型不同）', '')}。${explainComparison(left.pattern, right.pattern, level)}`,
+    explanation: `${COMPARE_OPTIONS[correctIndex].replace('（牌型不同）', '')}。${explainComparison(left, right, level)}${wildNote}`,
   };
 }
 
@@ -342,9 +423,12 @@ function generateBeat(seed: number, tier: QuizTier): ChoiceQuiz {
   const rng = kindRng('beat', seed, tier);
   const level = randomLevel(rng);
   const mode = pickMode(rng, 0.6);
-  const [table, mine] = attempt(() => pickPair(rng, level, mode, tier));
-  const beats = canBeat(mine.pattern, table.pattern, level);
-  const sameButNotHigher = comparePatterns(mine.pattern, table.pattern, level) === 0 ? '一样大也压不住，必须比桌上的大。' : '';
+  const [tablePlay, minePlay] = attempt(() => pickPair(rng, level, mode, tier));
+  const { table, mine, beats, tableAmbiguous } = evaluateBeatHands(tablePlay.cards, minePlay.cards, level);
+  const sameButNotHigher = comparePatterns(mine, table, level) === 0 ? '一样大也压不住，必须比桌上的大。' : '';
+  const mineWild = describeWild(mine);
+  const wildNote = mineWild ? `（你这手按${describePattern(mine)}${mineWild}出）` : '';
+  const tableLabel = tableAmbiguous ? `桌上（按${describePattern(table)}${describeWild(table)}出）` : '桌上';
   return {
     kind: 'beat',
     mode: 'choice',
@@ -352,10 +436,13 @@ function generateBeat(seed: number, tier: QuizTier): ChoiceQuiz {
     tier,
     level,
     prompt: '桌上是上家出的牌。我这手能压住吗？',
-    groups: [group('桌上', table), group('我的', mine)],
+    groups: [
+      group(tableLabel, { cards: tablePlay.cards, pattern: table }),
+      group('我的', { cards: minePlay.cards, pattern: mine }),
+    ],
     options: BEAT_OPTIONS,
     correctIndex: beats ? 0 : 1,
-    explanation: `${beats ? '能压' : '压不住'}。${explainComparison(mine.pattern, table.pattern, level)}${sameButNotHigher}`,
+    explanation: `${beats ? '能压' : '压不住'}。${explainComparison(mine, table, level)}${wildNote}${sameButNotHigher}`,
   };
 }
 
@@ -427,7 +514,7 @@ export function checkFind(quiz: FindQuiz, selectedIds: string[]): FindCheck {
   if (!result.valid) return { correct: false, message: `选的牌不成牌型。${quiz.explanation}` };
   const beating = result.patterns.find((pattern) => canBeat(pattern, quiz.table.pattern, quiz.level));
   if (beating) return { correct: true, message: `对，${describePattern(beating)}${describeWild(beating)} 能压住 ${describePattern(quiz.table.pattern)}。` };
-  const preferred = getPreferredPattern(result.patterns)!;
+  const preferred = getPreferredPattern(result.patterns, quiz.level)!;
   const tie = comparePatterns(preferred, quiz.table.pattern, quiz.level) === 0 ? '一样大也压不住，必须比桌上的大。' : '';
   return {
     correct: false,

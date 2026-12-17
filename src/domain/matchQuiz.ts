@@ -143,6 +143,27 @@ function isTie(plan: TributePlan, level: string): boolean {
   return plan.kind === 'double' && power(plan.tributes[0].card, level) === power(plan.tributes[1].card, level);
 }
 
+/** 从同一副完整 108 张牌构造四家各 27 张手牌，并把指定数量的大王精准发给目标座位。 */
+function dealWithBigJokers(rng: Rng, targets: [PlayerPosition, number][]): Record<PlayerPosition, Card[]> {
+  const fullDeck = createDeck();
+  const jokers = shuffle(rng, fullDeck.filter((card) => card.rank === 'JK'));
+  const rest = shuffle(rng, fullDeck.filter((card) => card.rank !== 'JK'));
+  const hands = Object.fromEntries(TURN_ORDER.map((position) => [position, [] as Card[]])) as Record<PlayerPosition, Card[]>;
+  const targetSeats = new Set(targets.map(([position]) => position));
+  for (const [position, count] of targets) {
+    hands[position].push(...jokers.splice(0, count));
+  }
+  const others = TURN_ORDER.filter((position) => !targetSeats.has(position));
+  for (const joker of jokers) hands[others[0]].push(joker);
+  let cursor = 0;
+  for (const position of TURN_ORDER) {
+    const need = 27 - hands[position].length;
+    hands[position].push(...rest.slice(cursor, cursor + need));
+    cursor += need;
+  }
+  return hands;
+}
+
 /** 抗贡：给出大王张数，问要不要进贡。 */
 function tributeAnti(rng: Rng, base: Base): MatchQuiz | null {
   const doubleDown = rng() < 0.6;
@@ -150,12 +171,7 @@ function tributeAnti(rng: Rng, base: Base): MatchQuiz | null {
   const [first] = previous.order;
   const losers = doubleDown ? TURN_ORDER.filter((position) => TEAM_OF[position] !== TEAM_OF[first]) : [lastOf(previous)];
   const counts = doubleDown ? pickOne(rng, [[1, 1], [2, 0], [0, 1], [1, 0], [0, 2], [0, 0]]) : [pickOne(rng, [0, 1, 2, 2])];
-  const deck = shuffle(rng, createDeck().filter((card) => card.rank !== 'JK'));
-  const jokers = createDeck().filter((card) => card.rank === 'JK');
-  const hands = Object.fromEntries(TURN_ORDER.map((position, index) => [position, deck.slice(index * 26, index * 26 + 26)])) as Record<PlayerPosition, Card[]>;
-  losers.forEach((position, index) => { hands[position] = [...hands[position], ...jokers.splice(0, counts[index])]; });
-  const others = TURN_ORDER.filter((position) => !losers.includes(position));
-  for (const joker of jokers) hands[others[0]] = [...hands[others[0]], joker];
+  const hands = dealWithBigJokers(rng, losers.map((position, index) => [position, counts[index]]));
   const plan = planTribute(previous, hands, base.level);
   const holding = losers.map((position, index) => `${name(position)}有 ${counts[index]} 张大王`).join('，');
   const total = counts.reduce((sum, count) => sum + count, 0);
@@ -198,10 +214,7 @@ function tributeLeader(rng: Rng, base: Base, mode: 'single' | 'double' | 'anti')
   let hands: Record<PlayerPosition, Card[]>;
   if (mode === 'anti') {
     const counts = doubleDown ? pickOne(rng, [[1, 1], [2, 0], [0, 2]]) : [2];
-    const deck = shuffle(rng, createDeck().filter((card) => card.rank !== 'JK'));
-    const jokers = createDeck().filter((card) => card.rank === 'JK');
-    hands = Object.fromEntries(TURN_ORDER.map((position, index) => [position, deck.slice(index * 26, index * 26 + 26)])) as Record<PlayerPosition, Card[]>;
-    losers.forEach((position, index) => { hands[position] = [...hands[position], ...jokers.splice(0, counts[index])]; });
+    hands = dealWithBigJokers(rng, losers.map((position, index) => [position, counts[index]]));
     const plan = planTribute(previous, hands, base.level);
     if (plan.kind !== 'anti') return null;
     const holding = losers.map((position, index) => `${name(position)}有 ${counts[index]} 张大王`).join('，');
@@ -254,8 +267,12 @@ function tributeReturn(rng: Rng, base: Base, mode: 'plain' | 'level' | 'none'): 
     .filter((text) => !hand.some((card) => candidates.has(card.id) && cardText(card) === text));
   let why: string;
   if (mode === 'none') {
-    const hasBigLevel = !SMALL.has(base.level) && hand.some((card) => card.rank === base.level);
-    const levelNote = hasBigLevel ? `（按这一副的牌力比，级牌 ${base.level} 比 A 还大）` : '';
+    const hasLevel = hand.some((card) => card.rank === base.level);
+    const levelNote = !SMALL.has(base.level) && hasLevel
+      ? base.level === 'A'
+        ? '（这一副打 A，A 是级牌，比 K 还大、仅次于大小王）'
+        : `（按这一副的牌力比，级牌 ${base.level} 比 A 还大）`
+      : '';
     why = `你手里一张 2–10 都没有，只能还最小的一张${levelNote}：${correct}。`;
   } else {
     const tag = isWildCard(correctCard, base.level)

@@ -288,14 +288,14 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   const activeGroups = useMemo(() => reconcileCustomGroups(customGroups, hand), [customGroups, hand]);
   const selectedCards = useMemo(() => hand.filter((card) => selected.includes(card.id ?? '')), [hand, selected]);
   const selectedPattern = useMemo(
-    () => (selectedCards.length > 0 ? getPreferredPattern(classifyHand(selectedCards, level).patterns) : null),
+    () => (selectedCards.length > 0 ? getPreferredPattern(classifyHand(selectedCards, level).patterns, level) : null),
     [selectedCards, level],
   );
   const roundSteps = useMemo(() => currentRound(game), [game]);
   const roundOpen = !!game.state.table.lastHand;
   const round = useMemo(() => (roundOpen ? latestByPlayer(roundSteps) : {}), [roundOpen, roundSteps]);
   const choices = useMemo(() => (myTurn ? playChoices(state, selected) : []), [myTurn, state, selected]);
-  const active = choices.find((pattern) => choiceKey(pattern) === chosen) ?? getPreferredPattern(choices);
+  const active = choices.find((pattern) => choiceKey(pattern) === chosen) ?? getPreferredPattern(choices, level);
   const options = useMemo(() => (myTurn && showOptions ? legalOptions(state) : []), [myTurn, showOptions, state]);
   const result = useMemo(() => getDealResult(state), [state]);
   const review = useMemo(() => (result ? reviewDeal(game) : null), [result, game]);

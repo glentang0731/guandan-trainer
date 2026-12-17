@@ -72,7 +72,7 @@ function resolvePattern(cards: Card[], level: string, stored?: HandPattern): Han
       candidate.sequenceHigh === stored.sequenceHigh && sameIds(candidate.cardIds, stored.cardIds),
     );
   }
-  return getPreferredPattern(result.patterns);
+  return getPreferredPattern(result.patterns, level);
 }
 
 /** Validate an action without changing game state. Every card is selected by physical ID. */
@@ -116,7 +116,7 @@ export function validateGameAction(
     if (candidates.length === 0) return failure('必须压过上一手牌，或选择过牌');
   }
 
-  const pattern = getPreferredPattern(candidates);
+  const pattern = getPreferredPattern(candidates, state.table.level);
   if (!pattern) return failure('无法确认所选牌型');
   return { valid: true, cards: selected, pattern };
 }

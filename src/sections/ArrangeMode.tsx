@@ -107,7 +107,7 @@ export function ArrangeMode({ levelKey, onBack, problemId, onFinish, embedded = 
     return [...unique.values()];
   }, [selectionResult.patterns]);
   const storedCandidateKey = candidateChoice?.selectionKey === selectionKey ? candidateChoice.patternKey : '';
-  const preferredPattern = getPreferredPattern(candidatePatterns);
+  const preferredPattern = getPreferredPattern(candidatePatterns, problem.level);
   const activePattern = candidatePatterns.find((pattern) => patternKey(pattern) === storedCandidateKey) ?? preferredPattern;
   const cardById = useMemo(() => new Map(problem.cards.map((card) => [card.id ?? '', card])), [problem.cards]);
   const lastSelected = selectedCards.find((card) => card.id === selectedIds.at(-1));

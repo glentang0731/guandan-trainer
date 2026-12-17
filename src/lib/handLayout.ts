@@ -117,7 +117,7 @@ export function buildHandColumns(
     const groupCards = group.map((id) => cardById.get(id)).filter((card): card is Card => Boolean(card));
     if (groupCards.length === 0) return;
     group.forEach((id) => customCardIds.add(id));
-    const preferred = getPreferredPattern(classifyHand(groupCards, level).patterns);
+    const preferred = getPreferredPattern(classifyHand(groupCards, level).patterns, level);
     const ordered = preferred ? orderForPattern(groupCards, preferred, level) : sortByPower(groupCards, level);
     const label = preferred ? shortPatternLabel(preferred) : '自组';
     const isBomb = preferred?.type === 'bomb' || preferred?.type === 'fourJokers' || preferred?.type === 'straightFlush';

@@ -3,7 +3,7 @@ import { PARTNER, TURN_ORDER } from './guandanGame';
 import { generatePlays } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { describePattern, typeLabel } from './quiz';
-import { canBombThenFinish, DANGER_CARDS, isBombLike, planHand, threatOf } from './tableAI';
+import { canBombThenFinish, DANGER_CARDS, isBombLike, isFirstEnemyStraight, planHand, smallestGift, threatOf } from './tableAI';
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';
@@ -223,23 +223,37 @@ function leadScenes(state: GameState, me: PlayerPosition, hand: Card[], plan: Pl
   const level = state.table.level;
   const opponents = TURN_ORDER.filter((seat) => isEnemy(me, seat) && !state.players[seat].isOut);
   const ready = readyTypes(hand, plan, level);
-  const normalTypes = new Set(generatePlays(hand, level).filter((play) => !isBombLike(play.pattern)).map((play) => play.pattern.type));
+  const bombIds = new Set(plan.filter((play) => isBombLike(play.pattern)).flatMap((play) => play.cards.map((card) => card.id)));
+  const nonBombHand = hand.filter((card) => !bombIds.has(card.id));
+  const normalTypes = new Set(generatePlays(nonBombHand, level).filter((play) => !isBombLike(play.pattern)).map((play) => play.pattern.type));
   const avoidScenes: SayingScene[] = [];
   const countLeadScenes: SayingScene[] = [];
   const freeScenes: SayingScene[] = [];
+  const partner = state.players[PARTNER[me]];
+  const partnerGiftType: 'single' | 'pair' | null = !partner.isOut && partner.cardCount <= 2
+    && !opponents.some((seat) => state.players[seat].cardCount === partner.cardCount)
+    && smallestGift(hand, level, partner.cardCount === 1 ? 'single' : 'pair', plan)
+    ? (partner.cardCount === 1 ? 'single' : 'pair')
+    : null;
   const counts = [...new Set(opponents.map((seat) => state.players[seat].cardCount))].sort((a, b) => a - b);
   for (const count of counts) {
     const seats = opponents.filter((seat) => state.players[seat].cardCount === count);
     if (count === 1 && [...normalTypes].some((type) => type !== 'single')) avoidScenes.push({ id: 'lastOneTwo', advice: { kind: 'avoid', types: ['single'] }, seats, count });
     if (count === 2 && [...normalTypes].some((type) => type !== 'pair')) avoidScenes.push({ id: 'lastOneTwo', advice: { kind: 'avoid', types: ['pair'] }, seats, count });
-    if (count === 5 && ready.has('pair')) countLeadScenes.push({ id: 'lead5pair', advice: { kind: 'lead', types: ['pair'] }, seats, count });
-    if (count === 6 && (ready.has('triple') || ready.has('tripleWithPair'))) countLeadScenes.push({ id: 'six', advice: { kind: 'lead', types: ['triple', 'tripleWithPair'] }, seats, count });
+    // 队友只剩 1–2 张且手里有合格小牌可送时，优先送队友，不再同时弹与送牌牌型冲突的张数口诀。
+    if (count === 5 && ready.has('pair') && partnerGiftType !== 'single') countLeadScenes.push({ id: 'lead5pair', advice: { kind: 'lead', types: ['pair'] }, seats, count });
+    if (count === 6 && (ready.has('triple') || ready.has('tripleWithPair')) && !partnerGiftType) countLeadScenes.push({ id: 'six', advice: { kind: 'lead', types: ['triple', 'tripleWithPair'] }, seats, count });
     if (count === 7 || count === 8) freeScenes.push({ id: 'lead78', advice: { kind: 'free' }, seats, count });
-    if (count === 9 && ready.has('single')) countLeadScenes.push({ id: 'lead9single10pair', advice: { kind: 'lead', types: ['single'] }, seats, count });
-    if (count === 10 && ready.has('pair')) countLeadScenes.push({ id: 'lead9single10pair', advice: { kind: 'lead', types: ['pair'] }, seats, count });
+    if (count === 9 && ready.has('single') && partnerGiftType !== 'pair') countLeadScenes.push({ id: 'lead9single10pair', advice: { kind: 'lead', types: ['single'] }, seats, count });
+    if (count === 10 && ready.has('pair') && partnerGiftType !== 'single') countLeadScenes.push({ id: 'lead9single10pair', advice: { kind: 'lead', types: ['pair'] }, seats, count });
   }
 
-  const avoidedTypes = new Set(avoidScenes.flatMap((scene) => (scene.advice.kind === 'avoid' ? scene.advice.types : [])));
+  // 若两家同时报单和报双，但手里不拆规划炸弹只有单张和对子，不可能同时避开两种：
+  // 与单报兜底一致（手里只剩被避让牌型时不弹 lastOneTwo），避免手动出小单张或小对子被误判“已遵守口诀”。
+  const effectiveAvoids = avoidScenes.length === 2 && ![...normalTypes].some((type) => type !== 'single' && type !== 'pair')
+    ? []
+    : avoidScenes;
+  const avoidedTypes = new Set(effectiveAvoids.flatMap((scene) => (scene.advice.kind === 'avoid' ? scene.advice.types : [])));
   const someoneOnOne = opponents.some((seat) => state.players[seat].cardCount === 1);
   const someoneOnTwo = opponents.some((seat) => state.players[seat].cardCount === 2);
 
@@ -249,12 +263,12 @@ function leadScenes(state: GameState, me: PlayerPosition, hand: Card[], plan: Pl
       || (type === 'single' && someoneOnOne) || (type === 'pair' && someoneOnTwo)));
   const chosenCountLead = compatibleCountLeads[0] ? [compatibleCountLeads[0]] : [];
 
-  const scenes: SayingScene[] = [...avoidScenes, ...chosenCountLead];
+  const scenes: SayingScene[] = [...effectiveAvoids, ...chosenCountLead];
   // 已有明确的避让或指定牌型口诀时，不再同时弹“七张八张正常出夯”（免得一边让改牌型一边说不用改）。
   if (scenes.length === 0 && freeScenes.length > 0) scenes.push(freeScenes[0]);
 
   const hasNonSingleLead = chosenCountLead.some((scene) => scene.advice.kind === 'lead' && !scene.advice.types.includes('single'));
-  const hasSmallSingles = !someoneOnOne && !hasNonSingleLead && plan.filter((play) => isSmallSingle(play, level)).length >= 2;
+  const hasSmallSingles = !someoneOnOne && !hasNonSingleLead && partnerGiftType !== 'pair' && plan.filter((play) => isSmallSingle(play, level)).length >= 2;
   if (hasSmallSingles) {
     scenes.push({ id: 'smallSingles', advice: { kind: 'lead', types: ['single'], smallOnly: true }, seats: [] });
   }
@@ -302,12 +316,13 @@ function followScenes(state: GameState, me: PlayerPosition, hand: Card[]): Sayin
   if (count === 4 && bombs.length > 0 && !bombThenFinish()) scenes.push({ id: 'bomb5not4', advice: { kind: 'holdBomb' }, seats, count, onlyBomb });
   if (count === 6) scenes.push({ id: 'six', advice: { kind: 'stop' }, seats, count, onlyBomb });
   if (count === 7 && bombs.length > 0) scenes.push({ id: 'bomb7not8', advice: { kind: 'stop' }, seats, count, onlyBomb });
-  if (count === 8 && bombs.length > 0 && !bombThenFinish()) scenes.push({ id: 'bomb7not8', advice: { kind: 'holdBomb' }, seats, count, onlyBomb });
+  if (count === 8 && bombs.length > 0 && planHand(hand, level).length > 3) {
+    scenes.push({ id: 'bomb7not8', advice: { kind: 'holdBomb' }, seats, count, onlyBomb });
+  }
   // 同回合已有“别用炸弹压”（如剩 8 张打七不打八）时，不再同时弹“枪打头一顺”正面打架。
   const holdsBomb = scenes.some((scene) => scene.advice.kind === 'holdBomb');
-  if (!holdsBomb && previous.type === 'straight' && onlyBomb && !state.players[last.player].isOut && count >= 5) {
-    const enemyStraights = state.history.filter((entry) => entry.action === 'play' && isEnemy(me, entry.player) && entry.pattern?.type === 'straight');
-    if (enemyStraights.length === 1) scenes.push({ id: 'firstStraight', advice: { kind: 'stop' }, seats, count, onlyBomb });
+  if (!holdsBomb && isFirstEnemyStraight(state, me, beats)) {
+    scenes.push({ id: 'firstStraight', advice: { kind: 'stop' }, seats, count, onlyBomb });
   }
   return scenes;
 }

@@ -28,7 +28,7 @@ export function explainIllegal(state: GameState, action: GameAction): string | n
   if (!previous) return validation.reason;
   const mine = getPreferredPattern(action.patternType
     ? classified.patterns.filter((pattern) => pattern.type === action.patternType)
-    : classified.patterns);
+    : classified.patterns, level);
   if (!mine) return validation.reason;
   const tie = comparePatterns(mine, previous, level) === 0 ? '一样大也压不住，必须比桌上的大。' : '';
   return `${describePattern(mine)} 压不住 ${describePattern(previous)}。${explainComparison(mine, previous, level)}${tie}`;

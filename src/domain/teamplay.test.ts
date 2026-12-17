@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { classifyHand, createDeck, getPreferredPattern, RULESET_ID } from './guandanRules';
 import { playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
-import { blockPlay, decideAction } from './tableAI';
+import { blockPlay, decideAction, isFormalLastFallback, isValidBlockPlay } from './tableAI';
 import { checkReturn, extraHands, flawDetail, flawsOf, flawText, leastExtraHands, outsideCanBeat, returnFlaws, TEAMPLAY_TAKEAWAYS } from './teamplay';
 import type { FlawId } from './teamplay';
 import type { Card } from '@/types/guandan';
@@ -23,7 +23,7 @@ function hand(...faces: string[]): Card[] {
 const filler = (seat: string, count: number): Card[] => Array.from({ length: count }, (_, index) => ({ ...deck[0], id: `${seat}-${index}` }));
 
 function play(cards: Card[], level: string): Play {
-  return { cards, pattern: getPreferredPattern(classifyHand(cards, level).patterns)! };
+  return { cards, pattern: getPreferredPattern(classifyHand(cards, level).patterns, level)! };
 }
 
 function table(options: {
@@ -152,6 +152,73 @@ describe('跟牌：对手出的牌', () => {
     expect(flaws(following(9), bomb)).toEqual([]);
     const short = pick(withBomb, 0, 1, 2, 3, 4);
     expect(flaws(following(10, short), pick(short, 0, 1, 2, 3))).toEqual([]);
+  });
+
+  it('枪打头一顺：只有炸弹压得住对手第一手顺子时，正式策略炸牌不判 extraHands / wasteBomb，且保留真实多出手数', () => {
+    // 打 J，三张 6 + 红桃 J 凑四张炸弹（原规划 4 手无炸弹，拆红桃 J 会多出手数；桌上 9-K 顺子只有炸弹压得住）
+    const selfWithWild = hand('6:clubs', '6:diamonds', '6:spades', 'J:hearts', '7:clubs', '8:diamonds', '9:spades', '10:clubs', 'Q:diamonds', '3:clubs');
+    const straight = hand('9:clubs', '10:diamonds', 'J:spades', 'Q:hearts', 'K:diamonds');
+    const state = table({ self: selfWithWild, level: 'J', counts: { enemy2: 22 }, last: { player: 'enemy2', cards: straight } });
+    state.history.push({ player: 'enemy2', action: 'play', cards: straight, pattern: state.table.lastHand!.pattern });
+    const wildBomb = play(pick(selfWithWild, 0, 1, 2, 3), 'J');
+    expect(leastExtraHands(selfWithWild, wildBomb, 'J')).toBeGreaterThanOrEqual(1);
+    expect(flawsOf(state, 'self', wildBomb)).toEqual([]);
+    // 对手剩 8 张且自己 > 3 手时，打七不打八留炸弹，不再豁免头一顺
+    const eightState = table({ self: selfWithWild, level: 'J', counts: { enemy2: 8 }, last: { player: 'enemy2', cards: straight } });
+    eightState.history.push({ player: 'enemy2', action: 'play', cards: straight, pattern: eightState.table.lastHand!.pattern });
+    expect(flawsOf(eightState, 'self', wildBomb)).toContain('extraHands');
+  });
+});
+
+describe('同时报单报双兜底与顶牌严格资格', () => {
+  it('两家同时报单报双且手里只有单张和对子：仅正式兜底豁免，手动出小单张/小对子/拆炸弹出大对子均判错；单报单最大单张兜底豁免', () => {
+    // R2-A：有大王时大王兜底不判错；手动出小单张 3 或小对 3 仍判 feedLast
+    const jokerHand = hand('3:clubs', '3:diamonds', '9:spades', '9:hearts', 'JK:joker');
+    const stateA = table({ self: jokerHand, counts: { enemy1: 1, enemy2: 2, teammate: 10 } });
+    expect(flaws(stateA, pick(jokerHand, 4))).toEqual([]);
+    expect(flaws(stateA, pick(jokerHand, 0))).toContain('feedLast');
+    expect(flaws(stateA, pick(jokerHand, 0, 1))).toContain('feedLast');
+
+    // R2-B：有四张 K 炸弹时，对 9 兜底不判错；手动拆四张 K 炸弹出对 K 仍判错
+    const pairBombHand = hand('3:clubs', '3:diamonds', '9:spades', '9:hearts', 'J:clubs', 'K:clubs', 'K:diamonds', 'K:spades', 'K:hearts');
+    const stateB = table({ self: pairBombHand, counts: { enemy1: 1, enemy2: 2, teammate: 10 } });
+    expect(flaws(stateB, pick(pairBombHand, 2, 3))).toEqual([]);
+    expect(flaws(stateB, pick(pairBombHand, 0, 1))).toContain('feedLast');
+    expect(flaws(stateB, pick(pairBombHand, 5, 6))).toContain('feedLast');
+
+    // 队友同时报单（teammate=1, enemy1=1, enemy2=2）：防守性出最大对子不能误判 giftUnusable
+    const pairHand = hand('3:clubs', '3:diamonds', '9:spades', '9:hearts', 'J:clubs');
+    const stateC = table({ self: pairHand, counts: { enemy1: 1, enemy2: 2, teammate: 1 } });
+    expect(flaws(stateC, pick(pairHand, 2, 3))).toEqual([]);
+
+    // R4 & S6：单独报单且手里全是散单张时，出最大单张（打 8 时级牌 8）不判 feedLast，出更小单张 4 仍判 feedLast；手里不存在的 ♠8 不得通过 isFormalLastFallback
+    const allSingles = hand('4:diamonds', '6:diamonds', '8:clubs', '7:clubs');
+    const stateR4 = table({ self: allSingles, level: '8', counts: { enemy1: 1, enemy2: 10, teammate: 10 } });
+    expect(flaws(stateR4, pick(allSingles, 2))).toEqual([]);
+    expect(flaws(stateR4, pick(allSingles, 0))).toContain('feedLast');
+    const fakeEight = { id: 'not-in-hand:8s', rank: '8', suit: 'spades' } as Card;
+    expect(isFormalLastFallback(stateR4, 'self', play([fakeEight], '8'))).toBe(false);
+  });
+
+  it('顶牌资格校验：拆四张 2 炸弹、红桃 2 逢人配或手里不存在的牌不得豁免，合法 ♠A 顶牌才豁免', () => {
+    // 固定反例 B1：四张 2 炸弹 + ♠A + 散牌，拆一张 2 顶牌判 pressPartner
+    const bomb2Hand = [
+      ...hand('A:spades', '2:clubs', '2:diamonds', '2:spades', '7:clubs', '4:diamonds', '9:diamonds'),
+      { id: 'deck-1:clubs:2', rank: '2', suit: 'clubs' } as Card,
+    ];
+    const stateB1 = table({ self: bomb2Hand, level: '2', counts: { enemy1: 2, teammate: 7, enemy2: 10 }, last: { player: 'teammate', cards: hand('3:hearts') } });
+    expect(flaws(stateB1, [bomb2Hand[0]])).toEqual([]);
+    expect(flaws(stateB1, [bomb2Hand[1]])).toEqual(['pressPartner']);
+
+    // S2：isValidBlockPlay 必须校验实体牌确实在当前手牌里
+    const fakeAce = { id: 'not-in-hand:A', rank: 'A', suit: 'hearts' } as Card;
+    expect(isValidBlockPlay(stateB1, 'self', play([fakeAce], '2'))).toBe(false);
+
+    // 固定反例 B2：红桃 2 逢人配顶牌判 pressPartner
+    const wild2Hand = hand('A:spades', '2:hearts', '7:clubs', '4:diamonds', '9:diamonds');
+    const stateB2 = table({ self: wild2Hand, level: '2', counts: { enemy1: 2, teammate: 7, enemy2: 10 }, last: { player: 'teammate', cards: hand('3:hearts') } });
+    expect(flaws(stateB2, [wild2Hand[0]])).toEqual([]);
+    expect(flaws(stateB2, [wild2Hand[1]])).toEqual(['pressPartner']);
   });
 });
 

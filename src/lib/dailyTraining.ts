@@ -3,7 +3,7 @@ import type { QuizKind, QuizTier } from '@/domain/quiz';
 import { createRng, shuffle } from '@/domain/random';
 import { TEAMPLAY_CATEGORY_LESSON, TEAMPLAY_CATEGORY_SINCE } from '@/domain/teamplay';
 import type { TeamplayCategory } from '@/domain/teamplay';
-import { teamplayCategoryOf } from '@/domain/teamplayQuiz';
+import { TEAMPLAY_BAND_SINCE, teamplayBandOf, teamplayCategoryOf } from '@/domain/teamplayQuiz';
 import { getLesson, LESSON_ORDER, lessonRevision } from '@/data/lessons';
 import type { LessonId } from '@/data/lessons';
 import { applyActiveToday, applyQuizAnswer, getLocalDateKey, LEVEL_CONFIGS, loadProgress, loadStats, loadTraining, saveTraining, updateStoredData } from '@/lib/storage';
@@ -100,11 +100,13 @@ export function unlockedKinds(lessonsDone: readonly LessonId[]): QuizKind[] {
     : KIND_PREREQUISITES[kind].every((lesson) => lessonsDone.includes(lesson))));
 }
 
-/** 这道题的内容是不是已经学过（只有配合判断要按种子看类别）。 */
+/** 这道题的内容是不是已经学过（配合判断按具体类别与分段对应短课版本核对）。 */
 export function quizLessonsDone(kind: QuizKind, seed: number, tier: QuizTier, learnedAt: LearnedAt): boolean {
   if (kind !== 'teamplay') return true;
   const category = teamplayCategoryOf(seed, tier);
-  return (learnedAt[TEAMPLAY_CATEGORY_LESSON[category]] ?? 0) >= TEAMPLAY_CATEGORY_SINCE[category];
+  const band = teamplayBandOf(seed, tier, category);
+  const required = Math.max(TEAMPLAY_CATEGORY_SINCE[category], TEAMPLAY_BAND_SINCE[band]);
+  return (learnedAt[TEAMPLAY_CATEGORY_LESSON[category]] ?? 0) >= required;
 }
 
 /** 学过的课各学到第几版（没学过的不在里面）。 */

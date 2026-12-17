@@ -161,7 +161,7 @@ export function FindQuizView({ quiz, review, onDone }: QuizViewProps<FindQuiz>) 
   const selectedPattern = useMemo(() => {
     if (selectedCards.length === 0) return null;
     const classified = classifyHand(selectedCards, quiz.level);
-    return getPreferredPattern(classified.patterns);
+    return getPreferredPattern(classified.patterns, quiz.level);
   }, [selectedCards, quiz.level]);
 
   const toggle = (id: string) => {

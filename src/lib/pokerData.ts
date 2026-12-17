@@ -23,7 +23,7 @@ export function getAvailableProblemIds(problemIds: string[], progress: { problem
 /** Compatibility adapter for existing components; classification comes only from the frozen ruleset. */
 export function validateHand(cards: Card[], level: string): { valid: boolean; type: string } {
   const result = classifyHand(cards, level);
-  const preferred = getPreferredPattern(result.patterns);
+  const preferred = getPreferredPattern(result.patterns, level);
   if (result.valid && preferred) return { valid: true, type: patternLabel(preferred) };
   return { valid: false, type: result.reason ?? '未知牌型' };
 }

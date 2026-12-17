@@ -237,6 +237,25 @@ describe('场景判定：轮到你领出', () => {
     expect(ids(matchSayings(table({ me: wildAndSingles, counts: { enemy1: 5 }, level: '5' }), 'self'))).not.toContain('lead5pair');
     const wildAndPair = cards('5:hearts', '8:clubs', '8:diamonds', 'J:spades', 'K:clubs');
     expect(ids(matchSayings(table({ me: wildAndPair, counts: { enemy1: 6 }, level: '5' }), 'self'))).not.toContain('six');
+    // 对手报单时，不拆炸弹只剩散单张，不触发报单不出单
+    const bombAndSingles = cards('8:clubs', '8:diamonds', '8:spades', '8:hearts', '5:clubs', 'K:diamonds');
+    expect(ids(matchSayings(table({ me: bombAndSingles, counts: { enemy1: 1 }, level: '2' }), 'self'))).not.toContain('lastOneTwo');
+
+    // 两家同时报单报双且不拆规划炸弹只有单张和对子：与单报兜底一致，不弹 lastOneTwo，避免手动出小单张或小对子被误判“已遵守口诀”
+    const jokerFallback = cards('3:clubs', '3:diamonds', '9:spades', '9:hearts', 'JK:joker');
+    expect(matchSayings(table({ me: jokerFallback, counts: { enemy1: 1, enemy2: 2, teammate: 10 }, level: '2' }), 'self')).toEqual([]);
+
+    const pairFallback = cards('3:clubs', '3:diamonds', '9:spades', '9:hearts', 'J:clubs');
+    expect(matchSayings(table({ me: pairFallback, counts: { enemy1: 1, enemy2: 2, teammate: 10 }, level: '2' }), 'self')).toEqual([]);
+
+    // 优先送队友例外（S1）：队友报单有合格小单张可送时，不弹逢五出二/逢六出三/十张打两张；队友报双有合格小对子可送时，不弹逢六出三/九张打一张/两个小单张；无合格小牌时保留原口诀
+    const giftAndPair = cards('4:clubs', '8:spades', '8:hearts', 'K:clubs', 'K:diamonds');
+    expect(ids(matchSayings(table({ me: giftAndPair, counts: { enemy1: 5, teammate: 1 }, level: '2' }), 'self'))).not.toContain('lead5pair');
+    expect(ids(matchSayings(table({ me: giftAndPair, counts: { enemy1: 10, teammate: 1 }, level: '2' }), 'self'))).not.toContain('lead9single10pair');
+    expect(ids(matchSayings(table({ me: giftAndPair, counts: { enemy1: 9, teammate: 2 }, level: '2' }), 'self'))).not.toContain('lead9single10pair');
+    const noSmallGift = cards('A:spades', 'A:hearts', '2:clubs', '2:diamonds', 'JK:joker');
+    expect(ids(matchSayings(table({ me: noSmallGift, counts: { enemy1: 5, teammate: 1 }, level: '2' }), 'self'))).toContain('lead5pair');
+    expect(ids(matchSayings(table({ me: giftAndPair, counts: { enemy1: 5, teammate: 2 }, level: '2' }), 'self'))).toContain('lead5pair');
   });
 });
 
@@ -278,6 +297,8 @@ describe('场景判定：跟牌', () => {
     expect(matchSayings(table({ me: noBomb, counts: { enemy1: 7 }, last: { player: 'enemy1', play: pairNine } }), 'self')).toEqual([]);
     const finishAfter = cards('6:clubs', '6:diamonds', '6:spades', '6:hearts', 'K:clubs', 'K:diamonds');
     expect(matchSayings(table({ me: finishAfter, counts: { enemy1: 8 }, last: { player: 'enemy1', play: pairA() } }), 'self')).toEqual([]);
+    const threeHands = cards('6:clubs', '6:diamonds', '6:spades', '6:hearts', 'K:clubs', 'K:diamonds', '4:clubs');
+    expect(matchSayings(table({ me: threeHands, counts: { enemy1: 8 }, last: { player: 'enemy1', play: pairA() } }), 'self')).toEqual([]);
   });
 
   it('枪打头一顺：对手这一副第一手顺子、只有炸弹压得住才提醒', () => {

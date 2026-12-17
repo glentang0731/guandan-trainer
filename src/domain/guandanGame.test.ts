@@ -19,7 +19,7 @@ function makeState(options: {
   const selfCards = options.selfCards ?? [card('5', 'clubs', 'self-5')];
   const lastCards = options.lastCards ?? null;
   const level = options.level ?? '9';
-  const lastPattern = lastCards ? getPreferredPattern(classifyHand(lastCards, level).patterns) : undefined;
+  const lastPattern = lastCards ? getPreferredPattern(classifyHand(lastCards, level).patterns, level) : undefined;
   return {
     players: {
       self: { position: 'self', name: '你', cards: selfCards, cardCount: selfCards.length, isOut: false, finishOrder: 0 },
@@ -55,7 +55,7 @@ describe('PLAY_FLOW_RULES', () => {
     const text = PLAY_FLOW_RULES.join('');
     const patterns = ladder.map(([label, cards]) => {
       expect(text).toContain(label);
-      return getPreferredPattern(classifyHand(cards, level).patterns)!;
+      return getPreferredPattern(classifyHand(cards, level).patterns, level)!;
     });
     for (let i = 1; i < patterns.length; i += 1) {
       expect(canBeat(patterns[i], patterns[i - 1], level), ladder[i][0]).toBe(true);
@@ -67,12 +67,12 @@ describe('PLAY_FLOW_RULES', () => {
     const level = '2';
     const suits = ['spades', 'hearts', 'clubs', 'diamonds'] as const;
     const bomb = (rank: string, size: number) => getPreferredPattern(classifyHand(
-      Array.from({ length: size }, (_, index) => card(rank, suits[index % 4], `${rank}-${size}-${index}`)), level).patterns)!;
+      Array.from({ length: size }, (_, index) => card(rank, suits[index % 4], `${rank}-${size}-${index}`)), level).patterns, level)!;
     expect(PLAY_FLOW_RULES.join('')).toContain('张数多的炸弹更大；张数一样的炸弹比点数');
     expect(canBeat(bomb('3', 7), bomb('A', 6), level)).toBe(true);
     expect(canBeat(bomb('3', 4), bomb('A', 5), level)).toBe(false);
     expect(canBeat(bomb('A', 6), bomb('3', 6), level)).toBe(true);
-    const flush = (ranks: string[]) => getPreferredPattern(classifyHand(ranks.map((rank) => card(rank, 'clubs', `c${rank}`)), level).patterns)!;
+    const flush = (ranks: string[]) => getPreferredPattern(classifyHand(ranks.map((rank) => card(rank, 'clubs', `c${rank}`)), level).patterns, level)!;
     expect(canBeat(flush(['4', '5', '6', '7', '8']), flush(['3', '4', '5', '6', '7']), level)).toBe(true);
   });
 });

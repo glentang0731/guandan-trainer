@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateQuiz, quizSignature } from '@/domain/quiz';
-import { generateTeamplayQuiz, teamplayCategoryOf } from '@/domain/teamplayQuiz';
+import { generateTeamplayQuiz, teamplayBandOf, teamplayCategoryOf } from '@/domain/teamplayQuiz';
 import { TEAMPLAY_CATEGORY_LESSON, TEAMPLAY_CATEGORY_SINCE } from '@/domain/teamplay';
 import type { TeamplayCategory } from '@/domain/teamplay';
 import type { AbilityKey, SessionItem, TrainingData } from '@/types/training';
@@ -195,9 +195,54 @@ describe('每日训练排课', () => {
       expect(quizLessonsDone('teamplay', seed, 1, learnedAt(learnedNow([...neither, 'teamGive'])))).toBe(isTeammate);
       expect(quizLessonsDone('teamplay', seed, 1, learnedAt(learnedNow([...neither, 'teamBlock'])))).toBe(!isTeammate);
       expect(quizLessonsDone('teamplay', seed, 1, learnedAt(learnedNow(LESSON_ORDER)))).toBe(true);
-      const oldVersion = ['block', 'jiefeng'].includes(teamplayCategoryOf(seed, 1));
-      expect(quizLessonsDone('teamplay', seed, 1, learnedAt({ lessonsDone: [...LESSON_ORDER], lessonRevisions: {} })), '只学过第 1 版不出顶牌、接风').toBe(!oldVersion);
+      const category = teamplayCategoryOf(seed, 1);
+      const oldVersion = ['block', 'jiefeng'].includes(category) || teamplayBandOf(seed, 1, category) === 'teammate-gift-pair';
+      expect(quizLessonsDone('teamplay', seed, 1, learnedAt({ lessonsDone: [...LESSON_ORDER], lessonRevisions: {} })), '只学过第 1 版不出顶牌、接风与报双送对子').toBe(!oldVersion);
     }
+
+    // 应修 6：队友报双送对子（teamGive 第 3 版）在未补课前绝不提前出现（含固定复现 seedBase=6 及错题复习入口）
+    const rev2Data: TrainingData = {
+      ...defaultTrainingData(),
+      sessionCount: 0,
+      lessonsDone: ['teamGive', 'teamBlock'],
+      lessonRevisions: { teamGive: 2, teamBlock: 2 },
+    };
+    expect(quizLessonsDone('teamplay', 2027808458, 1, learnedAt(rev2Data))).toBe(false);
+    const shortPlan = planSession(rev2Data, { date: '2026-12-16', short: true, seedBase: 6, now: 1000, progress: getDefaultProgress() });
+    for (const { item } of shortPlan.session!.items) {
+      if (item.type === 'quiz' && item.kind === 'teamplay') {
+        expect(generateTeamplayQuiz(item.seed, item.tier ?? 1).band).not.toBe('teammate-gift-pair');
+      }
+    }
+    // 批量验证第 1、2、3 版与补课后解锁，及未补课旧存档的错题复习不漏出报双题
+    const bandsAt = (rev: number) => {
+      const learned = learnedAt({ lessonsDone: ['teamGive'], lessonRevisions: { teamGive: rev } });
+      const allowed = new Set<string>();
+      for (let seed = 0; seed < 120; seed += 1) {
+        if (quizLessonsDone('teamplay', seed, 1, learned)) {
+          allowed.add(teamplayBandOf(seed, 1));
+        }
+      }
+      return allowed;
+    };
+    expect(bandsAt(1).has('teammate-hold')).toBe(true);
+    expect(bandsAt(1).has('teammate-gift')).toBe(true);
+    expect(bandsAt(1).has('jiefeng')).toBe(false);
+    expect(bandsAt(1).has('teammate-gift-pair')).toBe(false);
+    expect(bandsAt(2).has('jiefeng')).toBe(true);
+    expect(bandsAt(2).has('teammate-gift-pair')).toBe(false);
+    expect(bandsAt(3).has('teammate-gift-pair')).toBe(true);
+    // 未补课旧存档的 reviewQueue 里含报双题种子时，在 sessionCount=0（还没排补课）时不会被排进复习
+    const withPairReview: TrainingData = {
+      ...rev2Data,
+      reviewQueue: [{ kind: 'teamplay', seed: 2027808458, tier: 1, due: '2026-12-16', step: 1 }],
+    };
+    const revPlan = planSession(withPairReview, { date: '2026-12-16', short: true, seedBase: 6, now: 1000, progress: getDefaultProgress() });
+    expect(revPlan.session!.items.some(({ item }) => item.type === 'quiz' && item.kind === 'teamplay' && item.seed === 2027808458)).toBe(false);
+    // sessionCount=1 排入 teamGive 补课后，同节里的报双题与复习题即可正常解锁
+    const withSupplement = planSession({ ...withPairReview, sessionCount: 1 }, { date: '2026-12-16', short: false, seedBase: 6, now: 1000, progress: getDefaultProgress() });
+    expect(withSupplement.session!.items.some(({ item }) => item.type === 'lesson' && item.lessonId === 'teamGive')).toBe(true);
+    expect(withSupplement.session!.items.some(({ item }) => item.type === 'quiz' && item.kind === 'teamplay' && item.seed === 2027808458)).toBe(true);
     let giveOnlyCount = 0;
     for (let base = 40; base < 46; base += 1) {
       const giveOnly = plan({ ...defaultTrainingData(), sessionCount: 9, lessonsDone: neither }, base);

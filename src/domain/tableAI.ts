@@ -13,11 +13,11 @@ import { POSITION_NAMES } from '@/types/simulation';
 
 /**
  * 电脑玩家第一版（基础水平）。只看自己的手牌和桌面上公开的信息（上一手、各家剩几张）。
- * 规则：先用求解器把手牌规划成最少手数；领出先出小的；队友只剩一两张时送小单张/小对子（< A、不拆炸弹）；
- * 任一对手只剩一两张时避开他能接的牌型（兜底不拆炸弹）；跟牌用规划里刚好够大的一手，拆牌不拆炸弹、
- * 只有不多出手数或对手快出完时才拆牌（对手只剩 1–2 张时怎么拆普通牌都要拦）；炸弹对齐“炸五不炸四、打七不打八”
- * （剩 4 张只在炸完一手能出完时炸；5–7 张可炸；8 张以上留到自己快出完再用）；队友的牌一般不压，
- * 但队友或上家出小单张/小对子而下家快出完时用 A 以上的牌顶住（blockPlay）。
+ * 规则：先用求解器把手牌规划成最少手数；领出先出小的；队友只剩一两张时送小单张/小对子（< A、不动规划炸弹且余牌炸弹数不减）；
+ * 任一对手只剩一两张时避开他能接的牌型（兜底不依赖拆规划炸弹凑牌型）；跟牌用规划里刚好够大的一手，普通拆牌保持余牌规划炸弹数不减少、
+ * 只有不多出手数或对手快出完时才拆牌（对手只剩 1–2 张时怎么拆普通牌都要拦）；炸弹对齐“炸五不炸四、打七不打八、枪打头一顺”
+ * （剩 4 张只在炸完一手能出完时炸；5–7 张可炸；8 张以上留到自己 ≤ 3 手再用，但对手第一手顺子且只有炸弹压得住且非剩 8 张留炸弹时照炸）；
+ * 队友的牌一般不压，但队友或上家出小单张/小对子而下家快出完时用 A 以上的牌顶住（blockPlay）。
  * “对手快出完”看的是不压就会拿到出牌权的人：出牌的对手，或者他已出完时接风的搭档。
  */
 
@@ -172,6 +172,172 @@ export function canBombThenFinish(hand: Card[], level: string, previous: HandPat
   return findBombThenFinish(hand, level, previous) !== null;
 }
 
+function roleRank(play: Play, card: Card): string {
+  const assigned = play.pattern.wildAssignments.find((item) => item.cardId === card.id);
+  return assigned ? assigned.asRank : card.rank;
+}
+
+/** 找出手牌里所有可能参与任意合法同花顺的 (suit:rank) 集合；不在此集合里的花色在求解器里彼此完全等价。 */
+function flushRelevantKeys(hand: Card[], level: string): Set<string> {
+  const wildCount = hand.filter((card) => isWildCard(card, level)).length;
+  const bySuit = new Map<Suit, Set<string>>();
+  for (const card of hand) {
+    if (card.suit === null || isWildCard(card, level)) continue;
+    let set = bySuit.get(card.suit);
+    if (!set) {
+      set = new Set<string>();
+      bySuit.set(card.suit, set);
+    }
+    set.add(card.rank);
+  }
+  const keys = new Set<string>();
+  for (const suit of SUITS) {
+    const ranksInSuit = bySuit.get(suit);
+    if (!ranksInSuit || ranksInSuit.size + wildCount < 5) continue;
+    for (const window of FIVE_WINDOWS) {
+      let missing = 0;
+      for (const rank of window) {
+        if (!ranksInSuit.has(rank)) missing += 1;
+      }
+      if (missing <= wildCount) {
+        for (const rank of window) {
+          if (ranksInSuit.has(rank)) keys.add(`${suit}:${rank}`);
+        }
+      }
+    }
+  }
+  return keys;
+}
+
+/** 从已按花色等价类分组的同点数自然牌里，枚举选出 k 张牌的所有非等价组合（与手牌排列顺序无关）。 */
+function pickByEquivalenceClass(cards: Card[], k: number, flushKeys: Set<string>): Card[][] {
+  if (k === 0) return [[]];
+  if (cards.length < k) return [];
+  const groups = new Map<string, Card[]>();
+  for (const card of cards) {
+    const key = card.suit && flushKeys.has(`${card.suit}:${card.rank}`) ? card.suit : 'plain';
+    const list = groups.get(key);
+    if (list) list.push(card);
+    else groups.set(key, [card]);
+  }
+  const buckets = [...groups.values()];
+  if (buckets.length === 1) return [buckets[0].slice(0, k)];
+  const results: Card[][] = [];
+  const suffixMax = new Array<number>(buckets.length + 1).fill(0);
+  for (let i = buckets.length - 1; i >= 0; i -= 1) suffixMax[i] = suffixMax[i + 1] + buckets[i].length;
+  const dfs = (idx: number, left: number, acc: Card[]) => {
+    if (left === 0) {
+      results.push(acc);
+      return;
+    }
+    if (idx === buckets.length || suffixMax[idx] < left) return;
+    const bucket = buckets[idx];
+    const minTake = Math.max(0, left - suffixMax[idx + 1]);
+    const maxTake = Math.min(bucket.length, left);
+    for (let take = minTake; take <= maxTake; take += 1) {
+      dfs(idx + 1, left - take, take === 0 ? acc : [...acc, ...bucket.slice(0, take)]);
+    }
+  };
+  dfs(0, k, []);
+  return results;
+}
+
+/**
+ * 在同牌力签名的所有合法实体组法里，分别找出：
+ * - bestSafe：余牌重新规划后炸弹数不减少、且额外手数最少的组法；
+ * - bestAny：不限炸弹数、额外手数最少的组法。
+ * 同点数自然牌按是否可能参与同花顺做花色等价类枚举，结果与手牌数组顺序无关。
+ * 供 tableAI（普通跟牌只采纳 bestSafe）与 teamplay（普通牌优先采纳 bestSafe、炸弹类采纳 bestAny）共用，确保决策与解析口径一致。
+ */
+export function evaluateSignaturePlays(
+  hand: Card[],
+  play: Play,
+  level: string,
+  plan: Play[] = planHand(hand, level),
+): { bestSafe: { play: Play; extra: number } | null; bestAny: { play: Play; extra: number } } {
+  const planBombs = bombCount(plan);
+  const evalOne = (candidate: Play) => {
+    const used = new Set(candidate.cards.map((card) => card.id));
+    const rest = hand.filter((card) => !used.has(card.id));
+    const restPlan = rest.length === 0 ? [] : planHand(rest, level);
+    return {
+      play: candidate,
+      extra: restPlan.length + 1 - plan.length,
+      keepsBombs: bombCount(restPlan) >= planBombs,
+    };
+  };
+
+  const wilds = hand.filter((card) => isWildCard(card, level));
+  const flushKeys = flushRelevantKeys(hand, level);
+  // 严格等价快速路径：手牌无可能同花顺、无逢人配、非三带二时，同点数所有花色完全等价，无需枚举。
+  if (flushKeys.size === 0 && wilds.length === 0 && play.pattern.type !== 'tripleWithPair') {
+    const chosen = preferLooseCards(play, hand, plan, level);
+    const res = evalOne(chosen);
+    return {
+      bestSafe: res.keepsBombs ? { play: res.play, extra: res.extra } : null,
+      bestAny: { play: res.play, extra: res.extra },
+    };
+  }
+
+  const signature = playSignature(play.pattern);
+  const suits: (Suit | undefined)[] = play.pattern.type === 'straightFlush' ? SUITS : [undefined];
+  const roles = play.cards.map((card) => roleRank(play, card));
+  const layouts: string[][] = [roles];
+  if (play.pattern.type === 'tripleWithPair') {
+    const main = play.pattern.mainRank as string;
+    const seenPair = new Set<string>([main]);
+    const origPair = roles.find((r) => r !== main);
+    if (origPair) seenPair.add(origPair);
+    for (const card of hand) {
+      const rank = isWildCard(card, level) ? level : card.rank;
+      if (card.suit !== null && !seenPair.has(rank)) {
+        seenPair.add(rank);
+        layouts.push([main, main, main, rank, rank]);
+      }
+    }
+  }
+
+  let bestSafe: { play: Play; extra: number } | null = null;
+  let bestAny: { play: Play; extra: number } | null = null;
+
+  for (const [layout, suit] of layouts.flatMap((layout) => suits.map((suit) => [layout, suit] as const))) {
+    const naturals = (rank: string) => hand.filter((card) => card.rank === rank && !isWildCard(card, level) && (!suit || card.suit === suit));
+    const counts = new Map<string, number>();
+    for (const rank of layout) counts.set(rank, (counts.get(rank) ?? 0) + 1);
+    const entries = [...counts.entries()];
+    const visit = (index: number, wildsLeft: number, picked: Card[]) => {
+      if (index === entries.length) {
+        const result = classifyHand(picked, level);
+        const matched = result.patterns.find((pattern) => playSignature(pattern) === signature);
+        if (!matched) return;
+        const res = evalOne({ cards: picked, pattern: matched });
+        if (!bestAny || res.extra < bestAny.extra) bestAny = { play: res.play, extra: res.extra };
+        if (res.keepsBombs && (!bestSafe || res.extra < bestSafe.extra)) {
+          bestSafe = { play: res.play, extra: res.extra };
+        }
+        return;
+      }
+      const [rank, count] = entries[index];
+      const own = naturals(rank);
+      for (let useWild = 0; useWild <= Math.min(count, wildsLeft); useWild += 1) {
+        if (count - useWild > own.length) continue;
+        const usedWilds = wilds.length - wildsLeft;
+        const wildSlice = wilds.slice(usedWilds, usedWilds + useWild);
+        for (const chosenNaturals of pickByEquivalenceClass(own, count - useWild, flushKeys)) {
+          visit(index + 1, wildsLeft - useWild, [...picked, ...chosenNaturals, ...wildSlice]);
+        }
+      }
+    };
+    visit(0, wilds.length, []);
+  }
+  const fallback = bestAny ?? (() => {
+    const res = evalOne(preferLooseCards(play, hand, plan, level));
+    if (res.keepsBombs && !bestSafe) bestSafe = { play: res.play, extra: res.extra };
+    return { play: res.play, extra: res.extra };
+  })();
+  return { bestSafe, bestAny: fallback };
+}
+
 /**
  * 同点数有多张实体牌时，尽量用不属于规划中炸弹/同花顺的那张，避免为了跟一手牌拆掉炸弹。
  * 换牌后再用规则引擎复核，复核不过就保留原来的选法。
@@ -254,6 +420,83 @@ function seatNames(seats: PlayerPosition[]): string {
   return seats.map((seat) => POSITION_NAMES[seat]).join('和');
 }
 
+/**
+ * 两家对手同时分别报单（1 张）和报双（2 张）、且手里不拆规划炸弹只有单张和对子可领出时的正式兜底策略：
+ * 有大王对出大王对，有大王单张出大王单张，否则出最大的对子（无对子则出最大单张）。
+ * 若存在不拆规划炸弹即可避开单张和对子的普通牌型，或不符合双报条件，返回 null。
+ */
+export function bothLastFallbackPlay(state: GameState, position: PlayerPosition): Play | null {
+  const last = state.table.lastHand;
+  if (last && last.player !== position) return null;
+  const hand = state.players[position].cards;
+  const level = state.table.level;
+  const plan = planHand(hand, level);
+  if (plan.length <= 1) return null;
+  const enemies = activeEnemies(state, position);
+  const hasOne = enemies.some((seat) => state.players[seat].cardCount === 1);
+  const hasTwo = enemies.some((seat) => state.players[seat].cardCount === 2);
+  if (!hasOne || !hasTwo) return null;
+  const normal = plan.filter((play) => !isBombLike(play.pattern));
+  if (normal.length === 0) return null;
+  if (normal.some((play) => play.pattern.type !== 'single' && play.pattern.type !== 'pair')) return null;
+
+  const bombIds = protectedBombIds(plan);
+  const nonBombHand = hand.filter((card) => !bombIds.has(card.id));
+  const allSafe = generatePlays(nonBombHand, level).filter((play) => !isBombLike(play.pattern)).sort(byPower(level));
+  if (allSafe.some((play) => play.pattern.type !== 'single' && play.pattern.type !== 'pair')) return null;
+  const biggestPair = allSafe.filter((play) => play.pattern.type === 'pair').at(-1);
+  const biggestSingle = allSafe.filter((play) => play.pattern.type === 'single').at(-1);
+  const picked = biggestPair?.pattern.mainRank === 'JK'
+    ? biggestPair
+    : biggestSingle?.pattern.mainRank === 'JK'
+      ? biggestSingle
+      : (biggestPair ?? biggestSingle);
+  return picked ? preferLooseCards(picked, hand, plan, level) : null;
+}
+
+/**
+ * 判断具体这一手领出实牌是否属于正式的“报单/报双兜底”（不拆规划炸弹没有可避让牌型时出最大牌保底）：
+ * - 两家同时报单且报双，且不拆规划炸弹只有单张和对子：与 bothLastFallbackPlay 同牌型且牌力不低于它，不动规划炸弹且余牌炸弹数不减；
+ * - 只有报单（无报双），且不拆规划炸弹只有单张：不动规划炸弹、余牌炸弹数不减的最大单张；
+ * - 只有报双（无报单），且不拆规划炸弹只有对子：不动规划炸弹、余牌炸弹数不减的最大对子。
+ */
+export function isFormalLastFallback(state: GameState, position: PlayerPosition, play: Play): boolean {
+  const last = state.table.lastHand;
+  if (last && last.player !== position) return false;
+  const hand = state.players[position].cards;
+  const handIds = new Set(hand.map((card) => card.id));
+  if (play.cards.length === 0 || play.cards.length >= hand.length) return false;
+  if (new Set(play.cards.map((card) => card.id)).size !== play.cards.length) return false;
+  if (play.cards.some((card) => !card.id || !handIds.has(card.id))) return false;
+  const level = state.table.level;
+  const plan = planHand(hand, level);
+  if (plan.length <= 1) return false;
+  const bombIds = protectedBombIds(plan);
+  if (play.cards.some((card) => bombIds.has(card.id))) return false;
+  const used = new Set(play.cards.map((card) => card.id));
+  if (bombCount(planHand(hand.filter((card) => !used.has(card.id)), level)) < bombCount(plan)) return false;
+
+  const enemies = activeEnemies(state, position);
+  const hasOne = enemies.some((seat) => state.players[seat].cardCount === 1);
+  const hasTwo = enemies.some((seat) => state.players[seat].cardCount === 2);
+  if (!hasOne && !hasTwo) return false;
+  const nonBombHand = hand.filter((card) => !bombIds.has(card.id));
+  const allSafe = generatePlays(nonBombHand, level).filter((item) => !isBombLike(item.pattern)).sort(byPower(level));
+  if (allSafe.length === 0) return false;
+
+  if (hasOne && hasTwo) {
+    const fallback = bothLastFallbackPlay(state, position);
+    return !!fallback
+      && play.pattern.type === fallback.pattern.type
+      && rankPower(play.pattern.mainRank as CardRank, level) >= rankPower(fallback.pattern.mainRank as CardRank, level);
+  }
+  const onlyType: PatternType = hasOne ? 'single' : 'pair';
+  if (allSafe.some((item) => item.pattern.type !== onlyType)) return false;
+  const biggest = allSafe[allSafe.length - 1];
+  return play.pattern.type === onlyType
+    && rankPower(play.pattern.mainRank as CardRank, level) >= rankPower(biggest.pattern.mainRank as CardRank, level);
+}
+
 function lead(state: GameState, position: PlayerPosition, hand: Card[], plan: Play[]): Decision {
   const level = state.table.level;
   if (plan.length === 1) return playDecision(plan[0], `这一手 ${describePattern(plan[0].pattern)} 就能出完。`);
@@ -289,11 +532,14 @@ function lead(state: GameState, position: PlayerPosition, hand: Card[], plan: Pl
     const bombIds = protectedBombIds(plan);
     const nonBombHand = hand.filter((card) => !bombIds.has(card.id));
     const allSafe = generatePlays(nonBombHand, level).filter((play) => !isBombLike(play.pattern)).sort(byPower(level));
-    const other = allSafe.find((play) => !avoid.has(play.pattern.type))
-      ?? (avoid.size === 2 ? allSafe.find((play) => play.pattern.type !== 'single') : undefined);
+    const other = allSafe.find((play) => !avoid.has(play.pattern.type));
     if (other) {
       const play = preferLooseCards(other, hand, plan, level);
       return playDecision(play, `${whoText}，不出${avoidName}，拆出 ${describePattern(play.pattern)} 先出。`);
+    }
+    if (avoid.size === 2) {
+      const biggest = bothLastFallbackPlay(state, position)!;
+      return playDecision(biggest, `${whoText}，可手里只能出单张或对子，那就出最大的 ${describePattern(biggest.pattern)}。`);
     }
     const fallbackType: PatternType = avoid.has('single') ? 'single' : 'pair';
     const fallbackName = fallbackType === 'single' ? '单张' : '对子';
@@ -310,13 +556,7 @@ function lead(state: GameState, position: PlayerPosition, hand: Card[], plan: Pl
 /** 下家剩这么多张或更少时，上家或队友出的小单张、小对子要顶住。 */
 export const BLOCK_NEXT_CARDS = 5;
 
-/**
- * 顶牌（阶段 8 + 阶段 D 对齐，Glen 2026-12-16 确认）：上家或没出完的队友出了 2–10 的小单张或小对子（不是级牌），
- * 下家没出完、只剩 ≤ 5 张且张数够接这一手，队友没有只剩 1、2 张，就用同类牌里 A 以上（A、级牌、王）的一手顶住，
- * 别让下家顺手走小牌。不用逢人配，不动组好的炸弹，剩下的牌最多多出 1 手、炸弹不能变少；按实体牌逐张（逐对）试，
- * 先挑剩下的牌重新组好后手数少的（尽量别拆），一样时挑小的。找不到这样的牌返回 null。
- */
-export function blockPlay(state: GameState, position: PlayerPosition): Play | null {
+function blockContext(state: GameState, position: PlayerPosition): { previous: HandPattern; level: string } | null {
   const last = state.table.lastHand;
   const previous = last?.pattern;
   if (!last || !previous || (previous.type !== 'single' && previous.type !== 'pair')) return null;
@@ -332,6 +572,44 @@ export function blockPlay(state: GameState, position: PlayerPosition): Play | nu
   if (!partner.isOut && partner.cardCount <= 2) return null;
   const rank = previous.mainRank as string;
   if (!/^(10|[2-9])$/.test(rank) || rank === level) return null;
+  return { previous, level };
+}
+
+/**
+ * 检查具体这一手实牌是否符合正式顶牌资格：
+ * 满足顶牌局面、同类 A 以上普通牌能压住、不用逢人配、不动规划炸弹/同花顺实体牌、余牌多出手数 ≤ 1 且规划炸弹数不减少。
+ */
+export function isValidBlockPlay(state: GameState, position: PlayerPosition, play: Play): boolean {
+  const ctx = blockContext(state, position);
+  if (!ctx) return false;
+  const { previous, level } = ctx;
+  const hand = state.players[position].cards;
+  const handIds = new Set(hand.map((card) => card.id));
+  if (play.cards.length === 0 || play.cards.length >= hand.length) return false;
+  if (new Set(play.cards.map((card) => card.id)).size !== play.cards.length) return false;
+  if (play.cards.some((card) => !card.id || !handIds.has(card.id))) return false;
+  if (isBombLike(play.pattern) || play.pattern.type !== previous.type) return false;
+  if (!canBeat(play.pattern, previous, level)) return false;
+  if (rankPower(play.pattern.mainRank as CardRank, level) < rankPower('A', level)) return false;
+  if (play.cards.some((card) => isWildCard(card, level))) return false;
+  const plan = planHand(hand, level);
+  const protectedIds = protectedBombIds(plan);
+  if (play.cards.some((card) => protectedIds.has(card.id))) return false;
+  const used = new Set(play.cards.map((card) => card.id));
+  const rest = planHand(hand.filter((card) => !used.has(card.id)), level);
+  return rest.length + 1 - plan.length <= 1 && bombCount(rest) >= bombCount(plan);
+}
+
+/**
+ * 顶牌（阶段 8 + 阶段 D 对齐，Glen 2026-12-16 确认）：上家或没出完的队友出了 2–10 的小单张或小对子（不是级牌），
+ * 下家没出完、只剩 ≤ 5 张且张数够接这一手，队友没有只剩 1、2 张，就用同类牌里 A 以上（A、级牌、王）的一手顶住，
+ * 别让下家顺手走小牌。不用逢人配，不动组好的炸弹，剩下的牌最多多出 1 手、炸弹不能变少；按实体牌逐张（逐对）试，
+ * 先挑剩下的牌重新组好后手数少的（尽量别拆），一样时挑小的。找不到这样的牌返回 null。
+ */
+export function blockPlay(state: GameState, position: PlayerPosition): Play | null {
+  const ctx = blockContext(state, position);
+  if (!ctx) return null;
+  const { previous, level } = ctx;
 
   const hand = state.players[position].cards;
   const plan = planHand(hand, level);
@@ -357,6 +635,22 @@ export function blockPlay(state: GameState, position: PlayerPosition): Play | nu
     .filter(({ rest }) => rest.length + 1 - plan.length <= 1 && bombCount(rest) >= planBombs)
     .sort((a, b) => a.rest.length - b.rest.length || byPower(level)(a.play, b.play));
   return blocks[0]?.play ?? null;
+}
+
+/** 对手这一副出的第一手顺子、且自己只有炸弹能压（出顺子的人未出完且剩 ≥ 5 张）。 */
+export function isFirstEnemyStraight(state: GameState, position: PlayerPosition, options?: Play[]): boolean {
+  const last = state.table.lastHand;
+  const previous = last?.pattern;
+  if (!last || !previous || previous.type !== 'straight' || !isEnemy(position, last.player)) return false;
+  if (state.players[last.player].isOut) return false;
+  const threat = threatOf(state, last.player);
+  if (!threat || threat.count < 5) return false;
+  const beats = options ?? generatePlays(state.players[position].cards, state.table.level, previous);
+  if (beats.length === 0 || !beats.every((play) => isBombLike(play.pattern))) return false;
+  const enemyStraights = state.history.filter(
+    (entry) => entry.action === 'play' && isEnemy(position, entry.player) && entry.pattern?.type === 'straight',
+  );
+  return enemyStraights.length === 1;
 }
 
 function follow(state: GameState, position: PlayerPosition, hand: Card[], plan: Play[]): Decision {
@@ -396,36 +690,43 @@ function follow(state: GameState, position: PlayerPosition, hand: Card[], plan: 
   const planNormal = planBeats.find((play) => !isBombLike(play.pattern));
   if (planNormal) return playDecision(planNormal, `用刚好够大的 ${describePattern(planNormal.pattern)} 压，不用拆别的牌。`);
 
-  const planBombs = bombCount(plan);
   const allowedExtra = count <= 2 ? Infinity : urgent ? 1 : 0;
+  const normalOptions = options.filter((play) => !isBombLike(play.pattern));
   let firstSplit: { play: Play; extra: number } | undefined;
   let normalOnlyBreaksBomb = false;
-  for (const option of options.filter((play) => !isBombLike(play.pattern)).slice(0, SPLIT_CANDIDATES)) {
-    const play = preferLooseCards(option, hand, plan, level);
-    const used = new Set(play.cards.map((card) => card.id));
-    const rest = hand.filter((card) => !used.has(card.id));
-    const restPlan = planHand(rest, level);
-    if (bombCount(restPlan) < planBombs) {
+  let checkedNonBreaking = 0;
+  for (const option of normalOptions) {
+    const { bestSafe } = evaluateSignaturePlays(hand, option, level, plan);
+    if (!bestSafe) {
       normalOnlyBreaksBomb = true;
       continue;
     }
-    const extra = restPlan.length + 1 - plan.length;
+    const { play, extra } = bestSafe;
     firstSplit ??= { play, extra };
     if (extra <= allowedExtra) {
       return playDecision(play, extra <= 0
         ? `拆出 ${describePattern(play.pattern)} 来压，剩下的牌不会更难出。`
         : `${threatText(threat!)}，拆牌也要拦：${describePattern(play.pattern)}。`);
     }
+    checkedNonBreaking += 1;
+    if (checkedNonBreaking >= SPLIT_CANDIDATES) break;
   }
 
   const bombs = options.filter((play) => isBombLike(play.pattern)).sort(byPower(level));
   const finishingBomb = bombs.length > 0 ? findBombThenFinish(hand, level, previous) : null;
-  const shouldBomb = count === 4 ? finishingBomb !== null : (count <= 7 || plan.length <= 3);
+  const holdForEight = count === 8 && plan.length > 3;
+  const firstStraight = bombs.length > 0 && !holdForEight && isFirstEnemyStraight(state, position, options);
+  const shouldBomb = count === 4 ? finishingBomb !== null : (count <= 7 || plan.length <= 3 || firstStraight);
   if (bombs.length > 0 && shouldBomb) {
     const bomb = finishingBomb ?? planBeats.find((play) => isBombLike(play.pattern)) ?? preferLooseCards(bombs[0], hand, plan, level);
-    return playDecision(bomb, count <= 7 && count !== 4
-      ? `${threatText(threat!)}，用 ${describePattern(bomb.pattern)} 抢回出牌权。`
-      : `自己快出完了，用 ${describePattern(bomb.pattern)} 抢出牌权。`);
+    const reason = finishingBomb && count === 4
+      ? `炸完一手就能出完，用 ${describePattern(bomb.pattern)} 抢出牌权。`
+      : count <= 7 && count !== 4
+        ? `${threatText(threat!)}，用 ${describePattern(bomb.pattern)} 抢回出牌权。`
+        : firstStraight && plan.length > 3
+          ? `对手出了第一手顺子且只有炸弹能压，按“枪打头一顺”用 ${describePattern(bomb.pattern)} 压住。`
+          : `自己快出完了，用 ${describePattern(bomb.pattern)} 抢出牌权。`;
+    return playDecision(bomb, reason);
   }
   if (count === 4 && bombs.length > 0) {
     return PASS(`${threatText(threat!)}，按“炸五不炸四”先不用炸弹压，炸弹先留着，先过。`);
@@ -434,12 +735,12 @@ function follow(state: GameState, position: PlayerPosition, hand: Card[], plan: 
     return PASS(`${threatText(threat!)}。能压的 ${describePattern(firstSplit.play.pattern)} 要拆开手里组好的牌，会多出 ${firstSplit.extra} 手，又没有炸弹，只好先过。`);
   }
   if (urgent && normalOnlyBreaksBomb) {
-    return PASS(`${threatText(threat!)}，能压的普通牌都要拆炸弹，先过。`);
+    return PASS(`${threatText(threat!)}，普通牌压上去容易拆炸弹，先过。`);
   }
   const split = firstSplit
     ? `能用 ${describePattern(firstSplit.play.pattern)} 压，但要拆开手里组好的牌，会多出 ${firstSplit.extra} 手`
-    : normalOnlyBreaksBomb && bombs.length === 0
-      ? '能压的普通牌都要拆炸弹'
+    : normalOptions.length > 0
+      ? '普通牌压上去容易拆炸弹'
       : '只有炸弹能压';
   return PASS(`${split}；${threat ? `${threatText(threat)}，不急` : '不急'}${bombs.length > 0 ? '，炸弹先留着' : ''}，先过。`);
 }

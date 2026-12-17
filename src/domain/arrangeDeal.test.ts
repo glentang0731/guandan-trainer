@@ -6,7 +6,7 @@ import type { Play } from './moveGenerator';
 import { QUIZ_TIERS } from './quiz';
 import type { Card } from '@/types/guandan';
 
-const asPlay = (cards: Card[], level: string): Play => ({ cards, pattern: getPreferredPattern(classifyHand(cards, level).patterns)! });
+const asPlay = (cards: Card[], level: string): Play => ({ cards, pattern: getPreferredPattern(classifyHand(cards, level).patterns, level)! });
 
 describe('随机理牌发牌', () => {
   it('同种子同牌；27 张实体牌不重复；逢人配张数符合难度；入门至少有一个炸弹', () => {

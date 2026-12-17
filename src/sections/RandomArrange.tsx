@@ -89,7 +89,7 @@ export function RandomArrange({ deal, onBack, onFinish, finishLabel, embedded = 
     }
     return [...unique.values()];
   }, [selectedCards, level]);
-  const preferred = getPreferredPattern(candidates);
+  const preferred = getPreferredPattern(candidates, level);
   const active = candidates.find((pattern) => playSignature(pattern) === chosenSignature) ?? preferred;
   const lastSelected = selectedCards.find((card) => card.id === selected.at(-1));
   const sameRank = lastSelected && lastSelected.suit !== null && !isWildCard(lastSelected, level)

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { canBeat, classifyHand, comparePatterns, getPreferredPattern, isWildCard } from './guandanRules';
 import type { HandPattern } from './guandanRules';
 import { solveHand } from './handSolver';
-import { checkFind, FIND_HAND_SIZE, generateQuiz, NOT_A_PATTERN, QUIZ_TIERS, quizSignature, trickiness, typeLabel } from './quiz';
+import { checkFind, evaluateBeatHands, evaluateCompareHands, FIND_HAND_SIZE, generateQuiz, NOT_A_PATTERN, QUIZ_TIERS, quizSignature, trickiness, typeLabel } from './quiz';
 import type { ChoiceQuiz, FindQuiz, QuizKind, QuizTier } from './quiz';
 import { yieldToEventLoop } from './selfPlay.checks/runPart';
 import { SUIT_SYMBOLS } from '@/types/guandan';
@@ -70,7 +70,7 @@ describe.each(QUIZ_TIERS)('快速判断题（难度 %i，每种 1000 道，逐�
       expectWellFormed(quiz);
       const result = classifyHand(quiz.groups[0].cards, quiz.level);
       const valid = new Set(result.patterns.map((pattern) => typeLabel(pattern.type)));
-      const preferred = getPreferredPattern(result.patterns);
+      const preferred = getPreferredPattern(result.patterns, quiz.level);
       const expected = preferred ? typeLabel(preferred.type) : NOT_A_PATTERN;
       if (!preferred) illegal += 1;
       expect(quiz.options[quiz.correctIndex]).toBe(expected);
@@ -83,29 +83,37 @@ describe.each(QUIZ_TIERS)('快速判断题（难度 %i，每种 1000 道，逐�
     expect(signatures.size).toBeGreaterThan(COUNT * 0.95);
   }, 60_000);
 
-  it('比大小：答案与 comparePatterns 一致，两手实体牌不重复，四种结论都出现', () => {
+  it('比大小：从原始实体牌用独立逐对支配过滤枚举合法读法，结果唯一且与答案一致，两手实体牌不重复，四种结论都出现', () => {
+    const undominated = (cards: Card[], level: string) => {
+      const patterns = classifyHand(cards, level).patterns;
+      return patterns.filter((candidate) => !patterns.some((other) => canBeat(other, candidate, level)));
+    };
     const answers = new Set<number>();
     each<ChoiceQuiz>('compare', tier, (quiz) => {
       expectWellFormed(quiz);
       const ids = quiz.groups.flatMap((group) => group.cards.map((card) => card.id));
       expect(new Set(ids).size, '两手实体牌不重复').toBe(ids.length);
-      const [left, right] = quiz.groups.map((group) => recheck(group.cards, group.pattern!, quiz.level));
-      const result = comparePatterns(left, right, quiz.level);
-      expect(quiz.correctIndex).toBe(result === 1 ? 0 : result === -1 ? 1 : result === 0 ? 2 : 3);
+      const leftMax = undominated(quiz.groups[0].cards, quiz.level);
+      const rightMax = undominated(quiz.groups[1].cards, quiz.level);
+      const outcomes = new Set(leftMax.flatMap((l) => rightMax.map((r) => comparePatterns(l, r, quiz.level))));
+      expect(outcomes.size, `t${tier} s${quiz.seed} 存在多种不可互比读法导致多解`).toBe(1);
+      const [result] = [...outcomes];
+      expect(quiz.correctIndex, `seed ${quiz.seed}`).toBe(result === 1 ? 0 : result === -1 ? 1 : result === 0 ? 2 : 3);
       answers.add(quiz.correctIndex);
     });
     expect([...answers].sort()).toEqual([0, 1, 2, 3]);
   }, 60_000);
 
-  it('能不能压：答案与 canBeat 一致，两手实体牌不重复，两种结论都常见', () => {
+  it('能不能压：从原始实体牌遍历全部合法读法独立复算，两手实体牌不重复，两种结论都常见', () => {
     let yes = 0;
     each<ChoiceQuiz>('beat', tier, (quiz) => {
       expectWellFormed(quiz);
       const ids = quiz.groups.flatMap((group) => group.cards.map((card) => card.id));
       expect(new Set(ids).size, '两手实体牌不重复').toBe(ids.length);
-      const [table, mine] = quiz.groups.map((group) => recheck(group.cards, group.pattern!, quiz.level));
-      const beats = canBeat(mine, table, quiz.level);
-      expect(quiz.correctIndex).toBe(beats ? 0 : 1);
+      const table = getPreferredPattern(classifyHand(quiz.groups[0].cards, quiz.level).patterns, quiz.level)!;
+      const myPatterns = classifyHand(quiz.groups[1].cards, quiz.level).patterns;
+      const beats = myPatterns.some((pattern) => canBeat(pattern, table, quiz.level));
+      expect(quiz.correctIndex, `seed ${quiz.seed}`).toBe(beats ? 0 : 1);
       if (beats) yes += 1;
     });
     expect(yes).toBeGreaterThan(COUNT * 0.25);
@@ -205,7 +213,7 @@ describe('难度越高，题目越不容易一眼看出', () => {
         const cards = quiz.groups[0].cards;
         if (tier === 2) expect(cards.length).toBeGreaterThanOrEqual(4);
         if (tier === 3) expect(cards.length).toBeGreaterThanOrEqual(5);
-        const preferred = getPreferredPattern(classifyHand(cards, quiz.level).patterns);
+        const preferred = getPreferredPattern(classifyHand(cards, quiz.level).patterns, quiz.level);
         if (preferred) score[tier].push(trickiness(preferred, quiz.level));
       }, SAMPLE);
     }
@@ -243,4 +251,136 @@ describe('难度越高，题目越不容易一眼看出', () => {
     expect(single).toBeGreaterThan(SAMPLE * 0.3);
     expect(tradeoff).toBeGreaterThan(SAMPLE * 0.3);
   }, 60_000);
+
+  it('比大小与能不能压：固定反例 B3-1/B3-2/B3-3 及多重读法边界回归', () => {
+    const c = (rank: Card['rank'], suit: Suit, id: string): Card => ({ id, rank, suit });
+
+    // B3-1：同花顺 4–8 压普通顺子 10–A（固定牌面 + 原种子）
+    const b31Table = [c('10', 'clubs', 't1'), c('J', 'hearts', 't2'), c('Q', 'hearts', 't3'), c('K', 'diamonds', 't4'), c('A', 'diamonds', 't5')];
+    const b31Mine = [c('4', 'spades', 'm1'), c('5', 'spades', 'm2'), c('6', 'spades', 'm3'), c('7', 'spades', 'm4'), c('8', 'spades', 'm5')];
+    const b31Eval = evaluateBeatHands(b31Table, b31Mine, '3');
+    expect(b31Eval.beats).toBe(true);
+    expect(b31Eval.mine.type).toBe('straightFlush');
+    const b31Quiz = generateQuiz('beat', 300, 2) as ChoiceQuiz;
+    expect(b31Quiz.options[b31Quiz.correctIndex]).toBe('能压');
+
+    // B3-2：同花顺 A–5 大于普通顺子 8–Q（固定牌面 + 原种子）
+    const b32Left = [c('8', 'diamonds', 'l1'), c('9', 'spades', 'l2'), c('10', 'spades', 'l3'), c('J', 'hearts', 'l4'), c('Q', 'clubs', 'l5')];
+    const b32Right = [c('A', 'spades', 'r1'), c('2', 'spades', 'r2'), c('3', 'spades', 'r3'), c('4', 'spades', 'r4'), c('5', 'spades', 'r5')];
+    const b32Eval = evaluateCompareHands(b32Left, b32Right, '8');
+    expect(b32Eval.correctIndex).toBe(1);
+    expect(b32Eval.right.type).toBe('straightFlush');
+    expect(b32Eval.ambiguous).toBe(true);
+    const b32Quiz = generateQuiz('compare', 80, 2) as ChoiceQuiz;
+    expect(b32Quiz.options[b32Quiz.correctIndex]).toBe('右边大');
+
+    // B3-3：打 K，红桃 K 配成三张 10 带一对 7，压住三张 8 带一对 9（固定牌面 + 原种子）
+    const b33Table = [c('8', 'spades', 't1'), c('8', 'hearts', 't2'), c('8', 'clubs', 't3'), c('9', 'spades', 't4'), c('9', 'diamonds', 't5')];
+    const b33Mine = [c('7', 'spades', 'm1'), c('7', 'clubs', 'm2'), c('10', 'hearts', 'm3'), c('10', 'spades', 'm4'), c('K', 'hearts', 'm5')];
+    const b33Eval = evaluateBeatHands(b33Table, b33Mine, 'K');
+    expect(b33Eval.beats).toBe(true);
+    expect(b33Eval.mine.type).toBe('tripleWithPair');
+    expect(b33Eval.mine.mainRank).toBe('10');
+    const b33Quiz = generateQuiz('beat', 38, 3) as ChoiceQuiz;
+    expect(b33Quiz.options[b33Quiz.correctIndex]).toBe('能压');
+    expect(b33Quiz.explanation).toContain('逢人配当作 ♥10');
+
+    // B4 固定反例：打 8，左边既可成三连对 7–9 又可成钢板 7–8，右边为钢板 10–J，存在多解，必须判为不唯一并被比大小过滤
+    const b4Left = [c('7', 'hearts', 'l1'), c('7', 'clubs', 'l2'), c('8', 'diamonds', 'l3'), c('8', 'clubs', 'l4'), c('8', 'hearts', 'l5'), c('8', 'hearts', 'l6')];
+    const b4Right = [c('10', 'spades', 'r1'), c('10', 'hearts', 'r2'), c('10', 'clubs', 'r3'), c('J', 'diamonds', 'r4'), c('J', 'hearts', 'r5'), c('J', 'spades', 'r6')];
+    expect(evaluateCompareHands(b4Left, b4Right, '8').uniqueOutcome).toBe(false);
+
+    // B4 全部 17 个原多解种子回归：现在每道题答案唯一且与所有非支配读法一致
+    const b4Seeds: [QuizTier, number][] = [
+      [1, 913],
+      [2, 331], [2, 536], [2, 814], [2, 904],
+      [3, 79], [3, 109], [3, 224], [3, 277], [3, 397], [3, 674], [3, 745], [3, 836], [3, 838], [3, 841], [3, 878], [3, 979],
+    ];
+    for (const [t, s] of b4Seeds) {
+      const q = generateQuiz('compare', s, t) as ChoiceQuiz;
+      const evalRes = evaluateCompareHands(q.groups[0].cards, q.groups[1].cards, q.level);
+      expect(evalRes.uniqueOutcome, `t${t} s${s}`).toBe(true);
+      expect(q.correctIndex, `t${t} s${s}`).toBe(evalRes.correctIndex);
+    }
+  });
+
+  it('逢人配小手牌取舍题：独立 bitmask 记忆化暴力枚举完整复算（8–12 张全覆盖，不调用 solveHand）', () => {
+    const bombTypes = new Set(['bomb', 'straightFlush', 'fourJokers']);
+    const solveExact = (cards: Card[], level: string): { hands: number; bombs: number } => {
+      const n = cards.length;
+      const totalMasks = 1 << n;
+      // 预先用冻结规则引擎判断每个非空子集的合法性及是否为炸弹类
+      const legalBomb = new Int8Array(totalMasks); // 0 = 非法, 1 = 普通合法, 2 = 炸弹类合法
+      const byLowest: number[][] = Array.from({ length: n }, () => []);
+      for (let mask = 1; mask < totalMasks; mask += 1) {
+        const subset: Card[] = [];
+        for (let i = 0; i < n; i += 1) if (mask & (1 << i)) subset.push(cards[i]);
+        const res = classifyHand(subset, level);
+        if (!res.valid) continue;
+        legalBomb[mask] = res.patterns.some((pattern) => bombTypes.has(pattern.type)) ? 2 : 1;
+        const lowBit = mask & -mask;
+        const lowIdx = Math.clz32(lowBit) ^ 31;
+        byLowest[lowIdx].push(mask);
+      }
+      const memoHands = new Int8Array(totalMasks).fill(-1);
+      const memoBombs = new Int8Array(totalMasks);
+      memoHands[0] = 0;
+      memoBombs[0] = 0;
+      const dfs = (mask: number): { hands: number; bombs: number } => {
+        if (memoHands[mask] >= 0) return { hands: memoHands[mask], bombs: memoBombs[mask] };
+        const lowBit = mask & -mask;
+        const lowIdx = Math.clz32(lowBit) ^ 31;
+        let bestH = 127;
+        let bestB = -1;
+        for (const sub of byLowest[lowIdx]) {
+          if ((sub & mask) !== sub) continue;
+          const rest = dfs(mask ^ sub);
+          const h = rest.hands + 1;
+          const b = rest.bombs + (legalBomb[sub] === 2 ? 1 : 0);
+          if (h < bestH || (h === bestH && b > bestB)) {
+            bestH = h;
+            bestB = b;
+          }
+        }
+        memoHands[mask] = bestH;
+        memoBombs[mask] = bestB;
+        return { hands: bestH, bombs: bestB };
+      };
+      return dfs(totalMasks - 1);
+    };
+
+    const bySize = new Map<number, number>();
+    let verified = 0;
+    for (const tier of [2, 3] as const) {
+      for (let seed = 1; seed <= 200; seed += 1) {
+        const quiz = generateQuiz('wild', seed, tier) as ChoiceQuiz;
+        if (!quiz.wildTradeoff) continue;
+        const cards = quiz.groups[0].cards;
+        verified += 1;
+        bySize.set(cards.length, (bySize.get(cards.length) ?? 0) + 1);
+        const exactWhole = solveExact(cards, quiz.level);
+        expect(quiz.wildTradeoff.bestHands, `t${tier} s${seed} bestHands`).toBe(exactWhole.hands);
+        expect(quiz.wildTradeoff.bestBombs, `t${tier} s${seed} bestBombs`).toBe(exactWhole.bombs);
+        quiz.wildTradeoff.optionPlays.forEach((optPlay, index) => {
+          const check = classifyHand(optPlay.cards, quiz.level, optPlay.pattern.wildAssignments.length > 0 ? optPlay.pattern.wildAssignments : undefined);
+          expect(check.patterns.some((pattern) => pattern.type === optPlay.pattern.type), `t${tier} s${seed} opt ${index}`).toBe(true);
+          const used = new Set(optPlay.cards.map((card) => card.id));
+          const rest = cards.filter((card) => !used.has(card.id));
+          const restExact = solveExact(rest, quiz.level);
+          const hands = restExact.hands + 1;
+          const bombs = restExact.bombs + (bombTypes.has(optPlay.pattern.type) ? 1 : 0);
+          if (index === quiz.correctIndex) {
+            expect(hands).toBe(exactWhole.hands);
+            expect(bombs).toBe(exactWhole.bombs);
+          } else {
+            expect(hands > exactWhole.hands || (hands === exactWhole.hands && bombs < exactWhole.bombs)).toBe(true);
+          }
+        });
+      }
+    }
+    expect(verified).toBeGreaterThanOrEqual(150);
+    for (const size of [8, 9, 10, 11, 12]) {
+      expect(bySize.get(size) ?? 0, `手牌数 ${size}`).toBeGreaterThan(0);
+    }
+  }, 120_000);
 });

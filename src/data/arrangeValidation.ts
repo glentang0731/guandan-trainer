@@ -66,7 +66,7 @@ export function validateArrangeProblem(problem: ArrangeProblem): DataIssue[] {
     }
 
     const result = classifyHand(groupCards, problem.level, group.wildAssignments);
-    const preferred = getPreferredPattern(result.patterns);
+    const preferred = getPreferredPattern(result.patterns, problem.level);
     if (!result.valid || !result.patterns.some((pattern) => pattern.type === group.type && pattern.rulesetId === problem.rulesetId) || preferred?.type !== group.type) {
       add(`参考第 ${groupIndex + 1} 手不能由当前规则引擎识别为 ${group.type}${result.reason ? `：${result.reason}` : ''}`);
     }

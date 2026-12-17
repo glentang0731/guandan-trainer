@@ -207,7 +207,7 @@ function jokerPlays(hand: Card[], level: string): Play[] {
   const groups: Card[][] = big.length === 2 && small.length === 2
     ? [[...big, ...small]]
     : [big, small].flatMap((list) => (list.length === 2 ? [list] : list.map((card) => [card])));
-  return groups.map((cards) => ({ cards, pattern: getPreferredPattern(classifyHand(cards, level).patterns)! }));
+  return groups.map((cards) => ({ cards, pattern: getPreferredPattern(classifyHand(cards, level).patterns, level)! }));
 }
 
 function solveWithoutJokers(cards: Card[], level: string): { score: Score; plays: Play[] } {

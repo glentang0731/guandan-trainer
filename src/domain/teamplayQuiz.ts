@@ -11,7 +11,7 @@ import { createRng, pickOne, randomInt, randomLevel, shuffle } from './random';
 import type { Rng } from './random';
 import type { ChoiceQuiz, QuizTier } from './quiz';
 import { describePattern, describeWild } from './quiz';
-import { BLOCK_NEXT_CARDS, blockPlay, chooseReturnCard, decideAction, isBombLike, planHand } from './tableAI';
+import { BLOCK_NEXT_CARDS, blockPlay, chooseReturnCard, decideAction, isBombLike, isFormalLastFallback, planHand } from './tableAI';
 import {
   bestPlayForSignature,
   checkReturn,
@@ -20,6 +20,7 @@ import {
   leastExtraHands,
   flawsOf,
   flawText,
+  outsideCanBeat,
   returnFlaws,
   TEAMPLAY_CATEGORIES,
   TEAMPLAY_TAKEAWAYS,
@@ -33,6 +34,19 @@ import type { FlawId, ReturnCheck, TeamplayCategory } from './teamplay';
  */
 
 export type TeamplayBand = 'return' | 'split-wait' | 'split-stop' | 'split-free' | 'teammate-hold' | 'teammate-gift' | 'teammate-gift-pair' | 'block' | 'jiefeng';
+
+/** 每个分段对应的最低短课版本（与 lessons.ts 的 addedIn 对齐，防止补课前提前出新分段题）。 */
+export const TEAMPLAY_BAND_SINCE: Record<TeamplayBand, number> = {
+  return: 1,
+  'split-wait': 1,
+  'split-stop': 1,
+  'split-free': 1,
+  'teammate-hold': 1,
+  'teammate-gift': 1,
+  'teammate-gift-pair': 3,
+  block: 2,
+  jiefeng: 2,
+};
 
 export interface TeamplayQuiz extends ChoiceQuiz {
   kind: 'teamplay';
@@ -388,6 +402,8 @@ function buildJiefeng(rng: Rng, seed: number, tier: QuizTier): TeamplayQuiz | nu
   const state = makeState({ level, hands, jiefeng: true });
   const decision = decideAction(state, 'self');
   if (!decision.play || decision.play.cards.length === self.length) return null;
+  // 接风题跳过“只能出单张/对子且外面仍压得住”的纯被迫兜底局，保持题面教学重点清晰。
+  if (isFormalLastFallback(state, 'self', decision.play) && outsideCanBeat(self, decision.play, level)) return null;
   const plays = generatePlays(self, level).filter((item) => item.cards.length < self.length);
   const bombs = plays.filter((item) => isBombLike(item.pattern));
   const byType: Play[] = [];
@@ -485,9 +501,28 @@ export function teamplayCategoryOf(seed: number, tier: QuizTier): TeamplayCatego
   return pickOne(quizRng(seed, tier), TEAMPLAY_CATEGORIES);
 }
 
+/** 这个种子对应的首选分段（每日训练按短课版本精确判断新分段是否解锁用）。 */
+export function teamplayBandOf(seed: number, tier: QuizTier, category?: TeamplayCategory): TeamplayBand {
+  const rng = quizRng(seed, tier);
+  const natural = pickOne(rng, TEAMPLAY_CATEGORIES);
+  const chosen = category ?? natural;
+  return pickOne(rng, TEAMPLAY_BANDS[chosen][tier]);
+}
+
+/** 返回出题尝试的分段顺序：首选分段排第一，回退只允许版本门槛不高于首选分段的分段，绝不越级回退到未学新版分段。 */
+export function allowedFallbackBands(bands: readonly TeamplayBand[], first: TeamplayBand): TeamplayBand[] {
+  const cap = TEAMPLAY_BAND_SINCE[first];
+  return [
+    first,
+    ...bands
+      .filter((item) => item !== first && TEAMPLAY_BAND_SINCE[item] <= cap)
+      .sort((a, b) => TEAMPLAY_BAND_SINCE[a] - TEAMPLAY_BAND_SINCE[b]),
+  ];
+}
+
 /**
  * category 不传时按种子选一类（每日训练、复习都这样调，种子能原样重现）；传了类别时，种子本来就出这一类的话出的是同一道题。
- * 分段先定，避免好出的分段挤掉难出的；这一段实在出不来再按顺序试同类的其他分段，不换类别。
+ * 分段先定，避免好出的分段挤掉难出的；这一段实在出不来只在版本门槛不高于首选分段的同类分段里回退，绝不越级。
  */
 export function generateTeamplayQuiz(seed: number, tier: QuizTier, category?: TeamplayCategory): TeamplayQuiz {
   const rng = quizRng(seed, tier);
@@ -495,7 +530,7 @@ export function generateTeamplayQuiz(seed: number, tier: QuizTier, category?: Te
   const chosen = category ?? natural;
   const bands = TEAMPLAY_BANDS[chosen][tier];
   const first = pickOne(rng, bands);
-  for (const band of [first, ...bands.filter((item) => item !== first)]) {
+  for (const band of allowedFallbackBands(bands, first)) {
     for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
       const quiz = BUILDERS[chosen](rng, seed, tier, band);
       if (quiz && quiz.correctIndex >= 0) return quiz;

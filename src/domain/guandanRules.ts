@@ -359,17 +359,14 @@ function patternKey(pattern: HandPattern): string {
   return `${pattern.type}:${pattern.cardCount}:${pattern.mainRank ?? ''}:${pattern.sequenceHigh ?? ''}:${substitutions}`;
 }
 
-function comparePreference(a: HandPattern, b: HandPattern, level?: string): number {
+function comparePreference(a: HandPattern, b: HandPattern, level: string): number {
   const typeDifference = TYPE_PREFERENCE[b.type] - TYPE_PREFERENCE[a.type];
   if (typeDifference !== 0) return typeDifference;
-  if (level) {
-    const strength = comparePatterns(b, a, level);
-    if (strength !== null && strength !== 0) return strength;
-    const naturalA = a.wildAssignments.filter((item) => item.natural).length;
-    const naturalB = b.wildAssignments.filter((item) => item.natural).length;
-    return naturalB - naturalA;
-  }
-  return 0;
+  const strength = comparePatterns(b, a, level);
+  if (strength !== null && strength !== 0) return strength;
+  const naturalA = a.wildAssignments.filter((item) => item.natural).length;
+  const naturalB = b.wildAssignments.filter((item) => item.natural).length;
+  return naturalB - naturalA;
 }
 
 /** Classify a play. Without declarations, returns legal alternatives for each possible rank substitution. */
@@ -457,11 +454,8 @@ export function canBeat(candidate: HandPattern, previous: HandPattern, level: st
   return comparePatterns(candidate, previous, level) === 1;
 }
 
-/**
- * 返回默认优先读法：不同牌型按牌型优先级，同牌型优先牌力较大的读法，牌力相同时优先自然牌。
- * 传入来自 classifyHand 的列表时（已按 level 排好）可省略 level；手动拼接未排序列表时可传 level。
- */
-export function getPreferredPattern(patterns: HandPattern[], level?: string): HandPattern | undefined {
+/** 返回默认优先读法：不同牌型按牌型优先级，同牌型优先牌力较大的读法，牌力相同时优先自然牌。 */
+export function getPreferredPattern(patterns: HandPattern[], level: string): HandPattern | undefined {
   return [...patterns].sort((a, b) => comparePreference(a, b, level))[0];
 }
 
