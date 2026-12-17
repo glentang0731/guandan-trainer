@@ -4,7 +4,7 @@ import { canBeat, classifyHand, comparePatterns, getPreferredPattern, isWildCard
 import type { HandPattern, PatternType } from './guandanRules';
 import { generatePlays, playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
-import { describePattern, explainComparison } from './quiz';
+import { describePattern, explainComparison } from './patternText';
 import { adviceText, followsSaying, matchSayings, sceneText } from './sayings';
 import type { SayingId } from './sayings';
 import { canBombThenFinish, DANGER_CARDS, decideAction, isBombLike, planHand, smallestGift, threatOf, threatText } from './tableAI';

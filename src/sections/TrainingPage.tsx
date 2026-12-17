@@ -31,8 +31,8 @@ import {
 } from '@/lib/dailyTraining';
 import { ARRANGE_WILDS } from '@/domain/arrangeDeal';
 import { peekActiveMatch } from '@/domain/matchTable';
-import { QUIZ_KIND_NAMES, QUIZ_TIERS, TIER_NAMES } from '@/domain/quiz';
-import type { QuizKind, QuizTier } from '@/domain/quiz';
+import { QUIZ_KIND_NAMES, QUIZ_TIERS, TIER_NAMES } from '@/domain/quizTypes';
+import type { QuizKind, QuizTier } from '@/domain/quizTypes';
 import type { UserProgress } from '@/types/guandan';
 import type { AbilityKey } from '@/types/training';
 import { cn } from '@/lib/utils';

@@ -141,7 +141,29 @@
 - [x] 关于页加上「开发者 Glen Tang」（不放邮箱、不放仓库链接）。375×812 目测一行排得下，返回回到进度页。2026-12-14 上线。
 - [x] 2026-12-16 为换到 Antigravity 做交接：`docs/交接-给下一个代理.md` 写明现状、先读什么、先不要做的清单；`AGENTS.md` 指向它；`.agents/rules/` 放入 Antigravity 能加载的领域、题库、界面约束（它不读 `.cursor/rules/`）。没有改产品代码。
 
-## 界面引导优化（分支 `opt-ui-polish`，版本 0.4.1，待 Glen 验收合并上线）
+## 优化阶段 E · 工程瘦身与架构清理（分支 `opt-e-cleanup`，版本 0.5.0，GPT 独立审查通过、待合并上线与 Glen 手机验收）
+
+- 按 `docs/产品优化方案与分阶段计划.md` 阶段 E 实施（零功能变更、不改规则、不改存档结构）；**改动了 `src/domain/`**，合并前需在 Antigravity 内切换另一家模型新开独立对话做审查与二轮复核，再由 Glen 手机验收后合入 `main`。
+- [x] **清理零引用文件、未用依赖与多余配置**：
+  - 删除全仓零引用的 53 个 `src/components/ui/*`、`src/hooks/use-mobile.ts`（含 `src/hooks/`）、`src/App.css`、`components.json`，以及 Glen 确认删除的遗留组件 `src/components/CardTable.tsx` 与 `CardView.test.tsx` 中对应旧单测；
+  - `package.json` 删除 41 个未用生产依赖（含仅在 `src/main.tsx` 空挂 `<BrowserRouter>` 的 `react-router`，同步移除 `<BrowserRouter>`）与 1 个未用开发依赖 `tw-animate-css`（保留牌桌/答题动效仍在用的 `tailwindcss-animate`），生产依赖精简至 5 个（`react`、`react-dom`、`lucide-react`、`clsx`、`tailwind-merge`），`pnpm-lock.yaml` 同步精简 132 个包；
+  - 清理 `eslint.config.js` 中 `src/components/ui/**` 放行规则（保留 `lint:core` 脚本名兼容 CI）、`src/index.css` 与 `tailwind.config.js` 中零引用的 `sidebar` / `accordion-*` / `caret-blink`。
+- [x] **消除 `src/domain/` 循环依赖**：
+  - 抽出无环纯文案模块 `src/domain/patternText.ts`（`describePattern`、`describeWild`、`typeLabel`、`explainComparison`、`rankName`、`sequenceRanks`、`TYPE_LABEL`、`isBombTier`）与无环基础类型/常量模块 `src/domain/quizTypes.ts`（`QuizKind`、`QUIZ_KINDS`、`QuizTier`、`QUIZ_TIERS`、`TIER_NAMES`、`QUIZ_KIND_NAMES`、`CardGroup`、`ChoiceQuiz`、`FindQuiz`、`Quiz`、`NOT_A_PATTERN`）；
+  - `quiz.ts` 保持原样 re-export 兼容外部调用；8 个 `src/domain/` 模块（`arrangeDeal`、`matchQuiz`、`memoryReplay`、`sayingQuiz`、`sayings`、`tableAI`、`tableCoach`、`teamplayQuiz`）及首页/训练/进度/类型文件改为直接引用新模块，原 8 条循环依赖（7 条运行时循环 + 1 条类型循环）全部清零；
+  - 新增 `src/domain/domainDeps.test.ts`，使用 TypeScript Compiler API 递归扫描全仓非测试模块，断言涉及 `src/domain/` 的依赖图零循环（覆盖普通/类型导入、`export ... from` 重导出、副作用导入、动态 `import()` 与跨目录环），并附 4 类反例守卫测试。
+- [x] **重页面按需 `React.lazy` 拆分与版本更新**：
+  - `src/App.tsx` 保持 `HomePage` 首屏直出，其余 15 个非首屏/重页面组件（含首次引导、底栏 3 个 Tab、教练牌桌、整局、每日训练、理牌、记牌回放、专项答题、短课目录与阅读页、关于页）改为 `React.lazy` + 适配浅色/深绿毡的 `<Suspense>` 过渡；PWA 预缓存仍覆盖全部拆出的 53 个静态资源；
+  - `AboutPage.tsx` 版本号更新为 `0.5.0（工程瘦身与架构清理 · 2026-12-17）`。
+- [x] **体积与验证证据（2026-12-17）**：
+  - 首屏 JS：`592 KB → 388.12 KB`（gzip `128.63 KB`，减少 **34.5%**）；
+  - 首屏 CSS：`92 KB → 30.39 KB`（gzip `6.60 KB`，减少 **67.0%**）；
+  - PWA 预缓存总计 `53 entries / 665.93 KiB`；
+  - 全量 Vitest **36 文件 / 459 项测试全过**（含 2,000 副整局自动对打与新增 `domainDeps.test.ts` 2 项），`tsc -b`、`vite build`、`eslint .`、`lint:core`、`git diff --check` 全 0 错误；
+  - `vite preview` 生产构建 375×812 手机竖屏实测首页、训练/进度/速查 3 个懒加载 Tab、关于页（`0.5.0`）、教练牌桌、随机理牌、全部短课目录与短课、每日训练及返回全流程正常，`registerSW.js` 加载 HTTP 200，控制台 0 报错、0 横向溢出。
+- [x] **交叉审查（2026-12-17，GPT 独立审查；Glen 因 Claude 额度用完定本次审核简化）**：结论**通过，0 阻断、1 建议修复项 R1**（独立核对 62 声明语法树一致、19 运行时+7 类型重导出完整、2,700 道题+30 组回放+30 组理牌+10 副自对弈一致、TS 编译依赖图无环）。R1（`domainDeps.test.ts` 正则扫描漏检重导出/副作用/动态导入/子目录与跨目录环）已按建议改用 TypeScript Compiler API 递归解析并补齐 4 类反例测试。
+
+## 界面引导优化（分支 `opt-ui-polish`，版本 0.4.1，已合入 main 上线）
 
 - 回应 Glen 2026-12-17 阶段 D 手机验收后的 3 条界面建议；**未改 `src/domain/`**，按规则不需要跨模型交叉审查。
 - [x] **首页新手引导**（`HomePage.tsx` / `Onboarding.tsx`）：绿卡新增本节构成小胶囊（如 `短课 5 节 · 判断 8 题 · 理牌 2 题 · 牌桌 1 副`），零基础首课与停在 `0/16` 时改为更友好的引导文案；无答题记录时将空状态替换为「新手 3 步上手」引导卡（附直达首页首课 / 训练 / 速查快捷入口）；修正 `Onboarding.tsx` 第 2 页过时的“入门关卡”文案。

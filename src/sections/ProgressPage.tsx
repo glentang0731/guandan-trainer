@@ -16,7 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { AppButton, AppCard, Chip, ConfirmDialog } from '@/components/app';
-import { TIER_NAMES } from '@/domain/quiz';
+import { TIER_NAMES } from '@/domain/quizTypes';
 import { clearTrainingData, getAccuracy, getLocalDateKey, loadStats, loadTraining, recordBackupTime } from '@/lib/storage';
 import {
   abilityAccuracy,

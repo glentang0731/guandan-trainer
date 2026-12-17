@@ -9,8 +9,8 @@ import { generatePlays } from './moveGenerator';
 import type { Play } from './moveGenerator';
 import { createRng, pickOne, randomInt, randomLevel, shuffle } from './random';
 import type { Rng } from './random';
-import type { ChoiceQuiz, QuizTier } from './quiz';
-import { describePattern, describeWild } from './quiz';
+import type { ChoiceQuiz, QuizTier } from './quizTypes';
+import { describePattern, describeWild } from './patternText';
 import { BLOCK_NEXT_CARDS, blockPlay, chooseReturnCard, decideAction, isBombLike, isFormalLastFallback, planHand } from './tableAI';
 import {
   bestPlayForSignature,

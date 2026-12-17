@@ -7,7 +7,7 @@ import { isWildCard, patternLabel } from './guandanRules';
 import type { HandPattern } from './guandanRules';
 import { createRng, pickOne, shuffle } from './random';
 import type { Rng } from './random';
-import type { QuizTier } from './quiz';
+import type { QuizTier } from './quizTypes';
 import { decideAction, isBombLike } from './tableAI';
 
 /**

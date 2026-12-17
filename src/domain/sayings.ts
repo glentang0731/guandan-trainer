@@ -2,7 +2,7 @@ import type { PatternType } from './guandanRules';
 import { PARTNER, TURN_ORDER } from './guandanGame';
 import { generatePlays } from './moveGenerator';
 import type { Play } from './moveGenerator';
-import { describePattern, typeLabel } from './quiz';
+import { describePattern, typeLabel } from './patternText';
 import { canBombThenFinish, DANGER_CARDS, isBombLike, isFirstEnemyStraight, planHand, smallestGift, threatOf } from './tableAI';
 import type { Card } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';

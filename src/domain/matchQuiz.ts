@@ -18,7 +18,7 @@ import { createDeck, isWildCard, rankPower, STANDARD_RANKS } from './guandanRule
 import type { StandardRank } from './guandanRules';
 import { createRng, pickOne, randomLevel, shuffle } from './random';
 import type { Rng } from './random';
-import type { ChoiceQuiz, QuizTier } from './quiz';
+import type { ChoiceQuiz, QuizTier } from './quizTypes';
 
 /** 整局判断题的局面，测试拿它用规则引擎重算答案。 */
 export type MatchScenario =

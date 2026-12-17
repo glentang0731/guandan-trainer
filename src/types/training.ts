@@ -1,4 +1,4 @@
-import type { QuizKind, QuizTier } from '@/domain/quiz';
+import type { QuizKind, QuizTier } from '@/domain/quizTypes';
 import type { LessonId } from '@/data/lessons';
 import type { MatchSave } from '@/domain/matchTable';
 import type { GameState } from './simulation';

@@ -1,20 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Home, Dices, Trophy, BookOpen } from 'lucide-react';
 import { HomePage } from '@/sections/HomePage';
-import { TrainingPage } from '@/sections/TrainingPage';
-import { ProgressPage } from '@/sections/ProgressPage';
-import { CheatsheetPage } from '@/sections/CheatsheetPage';
-import { AboutPage } from '@/sections/AboutPage';
-import { Onboarding } from '@/sections/Onboarding';
-import { ArrangeMode } from '@/sections/ArrangeMode';
-import { MemoryMode } from '@/sections/MemoryMode';
-import { DailyTraining } from '@/sections/DailyTraining';
-import { RandomArrangePractice } from '@/sections/RandomArrange';
-import { CoachTablePractice } from '@/sections/CoachTable';
-import { CoachMatch } from '@/sections/CoachMatch';
-import { MatchQuizPractice } from '@/sections/MatchQuizPractice';
-import { MemoryReplayPractice } from '@/sections/MemoryReplay';
-import { LessonReaderPage, LessonsCatalog } from '@/sections/LessonsCatalog';
 import { tierFor } from '@/lib/dailyTraining';
 import {
   hasPushedSubPage,
@@ -28,6 +14,22 @@ import { loadTraining } from '@/lib/storage';
 import { loadUiPrefs } from '@/lib/uiPrefs';
 import type { AbilityKey } from '@/types/training';
 import { cn } from '@/lib/utils';
+
+const TrainingPage = lazy(() => import('@/sections/TrainingPage').then((m) => ({ default: m.TrainingPage })));
+const ProgressPage = lazy(() => import('@/sections/ProgressPage').then((m) => ({ default: m.ProgressPage })));
+const CheatsheetPage = lazy(() => import('@/sections/CheatsheetPage').then((m) => ({ default: m.CheatsheetPage })));
+const AboutPage = lazy(() => import('@/sections/AboutPage').then((m) => ({ default: m.AboutPage })));
+const Onboarding = lazy(() => import('@/sections/Onboarding').then((m) => ({ default: m.Onboarding })));
+const ArrangeMode = lazy(() => import('@/sections/ArrangeMode').then((m) => ({ default: m.ArrangeMode })));
+const MemoryMode = lazy(() => import('@/sections/MemoryMode').then((m) => ({ default: m.MemoryMode })));
+const DailyTraining = lazy(() => import('@/sections/DailyTraining').then((m) => ({ default: m.DailyTraining })));
+const RandomArrangePractice = lazy(() => import('@/sections/RandomArrange').then((m) => ({ default: m.RandomArrangePractice })));
+const CoachTablePractice = lazy(() => import('@/sections/CoachTable').then((m) => ({ default: m.CoachTablePractice })));
+const CoachMatch = lazy(() => import('@/sections/CoachMatch').then((m) => ({ default: m.CoachMatch })));
+const MatchQuizPractice = lazy(() => import('@/sections/MatchQuizPractice').then((m) => ({ default: m.MatchQuizPractice })));
+const MemoryReplayPractice = lazy(() => import('@/sections/MemoryReplay').then((m) => ({ default: m.MemoryReplayPractice })));
+const LessonsCatalog = lazy(() => import('@/sections/LessonsCatalog').then((m) => ({ default: m.LessonsCatalog })));
+const LessonReaderPage = lazy(() => import('@/sections/LessonsCatalog').then((m) => ({ default: m.LessonReaderPage })));
 
 const TAB_LABELS: Record<Tab, string> = {
   home: '首页',
@@ -215,7 +217,9 @@ export default function App() {
             : '1rem',
         }}
       >
-        {renderContent()}
+        <Suspense fallback={<PageLoading felt={isFeltSubPage} />}>
+          {renderContent()}
+        </Suspense>
       </main>
 
       {!subPage && (
@@ -233,7 +237,19 @@ export default function App() {
         </nav>
       )}
 
-      {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
+      {showOnboarding && (
+        <Suspense fallback={null}>
+          <Onboarding onDone={() => setShowOnboarding(false)} />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+function PageLoading({ felt }: { felt: boolean }) {
+  return (
+    <div className={cn('flex min-h-[40vh] items-center justify-center text-sm', felt ? 'text-white/75' : 'text-muted-foreground')}>
+      正在打开…
     </div>
   );
 }
