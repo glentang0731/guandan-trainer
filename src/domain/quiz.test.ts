@@ -304,7 +304,7 @@ describe('难度越高，题目越不容易一眼看出', () => {
     }
   });
 
-  it('逢人配小手牌取舍题：独立 bitmask 记忆化暴力枚举完整复算（8–12 张全覆盖，不调用 solveHand）', () => {
+  it('逢人配小手牌取舍题：独立 bitmask 记忆化暴力枚举完整复算（8–12 张全覆盖，不调用 solveHand）', async () => {
     const bombTypes = new Set(['bomb', 'straightFlush', 'fourJokers']);
     const solveExact = (cards: Card[], level: string): { hands: number; bombs: number } => {
       const n = cards.length;
@@ -355,6 +355,7 @@ describe('难度越高，题目越不容易一眼看出', () => {
       for (let seed = 1; seed <= 200; seed += 1) {
         const quiz = generateQuiz('wild', seed, tier) as ChoiceQuiz;
         if (!quiz.wildTradeoff) continue;
+        await yieldToEventLoop();
         const cards = quiz.groups[0].cards;
         verified += 1;
         bySize.set(cards.length, (bySize.get(cards.length) ?? 0) + 1);

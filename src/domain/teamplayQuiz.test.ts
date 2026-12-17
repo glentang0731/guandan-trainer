@@ -406,7 +406,7 @@ describe('配合判断题', () => {
     }
     for (const tier of QUIZ_TIERS) {
       for (let seed = 0; seed < 600; seed += 1) {
-        if (seed % 50 === 0) await yieldToEventLoop();
+        if (seed % 10 === 0) await yieldToEventLoop();
         checkSplit(generateTeamplayQuiz(seed, tier, 'split'));
       }
     }
