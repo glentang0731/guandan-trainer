@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ArrangeRoundContext } from '@/components/ArrangeRoundContext';
-import { CardTable } from '@/components/CardTable';
 import { CardView } from '@/components/CardView';
 import { countWildCards, getLevelBadge } from '@/lib/cardLevel';
 import { arrangeProblems } from '@/lib/pokerData';
@@ -75,14 +74,5 @@ describe('ArrangeRoundContext', () => {
       const wilds = countWildCards(problem.cards, problem.level);
       expect(html.includes('本题手牌没有逢人配')).toBe(wilds === 0);
     }
-  });
-});
-
-describe('CardTable', () => {
-  it('透传级牌：表中红桃级牌带配徽标，仅有 subtitle 时也显示提示', () => {
-    const html = renderToStaticMarkup(<CardTable cards={[heart4, spade4, heart5]} level="4" subtitle="点选手牌" />);
-    expect(html).toContain('data-badge="wild"');
-    expect(html).toContain('data-badge="level"');
-    expect(html).toContain('点选手牌');
   });
 });

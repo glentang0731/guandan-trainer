@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, BookOpen, CheckCircle2, Clock, Dices, ShieldAlert, Sparkles, Zap } from 'lucide-react';
 import { AppButton, AppCard, Chip, ConfirmDialog, HeroCard } from '@/components/app';
 import { LESSON_ORDER } from '@/data/lessons';
-import { TIER_NAMES } from '@/domain/quiz';
+import { TIER_NAMES } from '@/domain/quizTypes';
 import {
   abilityAccuracy,
   ABILITY_NAMES,

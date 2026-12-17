@@ -6,7 +6,7 @@ import type { GameAction } from './guandanGame';
 import { solveHand } from './handSolver';
 import { generatePlays, playSignature } from './moveGenerator';
 import type { Play } from './moveGenerator';
-import { describePattern } from './quiz';
+import { describePattern } from './patternText';
 import type { Card, CardRank, GameLevel, Suit } from '@/types/guandan';
 import type { GameState, PlayerPosition } from '@/types/simulation';
 import { POSITION_NAMES } from '@/types/simulation';

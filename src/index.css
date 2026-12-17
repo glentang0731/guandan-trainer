@@ -32,15 +32,6 @@
     --felt-foreground: 0 0% 100%;
     --warning: 42 90% 45%;
     --warning-foreground: 38 80% 22%;
-
-    --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 150 16% 11%;
-    --sidebar-primary: 151 60% 30%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 100 14% 93%;
-    --sidebar-accent-foreground: 150 16% 11%;
-    --sidebar-border: 150 12% 86%;
-    --sidebar-ring: 151 60% 30%;
   }
 }
 
