@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, Clock, ShieldAlert, Zap } from 'lucide-react';
+import { ArrowRight, BookOpen, CheckCircle2, Clock, Dices, ShieldAlert, Sparkles, Zap } from 'lucide-react';
 import { AppButton, AppCard, Chip, ConfirmDialog, HeroCard } from '@/components/app';
 import { LESSON_ORDER } from '@/data/lessons';
 import { TIER_NAMES } from '@/domain/quiz';
@@ -17,12 +17,35 @@ import {
 } from '@/lib/dailyTraining';
 import { getLocalDateKey, loadStats, loadTraining } from '@/lib/storage';
 import { dismissBackupReminder, loadUiPrefs } from '@/lib/uiPrefs';
-import type { AbilityKey } from '@/types/training';
+import type { AbilityKey, PlannedItem } from '@/types/training';
 
 interface HomePageProps {
   onOpenTraining: () => void;
   onPracticeAbility: (ability: AbilityKey) => void;
   onOpenBackup: () => void;
+  onGoTab: (tab: 'training' | 'cheatsheet') => void;
+}
+
+function summarizeSessionItems(items: PlannedItem[]): string[] {
+  let lessons = 0;
+  let quizzes = 0;
+  let arrange = 0;
+  let memory = 0;
+  let tables = 0;
+  for (const { item } of items) {
+    if (item.type === 'lesson') lessons += 1;
+    else if (item.type === 'quiz') quizzes += 1;
+    else if (item.type === 'arrange' || item.type === 'randomArrange') arrange += 1;
+    else if (item.type === 'memory' || item.type === 'replay') memory += 1;
+    else if (item.type === 'table') tables += 1;
+  }
+  const parts: string[] = [];
+  if (lessons > 0) parts.push(`短课 ${lessons} 节`);
+  if (quizzes > 0) parts.push(`判断 ${quizzes} 题`);
+  if (arrange > 0) parts.push(`理牌 ${arrange} 题`);
+  if (memory > 0) parts.push(`记牌 ${memory} 题`);
+  if (tables > 0) parts.push(`牌桌 ${tables} 副`);
+  return parts;
 }
 
 function greeting(now = new Date()): string {
@@ -38,7 +61,7 @@ function formatDate(now = new Date()): string {
   return `${now.getMonth() + 1} 月 ${now.getDate()} 日 · 星期${week}`;
 }
 
-export function HomePage({ onOpenTraining, onPracticeAbility, onOpenBackup }: HomePageProps) {
+export function HomePage({ onOpenTraining, onPracticeAbility, onOpenBackup, onGoTab }: HomePageProps) {
   const [now, setNow] = useState(() => new Date());
   const [stats, setStats] = useState(loadStats);
   const [training, setTraining] = useState(loadTraining);
@@ -83,6 +106,45 @@ export function HomePage({ onOpenTraining, onPracticeAbility, onOpenBackup }: Ho
     .map((key) => ({ key, stats: training.abilities[key] }))
     .filter((entry) => entry.stats && entry.stats.attempts > 0);
 
+  const isBrandNew = training.lessonsDone.length === 0 && stats.totalAttempts === 0;
+  const sessionSummary = active && session
+    ? summarizeSessionItems(session.index > 0 ? session.items.slice(session.index) : session.items)
+    : isBrandNew
+      ? ['短课入门', '快速判断', '理牌或记牌', '打一副']
+      : ['短课/复习', '热身判断', '理牌或记牌', '打一副'];
+
+  const heroEyebrow = active && session
+    ? session.index === 0
+      ? isBrandNew
+        ? `零基础第 1 课 · ${session.short ? '约 10 分钟' : '约 25 分钟'}`
+        : session.short
+          ? '10 分钟训练已就绪'
+          : '今天的训练已就绪'
+      : '接着上次练'
+    : isBrandNew
+      ? '零基础第 1 课 · 约 25 分钟'
+      : '今天的训练 · 约 25 分钟';
+
+  const heroTitle = active && session
+    ? session.index === 0
+      ? isBrandNew
+        ? `已为你排好 ${session.items.length} 项，先从第一条短课开始`
+        : `已排好 ${session.items.length} 项，随时开始`
+      : `已完成 ${session.index}/${session.items.length} 项，从断开的地方继续`
+    : isBrandNew
+      ? '先花几分钟认清大小和牌型，再边练边打'
+      : '短课、热身、理牌或记牌、打一副';
+
+  const heroPrimaryLabel = active
+    ? session && session.index === 0
+      ? '开始这节训练'
+      : '继续训练'
+    : doneToday
+      ? '再练一节'
+      : isBrandNew
+        ? '开始第 1 课'
+        : '开始今天的训练';
+
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
@@ -99,15 +161,24 @@ export function HomePage({ onOpenTraining, onPracticeAbility, onOpenBackup }: Ho
             <CheckCircle2 className="h-5 w-5" />今天已经练完了
           </p>
         )}
-        <p className="text-sm text-white/75">{active ? '接着上次练' : '今天的训练 · 约 25 分钟'}</p>
-        <h3 className="mt-1 text-xl font-bold">
-          {active && session
-            ? `已完成 ${session.index}/${session.items.length} 项，从断开的地方继续`
-            : '短课、热身、理牌或记牌、打一副'}
-        </h3>
+        <p className="text-sm text-white/75">{heroEyebrow}</p>
+        <h3 className="mt-1 text-xl font-bold leading-snug">{heroTitle}</h3>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          {active && session && session.index > 0 && (
+            <span className="text-xs text-white/75">还剩：</span>
+          )}
+          {sessionSummary.map((part) => (
+            <span
+              key={part}
+              className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-medium text-white"
+            >
+              {part}
+            </span>
+          ))}
+        </div>
         {reviewCounts.total > 0 && (
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-medium text-white">
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <span className="inline-flex items-center rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-medium text-white">
               {reviewCounts.dueToday > 0
                 ? `今日待复习 ${reviewCounts.dueToday} 道错题${reviewCounts.total > reviewCounts.dueToday ? `（队列共 ${reviewCounts.total} 题）` : ''}`
                 : `错题队列共 ${reviewCounts.total} 题，明天起陆续复习`}
@@ -120,7 +191,7 @@ export function HomePage({ onOpenTraining, onPracticeAbility, onOpenBackup }: Ho
           onClick={active ? onOpenTraining : () => start(false)}
         >
           <Zap className="h-5 w-5" />
-          {active ? '继续训练' : doneToday ? '再练一节' : '开始今天的训练'}
+          {heroPrimaryLabel}
           <ArrowRight className="h-5 w-5" />
         </AppButton>
         <AppButton
@@ -227,8 +298,71 @@ export function HomePage({ onOpenTraining, onPracticeAbility, onOpenBackup }: Ho
           </div>
         </AppCard>
       ) : (
-        <AppCard>
-          <p className="text-sm text-muted-foreground">练过几题后，这里会显示各项正确率和用时。</p>
+        <AppCard className="space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="flex items-center gap-1.5 text-title text-foreground">
+                <Sparkles className="h-4 w-4 text-primary" />新手 3 步上手
+              </h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">练过几题后，这里会自动切换成各项正确率和用时</p>
+            </div>
+          </div>
+          <div className="divide-y divide-border/70">
+            <button
+              type="button"
+              onClick={active ? onOpenTraining : () => start(false)}
+              className="flex min-h-14 w-full items-center gap-3 py-2.5 text-left transition-colors active:bg-secondary/50"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/12 text-xs font-bold text-primary">
+                1
+              </span>
+              <span className="min-w-0 flex-1">
+                <b className="block text-sm text-foreground">每天点上面绿卡练 1 节</b>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  按顺序学短课、做题、上桌打一副，不用自己挑内容
+                </span>
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onGoTab('training')}
+              className="flex min-h-14 w-full items-center gap-3 py-2.5 text-left transition-colors active:bg-secondary/50"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/12 text-xs font-bold text-primary">
+                2
+              </span>
+              <span className="min-w-0 flex-1">
+                <b className="flex items-center gap-1 text-sm text-foreground">
+                  想单练或直接打牌，去「训练」
+                  <Dices className="h-3.5 w-3.5 text-muted-foreground" />
+                </b>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  随时看全部 13 节短课、补弱项，或开一局教练牌桌
+                </span>
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onGoTab('cheatsheet')}
+              className="flex min-h-14 w-full items-center gap-3 py-2.5 text-left transition-colors active:bg-secondary/50"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/12 text-xs font-bold text-primary">
+                3
+              </span>
+              <span className="min-w-0 flex-1">
+                <b className="flex items-center gap-1 text-sm text-foreground">
+                  忘了大小或口诀，翻「速查」
+                  <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
+                </b>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  牌力顺序、逢人配用法和实战口诀一屏查完
+                </span>
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            </button>
+          </div>
         </AppCard>
       )}
     </div>
