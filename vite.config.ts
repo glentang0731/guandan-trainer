@@ -43,4 +43,20 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/scheduler/')) {
+            return 'vendor-react';
+          }
+          if (id.includes('/src/sections/') && !id.includes('/src/sections/HomePage.tsx')) {
+            return 'pages';
+          }
+          return undefined;
+        },
+        experimentalMinChunkSize: 30_000,
+      },
+    },
+  },
 });

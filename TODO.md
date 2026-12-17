@@ -141,7 +141,7 @@
 - [x] 关于页加上「开发者 Glen Tang」（不放邮箱、不放仓库链接）。375×812 目测一行排得下，返回回到进度页。2026-12-14 上线。
 - [x] 2026-12-16 为换到 Antigravity 做交接：`docs/交接-给下一个代理.md` 写明现状、先读什么、先不要做的清单；`AGENTS.md` 指向它；`.agents/rules/` 放入 Antigravity 能加载的领域、题库、界面约束（它不读 `.cursor/rules/`）。没有改产品代码。
 
-## 优化阶段 E · 工程瘦身与架构清理（分支 `opt-e-cleanup`，版本 0.5.0，GPT 独立审查通过、待合并上线与 Glen 手机验收）
+## 优化阶段 E · 工程瘦身与架构清理（分支 `opt-e-cleanup` + 热修 `opt-e-hotfix`，版本 0.5.0 → 0.5.1，已合入 main 上线，Glen 2026-12-17 手机验收 0.5.0 通过）
 
 - 按 `docs/产品优化方案与分阶段计划.md` 阶段 E 实施（零功能变更、不改规则、不改存档结构）；**改动了 `src/domain/`**，合并前需在 Antigravity 内切换另一家模型新开独立对话做审查与二轮复核，再由 Glen 手机验收后合入 `main`。
 - [x] **清理零引用文件、未用依赖与多余配置**：
@@ -162,6 +162,11 @@
   - 全量 Vitest **36 文件 / 459 项测试全过**（含 2,000 副整局自动对打与新增 `domainDeps.test.ts` 2 项），`tsc -b`、`vite build`、`eslint .`、`lint:core`、`git diff --check` 全 0 错误；
   - `vite preview` 生产构建 375×812 手机竖屏实测首页、训练/进度/速查 3 个懒加载 Tab、关于页（`0.5.0`）、教练牌桌、随机理牌、全部短课目录与短课、每日训练及返回全流程正常，`registerSW.js` 加载 HTTP 200，控制台 0 报错、0 横向溢出。
 - [x] **交叉审查（2026-12-17，GPT 独立审查；Glen 因 Claude 额度用完定本次审核简化）**：结论**通过，0 阻断、1 建议修复项 R1**（独立核对 62 声明语法树一致、19 运行时+7 类型重导出完整、2,700 道题+30 组回放+30 组理牌+10 副自对弈一致、TS 编译依赖图无环）。R1（`domainDeps.test.ts` 正则扫描漏检重导出/副作用/动态导入/子目录与跨目录环）已按建议改用 TypeScript Compiler API 递归解析并补齐 4 类反例测试。
+- [x] **0.5.1 加载稳定性热修（分支 `opt-e-hotfix`，未改 `src/domain/`）**：
+  - `vite.config.ts` 新增 `manualChunks` + `experimentalMinChunkSize`，将 37 个零散碎 chunk 合并为 3 个无环大块（`vendor-react` 192.35 KB + `index` 22.01 KB + `pages` 362.43 KB），首屏 JS 压至 `214.36 KB`（gzip `68.00 KB`，较 0.4.1 降 63.8%），PWA 预缓存条目从 53 项降至 21 项（658.80 KiB），0 Rollup 警告；
+  - `index.html` 加固「点此刷新」为注销旧 Service Worker + 清理静态文件缓存后强制刷新（不动 `localStorage` 训练进度），兜底超时放宽至 12 秒；
+  - `App.tsx` 为 `<Suspense>` 补充 `LazyErrorBoundary`，切页遇到版本切换缓存过期或弱网失败时提供友好刷新按钮；版本号更新为 `0.5.1（加载稳定性热修 · 2026-12-17）`。
+  - 证据：`tsc -b`、`vite build`、`eslint .`、`lint:core`、`git diff --check` 全 0 错误，0 Rollup 警告。
 
 ## 界面引导优化（分支 `opt-ui-polish`，版本 0.4.1，已合入 main 上线）
 
