@@ -154,6 +154,7 @@ export default function App() {
             onOpenTraining={() => openSubPage({ type: 'daily' })}
             onPracticeAbility={(ability) => openAbilityPractice(ability, '返回首页')}
             onOpenBackup={() => switchTab('progress')}
+            onGoTab={(nextTab) => switchTab(nextTab)}
           />
         );
       case 'training':
@@ -223,11 +224,11 @@ export default function App() {
           className="fixed bottom-0 left-0 right-0 mx-auto max-w-md border-t border-border/80 bg-card/95 backdrop-blur"
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         >
-          <div className="flex h-16 items-center justify-around">
-            <NavButton icon={<Home className="h-5 w-5" />} label="首页" active={tab === 'home'} onClick={() => switchTab('home')} />
-            <NavButton icon={<Dices className="h-5 w-5" />} label="训练" active={tab === 'training'} onClick={() => switchTab('training')} />
-            <NavButton icon={<Trophy className="h-5 w-5" />} label="进度" active={tab === 'progress'} onClick={() => switchTab('progress')} />
-            <NavButton icon={<BookOpen className="h-5 w-5" />} label="速查" active={tab === 'cheatsheet'} onClick={() => switchTab('cheatsheet')} />
+          <div className="flex h-16 items-stretch justify-around px-1">
+            <NavButton icon={Home} label="首页" active={tab === 'home'} onClick={() => switchTab('home')} />
+            <NavButton icon={Dices} label="训练" active={tab === 'training'} onClick={() => switchTab('training')} />
+            <NavButton icon={Trophy} label="进度" active={tab === 'progress'} onClick={() => switchTab('progress')} />
+            <NavButton icon={BookOpen} label="速查" active={tab === 'cheatsheet'} onClick={() => switchTab('cheatsheet')} />
           </div>
         </nav>
       )}
@@ -237,19 +238,45 @@ export default function App() {
   );
 }
 
-function NavButton({ icon, label, active, onClick }: { icon: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
+function NavButton({
+  icon: Icon,
+  label,
+  active,
+  onClick,
+}: {
+  icon: typeof Home;
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
       className={cn(
-        'flex min-h-11 min-w-11 flex-col items-center gap-0.5 rounded-lg px-3 py-1 transition-colors',
+        'relative flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 transition-colors',
         active ? 'text-primary' : 'text-muted-foreground',
       )}
     >
-      {icon}
-      <span className="text-[11px] font-semibold">{label}</span>
+      <span
+        aria-hidden="true"
+        className={cn(
+          'absolute top-0 h-0.5 w-8 rounded-full transition-opacity',
+          active ? 'bg-primary opacity-100' : 'opacity-0',
+        )}
+      />
+      <span
+        className={cn(
+          'flex h-7 w-12 items-center justify-center rounded-full transition-colors',
+          active ? 'bg-primary/15 text-primary' : 'bg-transparent text-muted-foreground',
+        )}
+      >
+        <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 1.75} />
+      </span>
+      <span className={cn('text-[11px] leading-tight', active ? 'font-bold text-primary' : 'font-medium text-muted-foreground')}>
+        {label}
+      </span>
     </button>
   );
 }
