@@ -272,7 +272,7 @@ describe('难度越高，题目越不容易一眼看出', () => {
     expect(b32Eval.right.type).toBe('straightFlush');
     expect(b32Eval.ambiguous).toBe(true);
     const b32Quiz = generateQuiz('compare', 80, 2) as ChoiceQuiz;
-    expect(b32Quiz.options[b32Quiz.correctIndex]).toBe('右边大');
+    expect(b32Quiz.options[b32Quiz.correctIndex]).toBe('下面大');
 
     // B3-3：打 K，红桃 K 配成三张 10 带一对 7，压住三张 8 带一对 9（固定牌面 + 原种子）
     const b33Table = [c('8', 'spades', 't1'), c('8', 'hearts', 't2'), c('8', 'clubs', 't3'), c('9', 'spades', 't4'), c('9', 'diamonds', 't5')];
@@ -285,7 +285,7 @@ describe('难度越高，题目越不容易一眼看出', () => {
     expect(b33Quiz.options[b33Quiz.correctIndex]).toBe('能压');
     expect(b33Quiz.explanation).toContain('逢人配当作 ♥10');
 
-    // B4 固定反例：打 8，左边既可成三连对 7–9 又可成钢板 7–8，右边为钢板 10–J，存在多解，必须判为不唯一并被比大小过滤
+    // B4 固定反例：打 8，上面既可成三连对 7–9 又可成钢板 7–8，下面为钢板 10–J，存在多解，必须判为不唯一并被比大小过滤
     const b4Left = [c('7', 'hearts', 'l1'), c('7', 'clubs', 'l2'), c('8', 'diamonds', 'l3'), c('8', 'clubs', 'l4'), c('8', 'hearts', 'l5'), c('8', 'hearts', 'l6')];
     const b4Right = [c('10', 'spades', 'r1'), c('10', 'hearts', 'r2'), c('10', 'clubs', 'r3'), c('J', 'diamonds', 'r4'), c('J', 'hearts', 'r5'), c('J', 'spades', 'r6')];
     expect(evaluateCompareHands(b4Left, b4Right, '8').uniqueOutcome).toBe(false);

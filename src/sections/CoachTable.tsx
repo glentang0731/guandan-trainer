@@ -92,23 +92,81 @@ function latestByPlayer(steps: ReviewStep[]): Partial<Record<PlayerPosition, Rou
   return round;
 }
 
-/** 牌桌中间：这一圈谁出了什么（实际的牌），谁过了。 */
-function RoundLog({ steps, level }: { steps: ReviewStep[]; level: string }) {
+const BOARD_SEATS: PlayerPosition[] = ['enemy2', 'teammate', 'self', 'enemy1'];
+
+/** 牌桌中间：2×2 固定四方出牌格，一目了然且零滚动。 */
+function RoundLog({
+  steps,
+  level,
+  currentPlayer,
+  playing,
+}: {
+  steps: ReviewStep[];
+  level: string;
+  currentPlayer: PlayerPosition;
+  playing: boolean;
+}) {
+  const byPlayer: Partial<Record<PlayerPosition, ReviewStep>> = {};
+  let leadingStep: ReviewStep | null = null;
+  for (const step of steps) {
+    byPlayer[step.player] = step;
+    if (step.play) leadingStep = step;
+  }
+
   return (
-    <ol className="space-y-1">
-      {steps.map((step, position) => {
-        const latest = !!step.play && steps.slice(position + 1).every((later) => !later.play);
+    <div className="grid flex-1 grid-cols-2 grid-rows-2 gap-1.5">
+      {BOARD_SEATS.map((pos) => {
+        const step = byPlayer[pos];
+        const isLeading = !!step && !!leadingStep && step.index === leadingStep.index;
+        const isCurrent = playing && currentPlayer === pos;
+        const cards = step?.play ? orderForPattern(step.play.cards, step.play.pattern, level) : [];
+        const overlap = cards.length >= 7 ? '-space-x-3' : cards.length === 6 ? '-space-x-1.5' : 'gap-0.5';
+
         return (
-          <li key={step.index} className={`flex items-start gap-2 rounded-lg px-1.5 py-1 ${latest ? 'bg-yellow-900/30 ring-1 ring-yellow-500/40' : ''}`}>
-            <p className="w-[4.5rem] shrink-0 pt-1 text-xs leading-tight text-gray-300">
-              <b className="text-white">{POSITION_NAMES[step.player]}</b>{step.play ? (step.leads ? ' 领出' : ' 压上') : ' 过'}
-              {step.play && <span className="block text-[11px] text-green-200">{describePattern(step.play.pattern)}{wildNote(step.play.pattern, level)}</span>}
-            </p>
-            {step.play && <MiniPlay play={step.play} level={level} size="xs" />}
-          </li>
+          <div
+            key={pos}
+            className={`flex min-w-0 flex-col justify-between rounded-lg border px-1.5 py-1 ${
+              isLeading
+                ? 'border-yellow-400/70 bg-yellow-900/30'
+                : isCurrent
+                  ? 'border-white/30 bg-white/10'
+                  : 'border-white/10 bg-black/15'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 text-[11px] leading-none">
+              <span className="shrink-0 font-bold text-white">
+                {POSITION_NAMES[pos]}
+                {isLeading && <span className="ml-1 rounded bg-yellow-400/20 px-1 py-0.5 text-[10px] font-semibold text-yellow-200">最大</span>}
+              </span>
+              <span className={`truncate ${step?.play ? 'text-green-200' : 'text-gray-400'}`}>
+                {step?.play
+                  ? describePattern(step.play.pattern)
+                  : step
+                    ? '过'
+                    : isCurrent
+                      ? (pos === 'self' ? '轮到你' : '出牌中…')
+                      : ''}
+              </span>
+            </div>
+            <div className="flex h-[44px] items-end pb-0.5 pt-1.5">
+              {step?.play ? (
+                <div className={`flex flex-nowrap items-center ${overlap}`}>
+                  {cards.map((card) => (
+                    <CardView key={card.id} card={card} level={level as GameLevel} size="xs" />
+                  ))}
+                </div>
+              ) : step ? (
+                <span className="w-full text-center text-xs text-gray-400">过</span>
+              ) : (
+                <span className={`w-full text-center text-[11px] ${isCurrent ? 'text-yellow-200' : 'text-gray-500'}`}>
+                  {isCurrent ? (pos === 'self' ? '请出牌或过' : '思考中…') : '—'}
+                </span>
+              )}
+            </div>
+          </div>
         );
       })}
-    </ol>
+    </div>
   );
 }
 
@@ -222,7 +280,6 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   const [customGroups, setCustomGroups] = useState<string[][]>(() =>
     (groupSaveKey ? reconcileCustomGroups(loadHandGroups(groupSaveKey, game.seed), game.state.players.self.cards) : []),
   );
-  const roundLogRef = useRef<HTMLDivElement | null>(null);
   const reviewDiffRef = useRef<HTMLDivElement | null>(null);
   const [message, setMessage] = useState<{ tone: 'hint' | 'error'; text: string; saying?: string } | null>(null);
   const [showOptions, setShowOptions] = useState(false);
@@ -316,14 +373,6 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
   useEffect(() => {
     if (hasResult) window.scrollTo({ top: 0 });
   }, [hasResult]);
-
-  // 本轮有新出牌或过牌时，列表平滑向上滚动，让最新一手留在视野底部。
-  useEffect(() => {
-    const el = roundLogRef.current;
-    if (!el) return;
-    if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-    else el.scrollTop = el.scrollHeight;
-  }, [state.history.length]);
 
   const updateCustomGroups = useCallback((next: string[][]) => {
     setCustomGroups(next);
@@ -506,15 +555,18 @@ export function CoachTableView({ game, onState, onPause, onFinish, finishLabel, 
         ))}
       </div>
 
-      <div className="flex h-44 flex-col rounded-xl border border-white/10 bg-[#143521] p-2.5">
+      <div className="flex h-[204px] flex-col rounded-xl border border-white/10 bg-[#143521] p-2">
         {lastPlay && last ? (
           <>
-            <p className="mb-1.5 shrink-0 text-[11px] text-gray-300">
-              {result ? '这一副打完了，最后一轮：' : `本轮：要压 ${POSITION_NAMES[last.player]} 的 ${describePattern(lastPlay.pattern)}`}
+            <p className="mb-1.5 shrink-0 truncate text-[11px] text-gray-300">
+              {result ? '这一副打完了，最后一轮：' : `本轮：要压 ${POSITION_NAMES[last.player]} 的 ${describePattern(lastPlay.pattern)}${wildNote(lastPlay.pattern, level)}`}
             </p>
-            <div ref={roundLogRef} className="min-h-0 flex-1 overflow-y-auto pr-0.5">
-              <RoundLog steps={roundSteps} level={level} />
-            </div>
+            <RoundLog
+              steps={roundSteps}
+              level={level}
+              currentPlayer={state.table.currentPlayer}
+              playing={state.table.phase === 'playing'}
+            />
           </>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center text-center">

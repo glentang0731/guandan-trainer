@@ -66,7 +66,7 @@ function powerOrder(level: string): string {
   return ['大王', '小王', `级牌 ${level}`, rest[0], rest[1], '…', rest.at(-2), rest.at(-1)].join(' > ');
 }
 
-/** 用一句话说明两手牌为什么这样比较（a 是“我的/左边”，b 是“桌上的/右边”）。 */
+/** 用一句话说明两手牌为什么这样比较（a 是“我的/上面”，b 是“桌上的/下面”）。 */
 export function explainComparison(a: HandPattern, b: HandPattern, level: string): string {
   const result = comparePatterns(a, b, level);
   if (result === null) return `${describePattern(a)} 和 ${describePattern(b)} 牌型不同，又都不是炸弹，不能互相压。`;

@@ -1,7 +1,7 @@
 import { AppButton, AppCard, SubHeader } from '@/components/app';
 import { RULESET_ID, RULES_OVERVIEW } from '@/domain/guandanRules';
 
-const APP_VERSION = '0.5.1（加载稳定性热修 · 2026-12-17）';
+const APP_VERSION = '0.5.2（体验小修 · 2026-12-18）';
 
 export function AboutPage({ onBack }: { onBack: () => void }) {
   return (

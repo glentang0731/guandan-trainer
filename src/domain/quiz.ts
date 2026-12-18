@@ -189,7 +189,7 @@ function pickMode(rng: Rng, sameWeight: number): PairMode {
   return roll < sameWeight + (1 - sameWeight) / 2 ? 'bomb' : 'different';
 }
 
-const COMPARE_OPTIONS = ['左边大', '右边大', '一样大', '不能比（牌型不同）'];
+const COMPARE_OPTIONS = ['上面大', '下面大', '一样大', '不能比（牌型不同）'];
 
 function hasDistinctReadings(patterns: HandPattern[]): boolean {
   return new Set(patterns.map((pattern) => `${pattern.type}:${pattern.mainRank ?? ''}:${pattern.sequenceHigh ?? ''}`)).size > 1;
@@ -274,7 +274,7 @@ function generateCompare(seed: number, tier: QuizTier): ChoiceQuiz {
   const leftWild = describeWild(left);
   const rightWild = describeWild(right);
   const wildNote = leftWild || rightWild
-    ? `（按最大读法：左边${describePattern(left)}${leftWild}，右边${describePattern(right)}${rightWild}）`
+    ? `（按最大读法：上面${describePattern(left)}${leftWild}，下面${describePattern(right)}${rightWild}）`
     : '';
   return {
     kind: 'compare',
@@ -284,8 +284,8 @@ function generateCompare(seed: number, tier: QuizTier): ChoiceQuiz {
     level,
     prompt: ambiguous ? '这两手牌谁大？（有多种组法时按最大的算）' : '这两手牌谁大？',
     groups: [
-      group('左边', { cards: leftPlay.cards, pattern: left }),
-      group('右边', { cards: rightPlay.cards, pattern: right }),
+      group('上面', { cards: leftPlay.cards, pattern: left }),
+      group('下面', { cards: rightPlay.cards, pattern: right }),
     ],
     options: COMPARE_OPTIONS,
     correctIndex,
